@@ -42,6 +42,9 @@ type KeyVaultCertificateVersion func(*sql.Selector)
 // KeyVaultKeyVersion is the predicate function for keyvaultkeyversion builders.
 type KeyVaultKeyVersion func(*sql.Selector)
 
+// KeyVaultMigrationConflict is the predicate function for keyvaultmigrationconflict builders.
+type KeyVaultMigrationConflict func(*sql.Selector)
+
 // KeyVaultSecretVersion is the predicate function for keyvaultsecretversion builders.
 type KeyVaultSecretVersion func(*sql.Selector)
 

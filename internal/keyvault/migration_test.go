@@ -191,6 +191,10 @@ func TestMigrateVaultSetsReportsConflictsWithoutOverwrite(t *testing.T) {
 	if err != nil || string(got) != "unified-authoritative-value" {
 		t.Fatalf("conflicting value overwritten on rerun: %q err=%v", got, err)
 	}
+	persisted, err := repo.ListMigrationConflicts(ctx, tenant, "vault-set")
+	if err != nil || len(persisted) != 1 || persisted[0].Identifier != "set:"+uid+"/password" {
+		t.Fatalf("persisted conflicts=%+v err=%v", persisted, err)
+	}
 }
 
 func TestMigrateSecretRefsToKeyVaultIdempotentAndConflicts(t *testing.T) {
@@ -216,11 +220,12 @@ func TestMigrateSecretRefsToKeyVaultIdempotentAndConflicts(t *testing.T) {
 		t.Fatalf("ref after migrate=%q err=%v", plain, err)
 	}
 	vaults, err := repo.ListVaults(ctx, "t1")
-	if err != nil || len(vaults) != 1 || vaults[0].UID != "res-app" || vaults[0].Kind != VaultKindInternal {
+	if err != nil || len(vaults) != 1 || vaults[0].UID != internalVaultUID("t1", "res-app") ||
+		vaults[0].Kind != VaultKindInternal || vaults[0].Namespace != "res-app" || vaults[0].Name != "internal:res-app" {
 		t.Fatalf("vaults=%+v err=%v", vaults, err)
 	}
 	firstVersionCount := func() int {
-		rows, _ := repo.st.ListKeyVaultSecretVersions(ctx, "t1", "res-app", "password")
+		rows, _ := repo.st.ListKeyVaultSecretVersions(ctx, "t1", internalVaultUID("t1", "res-app"), "password")
 		return len(rows)
 	}
 	if n := firstVersionCount(); n != 1 {
@@ -240,7 +245,11 @@ func TestMigrateSecretRefsToKeyVaultIdempotentAndConflicts(t *testing.T) {
 	// Conflict: unified metadata has one value, the central current row has
 	// another (simulating an out-of-band legacy write). Migration must report
 	// the ref without overwriting either side.
-	if _, err := repo.putRawSecretVersion(ctx, "t1", "res-conflict", "password", "unified-value", "", nil); err != nil {
+	if _, err := repo.PutSecretRef(ctx, "t1", "", "secret://res-conflict/seed", []byte("seed")); err != nil {
+		t.Fatal(err)
+	}
+	conflictUID := internalVaultUID("t1", "res-conflict")
+	if _, err := repo.putRawSecretVersion(ctx, "t1", conflictUID, "password", "unified-value", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repo.sec.RotateDirect(ctx, "t1", "secret://res-conflict/password", []byte("out-of-band-value")); err != nil {
@@ -257,9 +266,13 @@ func TestMigrateSecretRefsToKeyVaultIdempotentAndConflicts(t *testing.T) {
 	if strings.Contains(string(rawConflictReport), "unified-value") || strings.Contains(string(rawConflictReport), "out-of-band-value") {
 		t.Fatalf("conflict report leaked values: %s", rawConflictReport)
 	}
-	got, err := repo.GetSecretVersion(ctx, "t1", "res-conflict", "res-conflict", "https://vault.test", "password", "")
+	got, err := repo.GetSecretVersion(ctx, "t1", conflictUID, "internal:res-conflict", "https://vault.test", "password", "")
 	if err != nil || got.Value != "unified-value" {
 		t.Fatalf("unified metadata overwritten: %+v err=%v", got, err)
+	}
+	persistedConflicts, err := repo.ListMigrationConflicts(ctx, "t1", "secret-ref")
+	if err != nil || len(persistedConflicts) == 0 || !strings.HasPrefix(persistedConflicts[len(persistedConflicts)-1].Identifier, "secret://res-conflict/") {
+		t.Fatalf("persisted secret-ref conflicts=%+v err=%v", persistedConflicts, err)
 	}
 }
 

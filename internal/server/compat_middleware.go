@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -84,8 +85,13 @@ func (s *Server) ensureKeyVaultRepo() (*keyvault.DBRepository, error) {
 			state.initErr = err
 		}
 		if state.initErr == nil {
-			if _, err := keyvault.MigrateSecretRefsToKeyVault(context.Background(), state.repo); err != nil {
+			if report, err := keyvault.MigrateSecretRefsToKeyVault(context.Background(), state.repo); err != nil {
 				state.initErr = err
+			} else {
+				log.Printf("keyvault: secret ref migration: %s", report.String())
+				if len(report.Conflicts) > 0 {
+					log.Printf("keyvault: secret ref migration conflicts (sanitized): %v", report.Conflicts)
+				}
 			}
 		}
 		if state.initErr == nil && s.deps.Secrets != nil && state.repo != nil {
@@ -93,6 +99,34 @@ func (s *Server) ensureKeyVaultRepo() (*keyvault.DBRepository, error) {
 		}
 	}
 	return state.repo, state.initErr
+}
+
+// auditKeyVaultMigrationConflicts exposes persisted sanitized migration
+// conflicts in logs and audit events (never secret values).
+func (s *Server) auditKeyVaultMigrationConflicts(ctx context.Context) {
+	repo, err := s.ensureKeyVaultRepo()
+	if err != nil || repo == nil {
+		return
+	}
+	conflicts, err := repo.ListMigrationConflicts(ctx, "", "")
+	if err != nil || len(conflicts) == 0 {
+		return
+	}
+	log.Printf("keyvault: %d persisted migration conflict(s) (sanitized)", len(conflicts))
+	if s.deps.Audit == nil {
+		return
+	}
+	groups := map[string][]string{}
+	for _, conflict := range conflicts {
+		groups[conflict.TenantUID] = append(groups[conflict.TenantUID], conflict.Scope+":"+conflict.Identifier)
+	}
+	for tenantUID, identifiers := range groups {
+		_ = s.deps.Audit.Record(ctx, domain.AuditEvent{
+			TenantUID: tenantUID, ActorUID: "system", Action: "keyvault.migration.conflict",
+			TargetKind: "keyvault_migration", Result: "Failed",
+			Details: map[string]any{"count": len(identifiers), "conflicts": identifiers},
+		})
+	}
 }
 
 func (s *Server) keyVaultService(tenantUID, vault, baseURL string) *persistentKeyVaultService {
@@ -135,7 +169,7 @@ func newPersistentKeyVaultService(repo *keyvault.DBRepository, initErr error, te
 		svc.initErr = errors.New("keyvault: canonical repository unavailable")
 		return svc
 	}
-	vaultRec, err := repo.EnsureVault(context.Background(), tenantUID, vault, baseURL)
+	vaultRec, _, err := repo.ResolveVault(context.Background(), tenantUID, vault, baseURL)
 	if err != nil {
 		svc.initErr = err
 		return svc

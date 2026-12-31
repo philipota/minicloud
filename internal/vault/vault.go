@@ -2,9 +2,20 @@ package vault
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha3"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/philipota/minicloud/internal/domain"
@@ -35,6 +46,9 @@ type Service struct {
 	repo   *keyvault.DBRepository
 	sec    *secrets.Service
 	master [32]byte
+
+	reportMu   sync.RWMutex
+	lastReport keyvault.VaultSetMigrationReport
 }
 
 func NewService(st *store.Store, masterKey []byte) (*Service, error) {
@@ -60,13 +74,181 @@ func (s *Service) Migrate(ctx context.Context) error {
 	if s == nil || s.repo == nil {
 		return nil
 	}
-	_, err := keyvault.MigrateVaultSetsToKeyVault(ctx, s.repo, s.master[:])
-	return err
+	report, err := keyvault.MigrateVaultSetsToKeyVault(ctx, s.repo, s.master[:])
+	if err != nil {
+		return err
+	}
+	s.reportMu.Lock()
+	s.lastReport = report
+	s.reportMu.Unlock()
+	log.Printf("keyvault: vault set migration: %s", report.String())
+	if len(report.Conflicts) > 0 {
+		log.Printf("keyvault: vault set migration conflicts (sanitized): %v", report.Conflicts)
+	}
+	return nil
+}
+
+// MigrationReport returns the last sanitized legacy vault-set migration report.
+func (s *Service) MigrationReport() keyvault.VaultSetMigrationReport {
+	if s == nil {
+		return keyvault.VaultSetMigrationReport{}
+	}
+	s.reportMu.RLock()
+	defer s.reportMu.RUnlock()
+	return s.lastReport
+}
+
+func deriveSetKey(masterKey [32]byte, tenantUID, setUID string, keyVersion int) ([]byte, error) {
+	info := fmt.Sprintf("set/%s/%s/v%d", tenantUID, setUID, keyVersion)
+	return hkdf.Key(sha3.New256, masterKey[:], []byte("minicloud-vault/v1"), info, 32)
+}
+
+func keyFingerprint(key []byte) string {
+	sum := sha3.Sum256(key)
+	return hex.EncodeToString(sum[:16])
+}
+
+func setAAD(tenantUID, setUID, name string, keyVersion int, fingerprint string) []byte {
+	return []byte(fmt.Sprintf("minicloud-vault:v1|tenant=%s|set=%s|name=%s|keyVersion=%d|keyFingerprint=%s", tenantUID, setUID, name, keyVersion, fingerprint))
+}
+
+func (s *Service) sealEntries(tenantUID, setUID, name string, keyVersion int, entries map[string]string) (ciphertext, nonce []byte, fingerprint string, err error) {
+	normalized, err := normalizeEntries(entries)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if normalized == nil {
+		normalized = map[string]string{}
+	}
+	key, err := deriveSetKey(s.master, tenantUID, setUID, keyVersion)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	defer clear(key)
+	fingerprint = keyFingerprint(key)
+	plaintext, err := json.Marshal(normalized)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	defer clear(plaintext)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	nonce = make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, "", err
+	}
+	ciphertext = gcm.Seal(nil, nonce, plaintext, setAAD(tenantUID, setUID, name, keyVersion, fingerprint))
+	return ciphertext, nonce, fingerprint, nil
+}
+
+func (s *Service) openEntries(set domain.VaultSet) (map[string]string, error) {
+	key, err := deriveSetKey(s.master, set.TenantUID, set.UID, set.KeyVersion)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	if keyFingerprint(key) != set.KeyFingerprint {
+		return nil, fmt.Errorf("%w: empreinte de clé incompatible", ErrAuthentication)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	if len(set.Nonce) != gcm.NonceSize() {
+		return nil, fmt.Errorf("%w: nonce invalide", ErrAuthentication)
+	}
+	plaintext, err := gcm.Open(nil, set.Nonce, set.Ciphertext, setAAD(set.TenantUID, set.UID, set.Name, set.KeyVersion, set.KeyFingerprint))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrAuthentication, err)
+	}
+	defer clear(plaintext)
+	var entries map[string]string
+	if err := json.Unmarshal(plaintext, &entries); err != nil {
+		return nil, fmt.Errorf("%w: contenu invalide", ErrAuthentication)
+	}
+	if entries == nil {
+		entries = map[string]string{}
+	}
+	return entries, nil
+}
+
+func newUID() string {
+	uid, _ := domain.NewUID()
+	return uid
+}
+
+// syncLegacyVaultSet dual-writes a migrated legacy vault_sets row so a
+// rollback to the legacy reader still decrypts the latest entries. It is a
+// no-op for platform vaults created directly through the unified facade (which
+// intentionally have no legacy row).
+func (s *Service) syncLegacyVaultSet(ctx context.Context, tenantUID, actor string, set domain.VaultSet, entries map[string]string, reason string) (string, bool, error) {
+	current, err := s.store.GetVaultSet(ctx, tenantUID, set.UID)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	ct, nonce, fp, err := s.sealEntries(tenantUID, set.UID, set.Name, set.KeyVersion, entries)
+	if err != nil {
+		return "", false, err
+	}
+	now := time.Now().UTC()
+	next := current
+	next.Name = set.Name
+	next.EntryCount = len(entries)
+	next.KeyVersion = set.KeyVersion
+	next.KeyFingerprint = fp
+	next.Ciphertext, next.Nonce = ct, nonce
+	next.Version = set.Version
+	next.ETag = strconv.Itoa(set.Version)
+	next.UpdatedBy = actor
+	next.UpdatedAt = now
+	version := domain.VaultSetVersion{
+		UID: newUID(), SetUID: set.UID, TenantUID: tenantUID, Version: set.Version,
+		Reason: reason, Name: set.Name, KeyVersion: set.KeyVersion,
+		KeyFingerprint: fp, EntryCount: len(entries), Ciphertext: ct, Nonce: nonce,
+		CreatedBy: actor, CreatedAt: now,
+	}
+	if err := s.store.UpdateVaultSet(ctx, current.Version, next, version); err != nil {
+		return "", false, err
+	}
+	return fp, true, nil
+}
+
+func (s *Service) alignUnifiedFingerprint(ctx context.Context, tenantUID, uid, fp string, set *domain.VaultSet) error {
+	if fp == "" {
+		return nil
+	}
+	stored, err := s.store.GetKeyVaultVault(ctx, tenantUID, uid)
+	if err != nil {
+		return err
+	}
+	if stored.KeyFingerprint != fp {
+		stored.KeyFingerprint = fp
+		if err := s.store.UpdateKeyVaultVault(ctx, stored, 0); err != nil {
+			return err
+		}
+	}
+	if set != nil {
+		set.KeyFingerprint = fp
+	}
+	return nil
 }
 
 func validateName(name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > maxNameRunes || strings.ContainsAny(name, "\x00\r\n\t") {
+	if name == "" || utf8.RuneCountInString(name) > maxNameRunes || strings.ContainsAny(name, "\x00\r\n\t") || strings.HasPrefix(name, "internal:") {
 		return "", fmt.Errorf("%w: nom invalide", ErrInvalid)
 	}
 	for _, r := range name {
@@ -138,6 +320,25 @@ func (s *Service) Get(ctx context.Context, tenantUID, uid string) (domain.VaultS
 }
 
 func (s *Service) Reveal(ctx context.Context, tenantUID, uid string) (domain.VaultSetWithEntries, error) {
+	rec, err := s.repo.GetVaultByUID(ctx, tenantUID, uid)
+	if err != nil {
+		return domain.VaultSetWithEntries{}, err
+	}
+	if strings.Contains(rec.Source, ":conflict") {
+		legacy, lerr := s.store.GetVaultSet(ctx, tenantUID, uid)
+		if lerr != nil {
+			return domain.VaultSetWithEntries{}, fmt.Errorf("%w: coffre en conflit de migration", ErrAuthentication)
+		}
+		entries, derr := s.openEntries(legacy)
+		if derr != nil {
+			return domain.VaultSetWithEntries{}, derr
+		}
+		set, serr := s.repo.GetVaultSet(ctx, tenantUID, uid)
+		if serr != nil {
+			return domain.VaultSetWithEntries{}, serr
+		}
+		return domain.VaultSetWithEntries{VaultSet: set, Entries: entries}, nil
+	}
 	return s.repo.RevealVaultSet(ctx, tenantUID, uid)
 }
 
@@ -156,11 +357,49 @@ func (s *Service) Update(ctx context.Context, tenantUID, actor, uid, name string
 		}
 		entries = normalized
 	}
-	return s.repo.UpdateVaultSet(ctx, tenantUID, actor, uid, name, entries, expectedVersion)
+	updated, err := s.repo.UpdateVaultSet(ctx, tenantUID, actor, uid, name, entries, expectedVersion)
+	if err != nil {
+		return domain.VaultSet{}, err
+	}
+	legacyEntries := entries
+	if legacyEntries == nil {
+		rev, rerr := s.repo.RevealVaultSet(ctx, tenantUID, uid)
+		if rerr != nil {
+			return domain.VaultSet{}, rerr
+		}
+		legacyEntries = rev.Entries
+	}
+	fp, synced, serr := s.syncLegacyVaultSet(ctx, tenantUID, actor, updated, legacyEntries, "update")
+	if serr != nil {
+		return domain.VaultSet{}, serr
+	}
+	if synced {
+		if err := s.alignUnifiedFingerprint(ctx, tenantUID, uid, fp, &updated); err != nil {
+			return domain.VaultSet{}, err
+		}
+	}
+	return updated, nil
 }
 
 func (s *Service) Rotate(ctx context.Context, tenantUID, actor, uid string, expectedVersion int) (domain.VaultSet, error) {
-	return s.repo.RotateVaultSet(ctx, tenantUID, actor, uid, expectedVersion)
+	rotated, err := s.repo.RotateVaultSet(ctx, tenantUID, actor, uid, expectedVersion)
+	if err != nil {
+		return domain.VaultSet{}, err
+	}
+	rev, rerr := s.repo.RevealVaultSet(ctx, tenantUID, uid)
+	if rerr != nil {
+		return domain.VaultSet{}, rerr
+	}
+	fp, synced, serr := s.syncLegacyVaultSet(ctx, tenantUID, actor, rotated, rev.Entries, "rotate")
+	if serr != nil {
+		return domain.VaultSet{}, serr
+	}
+	if synced {
+		if err := s.alignUnifiedFingerprint(ctx, tenantUID, uid, fp, &rotated); err != nil {
+			return domain.VaultSet{}, err
+		}
+	}
+	return rotated, nil
 }
 
 func (s *Service) Delete(ctx context.Context, tenantUID, uid string, expectedVersion int) error {

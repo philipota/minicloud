@@ -36,6 +36,8 @@ type Tx struct {
 	KeyVaultCertificateVersion *KeyVaultCertificateVersionClient
 	// KeyVaultKeyVersion is the client for interacting with the KeyVaultKeyVersion builders.
 	KeyVaultKeyVersion *KeyVaultKeyVersionClient
+	// KeyVaultMigrationConflict is the client for interacting with the KeyVaultMigrationConflict builders.
+	KeyVaultMigrationConflict *KeyVaultMigrationConflictClient
 	// KeyVaultSecretVersion is the client for interacting with the KeyVaultSecretVersion builders.
 	KeyVaultSecretVersion *KeyVaultSecretVersionClient
 	// KeyVaultVault is the client for interacting with the KeyVaultVault builders.
@@ -253,6 +255,7 @@ func (tx *Tx) init() {
 	tx.JobRun = NewJobRunClient(tx.config)
 	tx.KeyVaultCertificateVersion = NewKeyVaultCertificateVersionClient(tx.config)
 	tx.KeyVaultKeyVersion = NewKeyVaultKeyVersionClient(tx.config)
+	tx.KeyVaultMigrationConflict = NewKeyVaultMigrationConflictClient(tx.config)
 	tx.KeyVaultSecretVersion = NewKeyVaultSecretVersionClient(tx.config)
 	tx.KeyVaultVault = NewKeyVaultVaultClient(tx.config)
 	tx.KeyVaultVaultVersion = NewKeyVaultVaultVersionClient(tx.config)

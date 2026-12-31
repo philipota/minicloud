@@ -98,6 +98,20 @@ func (_u *KeyVaultVaultUpdate) SetNillableSource(v *string) *KeyVaultVaultUpdate
 	return _u
 }
 
+// SetNamespace sets the "namespace" field.
+func (_u *KeyVaultVaultUpdate) SetNamespace(v string) *KeyVaultVaultUpdate {
+	_u.mutation.SetNamespace(v)
+	return _u
+}
+
+// SetNillableNamespace sets the "namespace" field if the given value is not nil.
+func (_u *KeyVaultVaultUpdate) SetNillableNamespace(v *string) *KeyVaultVaultUpdate {
+	if v != nil {
+		_u.SetNamespace(*v)
+	}
+	return _u
+}
+
 // SetBaseURL sets the "base_url" field.
 func (_u *KeyVaultVaultUpdate) SetBaseURL(v string) *KeyVaultVaultUpdate {
 	_u.mutation.SetBaseURL(v)
@@ -283,6 +297,11 @@ func (_u *KeyVaultVaultUpdate) check() error {
 			return &ValidationError{Name: "source", err: fmt.Errorf(`ent: validator failed for field "KeyVaultVault.source": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Namespace(); ok {
+		if err := keyvaultvault.NamespaceValidator(v); err != nil {
+			return &ValidationError{Name: "namespace", err: fmt.Errorf(`ent: validator failed for field "KeyVaultVault.namespace": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.BaseURL(); ok {
 		if err := keyvaultvault.BaseURLValidator(v); err != nil {
 			return &ValidationError{Name: "base_url", err: fmt.Errorf(`ent: validator failed for field "KeyVaultVault.base_url": %w`, err)}
@@ -332,6 +351,9 @@ func (_u *KeyVaultVaultUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if value, ok := _u.mutation.Source(); ok {
 		_spec.SetField(keyvaultvault.FieldSource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Namespace(); ok {
+		_spec.SetField(keyvaultvault.FieldNamespace, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.BaseURL(); ok {
 		_spec.SetField(keyvaultvault.FieldBaseURL, field.TypeString, value)
@@ -449,6 +471,20 @@ func (_u *KeyVaultVaultUpdateOne) SetSource(v string) *KeyVaultVaultUpdateOne {
 func (_u *KeyVaultVaultUpdateOne) SetNillableSource(v *string) *KeyVaultVaultUpdateOne {
 	if v != nil {
 		_u.SetSource(*v)
+	}
+	return _u
+}
+
+// SetNamespace sets the "namespace" field.
+func (_u *KeyVaultVaultUpdateOne) SetNamespace(v string) *KeyVaultVaultUpdateOne {
+	_u.mutation.SetNamespace(v)
+	return _u
+}
+
+// SetNillableNamespace sets the "namespace" field if the given value is not nil.
+func (_u *KeyVaultVaultUpdateOne) SetNillableNamespace(v *string) *KeyVaultVaultUpdateOne {
+	if v != nil {
+		_u.SetNamespace(*v)
 	}
 	return _u
 }
@@ -651,6 +687,11 @@ func (_u *KeyVaultVaultUpdateOne) check() error {
 			return &ValidationError{Name: "source", err: fmt.Errorf(`ent: validator failed for field "KeyVaultVault.source": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Namespace(); ok {
+		if err := keyvaultvault.NamespaceValidator(v); err != nil {
+			return &ValidationError{Name: "namespace", err: fmt.Errorf(`ent: validator failed for field "KeyVaultVault.namespace": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.BaseURL(); ok {
 		if err := keyvaultvault.BaseURLValidator(v); err != nil {
 			return &ValidationError{Name: "base_url", err: fmt.Errorf(`ent: validator failed for field "KeyVaultVault.base_url": %w`, err)}
@@ -717,6 +758,9 @@ func (_u *KeyVaultVaultUpdateOne) sqlSave(ctx context.Context) (_node *KeyVaultV
 	}
 	if value, ok := _u.mutation.Source(); ok {
 		_spec.SetField(keyvaultvault.FieldSource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Namespace(); ok {
+		_spec.SetField(keyvaultvault.FieldNamespace, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.BaseURL(); ok {
 		_spec.SetField(keyvaultvault.FieldBaseURL, field.TypeString, value)

@@ -79,6 +79,11 @@ func Source(v string) predicate.KeyVaultVault {
 	return predicate.KeyVaultVault(sql.FieldEQ(FieldSource, v))
 }
 
+// Namespace applies equality check predicate on the "namespace" field. It's identical to NamespaceEQ.
+func Namespace(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldEQ(FieldNamespace, v))
+}
+
 // BaseURL applies equality check predicate on the "base_url" field. It's identical to BaseURLEQ.
 func BaseURL(v string) predicate.KeyVaultVault {
 	return predicate.KeyVaultVault(sql.FieldEQ(FieldBaseURL, v))
@@ -442,6 +447,71 @@ func SourceEqualFold(v string) predicate.KeyVaultVault {
 // SourceContainsFold applies the ContainsFold predicate on the "source" field.
 func SourceContainsFold(v string) predicate.KeyVaultVault {
 	return predicate.KeyVaultVault(sql.FieldContainsFold(FieldSource, v))
+}
+
+// NamespaceEQ applies the EQ predicate on the "namespace" field.
+func NamespaceEQ(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldEQ(FieldNamespace, v))
+}
+
+// NamespaceNEQ applies the NEQ predicate on the "namespace" field.
+func NamespaceNEQ(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldNEQ(FieldNamespace, v))
+}
+
+// NamespaceIn applies the In predicate on the "namespace" field.
+func NamespaceIn(vs ...string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldIn(FieldNamespace, vs...))
+}
+
+// NamespaceNotIn applies the NotIn predicate on the "namespace" field.
+func NamespaceNotIn(vs ...string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldNotIn(FieldNamespace, vs...))
+}
+
+// NamespaceGT applies the GT predicate on the "namespace" field.
+func NamespaceGT(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldGT(FieldNamespace, v))
+}
+
+// NamespaceGTE applies the GTE predicate on the "namespace" field.
+func NamespaceGTE(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldGTE(FieldNamespace, v))
+}
+
+// NamespaceLT applies the LT predicate on the "namespace" field.
+func NamespaceLT(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldLT(FieldNamespace, v))
+}
+
+// NamespaceLTE applies the LTE predicate on the "namespace" field.
+func NamespaceLTE(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldLTE(FieldNamespace, v))
+}
+
+// NamespaceContains applies the Contains predicate on the "namespace" field.
+func NamespaceContains(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldContains(FieldNamespace, v))
+}
+
+// NamespaceHasPrefix applies the HasPrefix predicate on the "namespace" field.
+func NamespaceHasPrefix(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldHasPrefix(FieldNamespace, v))
+}
+
+// NamespaceHasSuffix applies the HasSuffix predicate on the "namespace" field.
+func NamespaceHasSuffix(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldHasSuffix(FieldNamespace, v))
+}
+
+// NamespaceEqualFold applies the EqualFold predicate on the "namespace" field.
+func NamespaceEqualFold(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldEqualFold(FieldNamespace, v))
+}
+
+// NamespaceContainsFold applies the ContainsFold predicate on the "namespace" field.
+func NamespaceContainsFold(v string) predicate.KeyVaultVault {
+	return predicate.KeyVaultVault(sql.FieldContainsFold(FieldNamespace, v))
 }
 
 // BaseURLEQ applies the EQ predicate on the "base_url" field.

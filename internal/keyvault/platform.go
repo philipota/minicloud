@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ const (
 
 func validatePlatformSetName(name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > platformMaxNameRunes || strings.ContainsAny(name, "\x00\r\n\t") {
+	if name == "" || utf8.RuneCountInString(name) > platformMaxNameRunes || strings.ContainsAny(name, "\x00\r\n\t") || isReservedInternalName(name) {
 		return "", fmt.Errorf("données de coffre invalides: nom invalide")
 	}
 	for _, r := range name {
@@ -96,16 +97,17 @@ func (r *DBRepository) revealRawLatest(ctx context.Context, tenantUID, vaultUID,
 }
 
 func (r *DBRepository) deleteRawSecretAll(ctx context.Context, tenantUID, vaultUID, name string) error {
+	refNS := r.refNamespace(ctx, tenantUID, vaultUID)
 	rows, err := r.st.ListKeyVaultSecretVersions(ctx, tenantUID, vaultUID, name)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if err := r.sec.DeleteDirect(ctx, tenantUID, versionedRef(vaultUID, name, row.Version)); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := r.sec.DeleteDirect(ctx, tenantUID, versionedRef(refNS, name, row.Version)); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 	}
-	if err := r.sec.DeleteDirect(ctx, tenantUID, currentRef(vaultUID, name)); err != nil && !errors.Is(err, store.ErrNotFound) {
+	if err := r.sec.DeleteDirect(ctx, tenantUID, currentRef(refNS, name)); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	return r.st.DeleteKeyVaultSecretVersion(ctx, tenantUID, vaultUID, name, "")
@@ -166,6 +168,25 @@ func (r *DBRepository) appendVaultHistory(ctx context.Context, rec VaultRecord, 
 	})
 }
 
+func (r *DBRepository) validateUserVaultNameAvailable(ctx context.Context, tenantUID, name, exceptUID string) error {
+	if isReservedInternalName(name) {
+		return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "vault name is reserved")
+	}
+	if existing, err := r.st.GetKeyVaultVaultByName(ctx, tenantUID, name); err == nil {
+		if existing.UID != exceptUID {
+			return store.ErrConflict
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if internal, err := r.st.GetKeyVaultVaultByNamespace(ctx, tenantUID, name); err == nil && internal.Kind == VaultKindInternal && internal.UID != exceptUID {
+		return store.ErrConflict
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
 // CreateVaultSet creates a platform vault and its secret entries through the
 // canonical KeyVault repository (legacy /vault/sets facade).
 func (r *DBRepository) CreateVaultSet(ctx context.Context, tenantUID, actor, name string, entries map[string]string) (domain.VaultSet, error) {
@@ -175,6 +196,11 @@ func (r *DBRepository) CreateVaultSet(ctx context.Context, tenantUID, actor, nam
 	}
 	normalized, err := normalizePlatformEntries(entries)
 	if err != nil {
+		return domain.VaultSet{}, err
+	}
+	r.platformMu.Lock()
+	defer r.platformMu.Unlock()
+	if err := r.validateUserVaultNameAvailable(ctx, tenantUID, name, ""); err != nil {
 		return domain.VaultSet{}, err
 	}
 	uid, err := domain.NewUID()
@@ -216,7 +242,13 @@ func (r *DBRepository) ListVaultSets(ctx context.Context, tenantUID string) ([]d
 			continue
 		}
 		rec := vaultRecordFromStore(row, row.BaseURL)
-		out = append(out, vaultSetFromRecord(rec, r.vaultEntryCount(ctx, tenantUID, rec.UID)))
+		count := r.vaultEntryCount(ctx, tenantUID, rec.UID)
+		if strings.Contains(rec.Source, ":conflict") {
+			if legacy, lerr := r.st.GetVaultSet(ctx, tenantUID, rec.UID); lerr == nil {
+				count = legacy.EntryCount
+			}
+		}
+		out = append(out, vaultSetFromRecord(rec, count))
 	}
 	return out, nil
 }
@@ -238,7 +270,13 @@ func (r *DBRepository) GetVaultSet(ctx context.Context, tenantUID, uid string) (
 	if err != nil {
 		return domain.VaultSet{}, err
 	}
-	return vaultSetFromRecord(rec, r.vaultEntryCount(ctx, tenantUID, rec.UID)), nil
+	count := r.vaultEntryCount(ctx, tenantUID, rec.UID)
+	if strings.Contains(rec.Source, ":conflict") {
+		if legacy, lerr := r.st.GetVaultSet(ctx, tenantUID, rec.UID); lerr == nil {
+			count = legacy.EntryCount
+		}
+	}
+	return vaultSetFromRecord(rec, count), nil
 }
 
 // RevealVaultSet returns platform vault metadata plus decrypted entry values.
@@ -246,6 +284,9 @@ func (r *DBRepository) RevealVaultSet(ctx context.Context, tenantUID, uid string
 	rec, err := r.platformVault(ctx, tenantUID, uid)
 	if err != nil {
 		return domain.VaultSetWithEntries{}, err
+	}
+	if strings.Contains(rec.Source, ":conflict") {
+		return domain.VaultSetWithEntries{}, NewError(http.StatusConflict, ErrorCodeConflict, "vault migration conflict requires resolution")
 	}
 	entries, err := r.vaultEntries(ctx, tenantUID, rec.UID)
 	if err != nil {
@@ -261,6 +302,8 @@ func (r *DBRepository) RevealVaultSet(ctx context.Context, tenantUID, uid string
 // changed entry creates a new versioned secret; unchanged values keep their
 // existing versions. Removed entries are deleted from the unified vault.
 func (r *DBRepository) UpdateVaultSet(ctx context.Context, tenantUID, actor, uid, name string, entries map[string]string, expectedVersion int) (domain.VaultSet, error) {
+	r.platformMu.Lock()
+	defer r.platformMu.Unlock()
 	rec, err := r.platformVault(ctx, tenantUID, uid)
 	if err != nil {
 		return domain.VaultSet{}, err
@@ -273,6 +316,9 @@ func (r *DBRepository) UpdateVaultSet(ctx context.Context, tenantUID, actor, uid
 	}
 	name, err = validatePlatformSetName(name)
 	if err != nil {
+		return domain.VaultSet{}, err
+	}
+	if err := r.validateUserVaultNameAvailable(ctx, tenantUID, name, uid); err != nil {
 		return domain.VaultSet{}, err
 	}
 
@@ -292,22 +338,14 @@ func (r *DBRepository) UpdateVaultSet(ctx context.Context, tenantUID, actor, uid
 	if err != nil {
 		return domain.VaultSet{}, err
 	}
-	for existing := range current {
-		if _, keep := next[existing]; !keep {
-			if err := r.deleteRawSecretAll(ctx, tenantUID, uid, existing); err != nil {
-				return domain.VaultSet{}, err
-			}
-		}
-	}
-	for entryName, value := range next {
-		if old, ok := current[entryName]; ok && old == value {
-			continue
-		}
-		if _, err := r.putRawSecretVersion(ctx, tenantUID, uid, entryName, value, "", nil); err != nil {
-			return domain.VaultSet{}, err
-		}
-	}
 
+	// Persist the optimistic metadata check first so a stale If-Match or
+	// concurrent update fails before any secret row is mutated.
+	original := rec
+	checkVersion := expectedVersion
+	if checkVersion <= 0 {
+		checkVersion = rec.Version
+	}
 	updatedAt := time.Unix(r.nowUnix(), 0).UTC()
 	rec.Name = name
 	rec.Version = rec.Version + 1
@@ -319,12 +357,33 @@ func (r *DBRepository) UpdateVaultSet(ctx context.Context, tenantUID, actor, uid
 	stored := storeVaultFromRecord(rec)
 	stored.CreatedAt = time.Unix(rec.CreatedAt, 0).UTC()
 	stored.UpdatedAt = updatedAt
-	if err := r.st.UpdateKeyVaultVault(ctx, stored, expectedVersion); err != nil {
-		if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrNotFound) {
-			return domain.VaultSet{}, err
-		}
+	if err := r.st.UpdateKeyVaultVault(ctx, stored, checkVersion); err != nil {
 		return domain.VaultSet{}, err
 	}
+	revertMetadata := func() {
+		oldStored := storeVaultFromRecord(original)
+		oldStored.CreatedAt = time.Unix(original.CreatedAt, 0).UTC()
+		oldStored.UpdatedAt = time.Unix(original.UpdatedAt, 0).UTC()
+		_ = r.st.UpdateKeyVaultVault(ctx, oldStored, rec.Version)
+	}
+	for existing := range current {
+		if _, keep := next[existing]; !keep {
+			if err := r.deleteRawSecretAll(ctx, tenantUID, uid, existing); err != nil {
+				revertMetadata()
+				return domain.VaultSet{}, err
+			}
+		}
+	}
+	for entryName, value := range next {
+		if old, ok := current[entryName]; ok && old == value {
+			continue
+		}
+		if _, err := r.putRawSecretVersion(ctx, tenantUID, uid, entryName, value, "", nil); err != nil {
+			revertMetadata()
+			return domain.VaultSet{}, err
+		}
+	}
+
 	rec = vaultRecordFromStore(stored, "")
 	if err := r.appendVaultHistory(ctx, rec, "update", len(next)); err != nil {
 		return domain.VaultSet{}, err
@@ -335,6 +394,8 @@ func (r *DBRepository) UpdateVaultSet(ctx context.Context, tenantUID, actor, uid
 // RotateVaultSet re-encrypts every platform vault entry by creating a new
 // versioned secret and bumps the vault key version.
 func (r *DBRepository) RotateVaultSet(ctx context.Context, tenantUID, actor, uid string, expectedVersion int) (domain.VaultSet, error) {
+	r.platformMu.Lock()
+	defer r.platformMu.Unlock()
 	rec, err := r.platformVault(ctx, tenantUID, uid)
 	if err != nil {
 		return domain.VaultSet{}, err
@@ -346,10 +407,10 @@ func (r *DBRepository) RotateVaultSet(ctx context.Context, tenantUID, actor, uid
 	if err != nil {
 		return domain.VaultSet{}, err
 	}
-	for entryName, value := range entries {
-		if _, err := r.putRawSecretVersion(ctx, tenantUID, uid, entryName, value, "", nil); err != nil {
-			return domain.VaultSet{}, err
-		}
+	original := rec
+	checkVersion := expectedVersion
+	if checkVersion <= 0 {
+		checkVersion = rec.Version
 	}
 	updatedAt := time.Unix(r.nowUnix(), 0).UTC()
 	rec.KeyVersion = rec.KeyVersion + 1
@@ -366,8 +427,17 @@ func (r *DBRepository) RotateVaultSet(ctx context.Context, tenantUID, actor, uid
 	stored := storeVaultFromRecord(rec)
 	stored.CreatedAt = time.Unix(rec.CreatedAt, 0).UTC()
 	stored.UpdatedAt = updatedAt
-	if err := r.st.UpdateKeyVaultVault(ctx, stored, expectedVersion); err != nil {
+	if err := r.st.UpdateKeyVaultVault(ctx, stored, checkVersion); err != nil {
 		return domain.VaultSet{}, err
+	}
+	for entryName, value := range entries {
+		if _, err := r.putRawSecretVersion(ctx, tenantUID, uid, entryName, value, "", nil); err != nil {
+			oldStored := storeVaultFromRecord(original)
+			oldStored.CreatedAt = time.Unix(original.CreatedAt, 0).UTC()
+			oldStored.UpdatedAt = time.Unix(original.UpdatedAt, 0).UTC()
+			_ = r.st.UpdateKeyVaultVault(ctx, oldStored, rec.Version)
+			return domain.VaultSet{}, err
+		}
 	}
 	rec = vaultRecordFromStore(stored, "")
 	if err := r.appendVaultHistory(ctx, rec, "rotate", len(entries)); err != nil {
@@ -380,6 +450,8 @@ func (r *DBRepository) RotateVaultSet(ctx context.Context, tenantUID, actor, uid
 // legacy /vault/sets row with the same UID is removed too so a later migration
 // cannot resurrect a deleted vault; the original backup still contains it.
 func (r *DBRepository) DeleteVaultSet(ctx context.Context, tenantUID, uid string, expectedVersion int) error {
+	r.platformMu.Lock()
+	defer r.platformMu.Unlock()
 	rec, err := r.platformVault(ctx, tenantUID, uid)
 	if err != nil {
 		return err

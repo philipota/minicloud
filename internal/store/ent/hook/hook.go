@@ -153,6 +153,18 @@ func (f KeyVaultKeyVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.KeyVaultKeyVersionMutation", m)
 }
 
+// The KeyVaultMigrationConflictFunc type is an adapter to allow the use of ordinary
+// function as KeyVaultMigrationConflict mutator.
+type KeyVaultMigrationConflictFunc func(context.Context, *ent.KeyVaultMigrationConflictMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f KeyVaultMigrationConflictFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.KeyVaultMigrationConflictMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.KeyVaultMigrationConflictMutation", m)
+}
+
 // The KeyVaultSecretVersionFunc type is an adapter to allow the use of ordinary
 // function as KeyVaultSecretVersion mutator.
 type KeyVaultSecretVersionFunc func(context.Context, *ent.KeyVaultSecretVersionMutation) (ent.Value, error)

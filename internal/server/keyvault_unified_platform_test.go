@@ -199,27 +199,27 @@ func TestSecretsServiceUsesUnifiedRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for _, v := range vaults {
-		if v.UID == "res-internal" && v.Kind == keyvault.VaultKindInternal {
-			found = true
+	var internalVault *keyvault.VaultRecord
+	for i := range vaults {
+		if vaults[i].Kind == keyvault.VaultKindInternal && vaults[i].Namespace == "res-internal" {
+			internalVault = &vaults[i]
 		}
 	}
-	if !found {
+	if internalVault == nil {
 		t.Fatalf("internal vault missing from unified registry: %+v", vaults)
 	}
-	got, err := repo.GetSecretVersion(ctx, e.ten.UID, "res-internal", "res-internal", "https://vault.test", "app-password", "")
+	got, err := repo.GetSecretVersion(ctx, e.ten.UID, internalVault.UID, internalVault.Name, "https://vault.test", "app-password", "")
 	if err != nil || got.Value != "internal-v1" {
 		t.Fatalf("unified secret=%+v err=%v", got, err)
 	}
 	if _, err := e.sec.Rotate(ctx, e.ten.UID, ref, []byte("internal-v2")); err != nil {
 		t.Fatal(err)
 	}
-	versions, err := repo.ListSecretVersions(ctx, e.ten.UID, "res-internal", "res-internal", "https://vault.test", "app-password")
+	versions, err := repo.ListSecretVersions(ctx, e.ten.UID, internalVault.UID, internalVault.Name, "https://vault.test", "app-password")
 	if err != nil || len(versions) != 2 {
 		t.Fatalf("versions=%d err=%v", len(versions), err)
 	}
-	got, err = repo.GetSecretVersion(ctx, e.ten.UID, "res-internal", "res-internal", "https://vault.test", "app-password", "")
+	got, err = repo.GetSecretVersion(ctx, e.ten.UID, internalVault.UID, internalVault.Name, "https://vault.test", "app-password", "")
 	if err != nil || got.Value != "internal-v2" {
 		t.Fatalf("rotated unified secret=%+v err=%v", got, err)
 	}

@@ -21,6 +21,8 @@ const (
 	FieldKind = "kind"
 	// FieldSource holds the string denoting the source field in the database.
 	FieldSource = "source"
+	// FieldNamespace holds the string denoting the namespace field in the database.
+	FieldNamespace = "namespace"
 	// FieldBaseURL holds the string denoting the base_url field in the database.
 	FieldBaseURL = "base_url"
 	// FieldVersion holds the string denoting the version field in the database.
@@ -49,6 +51,7 @@ var Columns = []string{
 	FieldName,
 	FieldKind,
 	FieldSource,
+	FieldNamespace,
 	FieldBaseURL,
 	FieldVersion,
 	FieldKeyVersion,
@@ -84,6 +87,10 @@ var (
 	DefaultSource string
 	// SourceValidator is a validator for the "source" field. It is called by the builders before save.
 	SourceValidator func(string) error
+	// DefaultNamespace holds the default value on creation for the "namespace" field.
+	DefaultNamespace string
+	// NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
+	NamespaceValidator func(string) error
 	// DefaultBaseURL holds the default value on creation for the "base_url" field.
 	DefaultBaseURL string
 	// BaseURLValidator is a validator for the "base_url" field. It is called by the builders before save.
@@ -137,6 +144,11 @@ func ByKind(opts ...sql.OrderTermOption) OrderOption {
 // BySource orders the results by the source field.
 func BySource(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSource, opts...).ToFunc()
+}
+
+// ByNamespace orders the results by the namespace field.
+func ByNamespace(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldNamespace, opts...).ToFunc()
 }
 
 // ByBaseURL orders the results by the base_url field.

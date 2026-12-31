@@ -24,6 +24,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/jobrun"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultmigrationconflict"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultvault"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultvaultversion"
@@ -133,6 +134,7 @@ func checkColumn(t, c string) error {
 			jobrun.Table:                      jobrun.ValidColumn,
 			keyvaultcertificateversion.Table:  keyvaultcertificateversion.ValidColumn,
 			keyvaultkeyversion.Table:          keyvaultkeyversion.ValidColumn,
+			keyvaultmigrationconflict.Table:   keyvaultmigrationconflict.ValidColumn,
 			keyvaultsecretversion.Table:       keyvaultsecretversion.ValidColumn,
 			keyvaultvault.Table:               keyvaultvault.ValidColumn,
 			keyvaultvaultversion.Table:        keyvaultvaultversion.ValidColumn,

@@ -17,12 +17,21 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
+// MigrationConflict is a sanitized conflict identifier (names/UIDs/refs only,
+// never secret values) persisted for operator visibility.
+type MigrationConflict struct {
+	TenantUID  string `json:"tenantUid,omitempty"`
+	Scope      string `json:"scope"`
+	Identifier string `json:"identifier"`
+}
+
 // VaultSetMigrationReport summarizes the legacy /vault/sets migration. It
 // carries only counters and conflict identifiers, never secret values.
 type VaultSetMigrationReport struct {
-	SetsMigrated    int      `json:"setsMigrated"`
-	SecretsImported int      `json:"secretsImported"`
-	Conflicts       []string `json:"conflicts,omitempty"`
+	SetsMigrated    int                 `json:"setsMigrated"`
+	SecretsImported int                 `json:"secretsImported"`
+	Conflicts       []string            `json:"conflicts,omitempty"`
+	ConflictDetails []MigrationConflict `json:"-"`
 }
 
 func (r VaultSetMigrationReport) String() string {
@@ -32,9 +41,10 @@ func (r VaultSetMigrationReport) String() string {
 // SecretRefMigrationReport summarizes migration of central secret:// rows into
 // the unified vaults/secret-versions registry, without values.
 type SecretRefMigrationReport struct {
-	VaultsMigrated  int      `json:"vaultsMigrated"`
-	SecretsImported int      `json:"secretsImported"`
-	Conflicts       []string `json:"conflicts,omitempty"`
+	VaultsMigrated  int                 `json:"vaultsMigrated"`
+	SecretsImported int                 `json:"secretsImported"`
+	Conflicts       []string            `json:"conflicts,omitempty"`
+	ConflictDetails []MigrationConflict `json:"-"`
 }
 
 func (r SecretRefMigrationReport) String() string {
@@ -100,6 +110,30 @@ func decryptLegacyVaultSet(masterKey []byte, set domain.VaultSet) (map[string]st
 	return entries, nil
 }
 
+func (r *DBRepository) replaceMigrationConflicts(ctx context.Context, scope string, details []MigrationConflict) error {
+	items := make([]store.KeyVaultMigrationConflict, 0, len(details))
+	for _, d := range details {
+		items = append(items, store.KeyVaultMigrationConflict{
+			UID: randomHex(16), TenantUID: d.TenantUID, Scope: scope,
+			Identifier: d.Identifier, CreatedAt: time.Unix(r.nowUnix(), 0).UTC(),
+		})
+	}
+	return r.st.ReplaceKeyVaultMigrationConflicts(ctx, scope, items)
+}
+
+// ListMigrationConflicts returns persisted sanitized migration conflicts.
+func (r *DBRepository) ListMigrationConflicts(ctx context.Context, tenantUID, scope string) ([]MigrationConflict, error) {
+	rows, err := r.st.ListKeyVaultMigrationConflicts(ctx, tenantUID, scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MigrationConflict, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, MigrationConflict{TenantUID: row.TenantUID, Scope: row.Scope, Identifier: row.Identifier})
+	}
+	return out, nil
+}
+
 // MigrateVaultSetsToKeyVault imports legacy encrypted vault_sets as platform
 // KeyVaults (one vault per set, one versioned secret per entry) idempotently.
 // Existing unified values are never overwritten: differences are reported as
@@ -108,6 +142,11 @@ func MigrateVaultSetsToKeyVault(ctx context.Context, repo *DBRepository, masterK
 	var report VaultSetMigrationReport
 	if repo == nil || repo.st == nil {
 		return report, nil
+	}
+	var details []MigrationConflict
+	addConflict := func(tenant, id string) {
+		report.Conflicts = append(report.Conflicts, id)
+		details = append(details, MigrationConflict{TenantUID: tenant, Scope: "vault-set", Identifier: id})
 	}
 	sets, err := repo.st.ListAllVaultSetsRaw(ctx)
 	if err != nil {
@@ -124,12 +163,59 @@ func MigrateVaultSetsToKeyVault(ctx context.Context, repo *DBRepository, masterK
 		if already && existing.Version > set.Version {
 			continue
 		}
+		if !already {
+			if other, nerr := repo.st.GetKeyVaultVaultByName(ctx, set.TenantUID, set.Name); nerr == nil && other.UID != set.UID {
+				addConflict(set.TenantUID, "set:"+set.UID)
+				continue
+			} else if nerr != nil && !errors.Is(nerr, store.ErrNotFound) {
+				return report, nerr
+			}
+			if internal, ierr := repo.st.GetKeyVaultVaultByNamespace(ctx, set.TenantUID, set.Name); ierr == nil && internal.Kind == VaultKindInternal {
+				addConflict(set.TenantUID, "set:"+set.UID)
+				continue
+			} else if ierr != nil && !errors.Is(ierr, store.ErrNotFound) {
+				return report, ierr
+			}
+		}
 
 		entries, derr := decryptLegacyVaultSet(masterKey, set)
 		if derr != nil {
 			// An undecryptable legacy row is reported as a conflict rather
-			// than silently overwriting or deleting anything.
-			report.Conflicts = append(report.Conflicts, "set:"+set.UID)
+			// than silently overwriting or deleting anything. Register its
+			// non-secret metadata when possible so the facade/operators still
+			// see the set instead of a misleading 404.
+			addConflict(set.TenantUID, "set:"+set.UID)
+			if !already {
+				version := set.Version
+				if version <= 0 {
+					version = 1
+				}
+				keyVersion := set.KeyVersion
+				if keyVersion <= 0 {
+					keyVersion = 1
+				}
+				createdAt := set.CreatedAt
+				updatedAt := set.UpdatedAt
+				if createdAt.IsZero() {
+					createdAt = time.Now().UTC()
+				}
+				if updatedAt.IsZero() {
+					updatedAt = createdAt
+				}
+				row := store.KeyVaultVault{
+					UID: set.UID, TenantUID: set.TenantUID, Name: set.Name,
+					Kind: VaultKindPlatform, Source: fmt.Sprintf("vault-set:v%d:conflict", set.Version),
+					Version: version, KeyVersion: keyVersion, KeyFingerprint: set.KeyFingerprint,
+					CreatedBy: set.CreatedBy, UpdatedBy: set.UpdatedBy,
+					CreatedAt: createdAt.UTC(), UpdatedAt: updatedAt.UTC(),
+				}
+				if err := repo.st.CreateKeyVaultVault(ctx, row); err == nil {
+					report.SetsMigrated++
+					_ = copyLegacyVaultSetHistory(ctx, repo, set)
+				} else if !errors.Is(err, store.ErrConflict) {
+					return report, err
+				}
+			}
 			continue
 		}
 
@@ -197,20 +283,25 @@ func MigrateVaultSetsToKeyVault(ctx context.Context, repo *DBRepository, masterK
 				if !errors.Is(err, store.ErrConflict) {
 					return report, err
 				}
-			} else {
-				report.SetsMigrated++
-				report.SecretsImported += imported
-				if err := copyLegacyVaultSetHistory(ctx, repo, set); err != nil {
-					return report, err
-				}
+				addConflict(set.TenantUID, "set:"+set.UID)
+				continue
+			}
+			report.SetsMigrated++
+			report.SecretsImported += imported
+			if err := copyLegacyVaultSetHistory(ctx, repo, set); err != nil {
+				return report, err
 			}
 		}
 
 		for name := range conflicts {
-			report.Conflicts = append(report.Conflicts, "set:"+set.UID+"/"+name)
+			addConflict(set.TenantUID, "set:"+set.UID+"/"+name)
 		}
 	}
 	sort.Strings(report.Conflicts)
+	report.ConflictDetails = details
+	if err := repo.replaceMigrationConflicts(ctx, "vault-set", details); err != nil {
+		return report, err
+	}
 	return report, nil
 }
 
@@ -265,15 +356,114 @@ func parseCurrentSecretRef(ref string) (namespace, name string, ok bool) {
 	return rest[:idx], rest[idx+1:], true
 }
 
+// migrateLegacyInternalVaults converts internal vault rows written by the
+// previous schema (globally keyed by namespace UID) to tenant-scoped
+// deterministic UIDs with a reserved internal: display name. Secret refs keep
+// using the same secret://namespace/name form.
+func migrateLegacyInternalVaults(ctx context.Context, repo *DBRepository) error {
+	rows, err := repo.st.ListAllKeyVaultVaults(ctx)
+	if err != nil {
+		return err
+	}
+	for _, old := range rows {
+		if old.Kind != VaultKindInternal || old.Namespace != "" || old.Source != "secret-ref" {
+			continue
+		}
+		namespace := old.Name
+		if namespace == "" {
+			namespace = old.UID
+		}
+		newUID := internalVaultUID(old.TenantUID, namespace)
+		newName := internalVaultName(namespace)
+		if old.UID == newUID && old.Name == newName {
+			continue
+		}
+		if existing, err := repo.st.GetKeyVaultVaultByNamespace(ctx, old.TenantUID, namespace); err == nil {
+			if existing.UID != old.UID {
+				if err := repo.st.UpdateKeyVaultSecretVersionsVaultUID(ctx, old.TenantUID, old.UID, existing.UID); err != nil {
+					return err
+				}
+				if err := repo.st.UpdateKeyVaultKeyVersionsVaultUID(ctx, old.TenantUID, old.UID, existing.UID); err != nil {
+					return err
+				}
+				if err := repo.st.UpdateKeyVaultCertificateVersionsVaultUID(ctx, old.TenantUID, old.UID, existing.UID); err != nil {
+					return err
+				}
+				if err := repo.st.UpdateKeyVaultVaultVersionsVaultUID(ctx, old.TenantUID, old.UID, existing.UID); err != nil {
+					return err
+				}
+				_ = repo.st.DeleteKeyVaultVault(ctx, old.TenantUID, old.UID)
+				continue
+			}
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		migrated := old
+		migrated.UID = newUID
+		migrated.Name = newName
+		migrated.Namespace = namespace
+		if err := repo.st.CreateKeyVaultVault(ctx, migrated); err != nil {
+			if !errors.Is(err, store.ErrConflict) {
+				return err
+			}
+			continue
+		}
+		if err := repo.st.UpdateKeyVaultSecretVersionsVaultUID(ctx, old.TenantUID, old.UID, newUID); err != nil {
+			return err
+		}
+		if err := repo.st.UpdateKeyVaultKeyVersionsVaultUID(ctx, old.TenantUID, old.UID, newUID); err != nil {
+			return err
+		}
+		if err := repo.st.UpdateKeyVaultCertificateVersionsVaultUID(ctx, old.TenantUID, old.UID, newUID); err != nil {
+			return err
+		}
+		if err := repo.st.UpdateKeyVaultVaultVersionsVaultUID(ctx, old.TenantUID, old.UID, newUID); err != nil {
+			return err
+		}
+		_ = repo.st.DeleteKeyVaultVault(ctx, old.TenantUID, old.UID)
+	}
+	return nil
+}
+
+func (r *DBRepository) importCentralRefForVault(ctx context.Context, tenantUID string, vault store.KeyVaultVault, refNamespace, name, value string) (bool, error) {
+	if latest, lerr := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vault.UID, name, ""); lerr == nil {
+		existing, rerr := r.revealVersion(ctx, tenantUID, vault.UID, name, latest.Version)
+		if rerr != nil {
+			return false, rerr
+		}
+		if existing == value {
+			return false, nil
+		}
+		return false, errMigrationConflict
+	} else if !errors.Is(lerr, store.ErrNotFound) {
+		return false, lerr
+	}
+	if vaultRefNamespace(vault) == refNamespace {
+		return r.importCentralRef(ctx, tenantUID, vault.UID, name, value)
+	}
+	if _, err := r.putRawSecretVersion(ctx, tenantUID, vault.UID, name, value, "", nil); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // MigrateSecretRefsToKeyVault imports existing central secret:// rows (resource
 // passwords, platform/edge bootstrap refs, etc.) into the unified registry so
-// they are represented as versioned KeyVault secrets under internal or existing
-// vaults. Existing metadata values are never overwritten; differences are
-// reported by ref only, never by value.
+// they are represented as versioned KeyVault secrets under tenant-scoped
+// internal or existing vaults. Existing metadata values are never overwritten;
+// differences are reported by ref only, never by value.
 func MigrateSecretRefsToKeyVault(ctx context.Context, repo *DBRepository) (SecretRefMigrationReport, error) {
 	var report SecretRefMigrationReport
 	if repo == nil || repo.st == nil {
 		return report, nil
+	}
+	if err := migrateLegacyInternalVaults(ctx, repo); err != nil {
+		return report, err
+	}
+	var details []MigrationConflict
+	addConflict := func(tenant, id string) {
+		report.Conflicts = append(report.Conflicts, id)
+		details = append(details, MigrationConflict{TenantUID: tenant, Scope: "secret-ref", Identifier: id})
 	}
 	resources, err := repo.st.ListResourcesByProviderType(ctx, "security", "keyvault")
 	if err != nil {
@@ -293,33 +483,28 @@ func MigrateSecretRefsToKeyVault(ctx context.Context, repo *DBRepository) (Secre
 		if !ok {
 			continue
 		}
-		if _, verr := repo.st.GetKeyVaultVault(ctx, sec.TenantUID, namespace); verr != nil {
-			if !errors.Is(verr, store.ErrNotFound) {
-				return report, verr
+		vault, found, verr := repo.resolveVaultForRef(ctx, sec.TenantUID, namespace)
+		if verr != nil {
+			return report, verr
+		}
+		if !found {
+			created, cerr := repo.ensureInternalVaultForNamespace(ctx, sec.TenantUID, namespace)
+			if cerr != nil {
+				return report, cerr
 			}
-			row := store.KeyVaultVault{
-				UID: namespace, TenantUID: sec.TenantUID, Name: namespace,
-				Kind: VaultKindInternal, Source: "secret-ref", Version: 1, KeyVersion: 1,
-				KeyFingerprint: vaultFingerprint(sec.TenantUID, namespace, namespace, 1),
-			}
-			if err := repo.st.CreateKeyVaultVault(ctx, row); err != nil {
-				if !errors.Is(err, store.ErrConflict) {
-					return report, err
-				}
-			} else {
-				report.VaultsMigrated++
-			}
+			vault = created
+			report.VaultsMigrated++
 		}
 		plain, rerr := repo.sec.RevealDirect(ctx, sec.TenantUID, sec.Ref)
 		if rerr != nil {
 			// Unreadable rows are left untouched; report by ref only.
-			report.Conflicts = append(report.Conflicts, sec.Ref)
+			addConflict(sec.TenantUID, sec.Ref)
 			continue
 		}
-		imported, ierr := repo.importCentralRef(ctx, sec.TenantUID, namespace, name, string(plain))
+		imported, ierr := repo.importCentralRefForVault(ctx, sec.TenantUID, vault, namespace, name, string(plain))
 		if ierr != nil {
 			if errors.Is(ierr, errMigrationConflict) {
-				report.Conflicts = append(report.Conflicts, sec.Ref)
+				addConflict(sec.TenantUID, sec.Ref)
 				continue
 			}
 			return report, ierr
@@ -329,5 +514,9 @@ func MigrateSecretRefsToKeyVault(ctx context.Context, repo *DBRepository) (Secre
 		}
 	}
 	sort.Strings(report.Conflicts)
+	report.ConflictDetails = details
+	if err := repo.replaceMigrationConflicts(ctx, "secret-ref", details); err != nil {
+		return report, err
+	}
 	return report, nil
 }

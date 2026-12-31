@@ -5,6 +5,10 @@ import (
 	"time"
 
 	"github.com/philipota/minicloud/internal/store/ent"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultmigrationconflict"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultvault"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultvaultversion"
 )
@@ -19,6 +23,7 @@ type KeyVaultVault struct {
 	Name           string
 	Kind           string
 	Source         string
+	Namespace      string
 	BaseURL        string
 	Version        int
 	KeyVersion     int
@@ -47,7 +52,7 @@ type KeyVaultVaultVersion struct {
 func keyVaultVaultFromEnt(e *ent.KeyVaultVault) KeyVaultVault {
 	return KeyVaultVault{
 		UID: e.UID, TenantUID: e.TenantUID, Name: e.Name, Kind: e.Kind, Source: e.Source,
-		BaseURL: e.BaseURL, Version: e.Version, KeyVersion: e.KeyVersion,
+		Namespace: e.Namespace, BaseURL: e.BaseURL, Version: e.Version, KeyVersion: e.KeyVersion,
 		KeyFingerprint: e.KeyFingerprint, CreatedBy: e.CreatedBy, UpdatedBy: e.UpdatedBy,
 		CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
@@ -81,7 +86,7 @@ func (s *Store) CreateKeyVaultVault(ctx context.Context, v KeyVaultVault) error 
 	}
 	_, err := s.client.KeyVaultVault.Create().
 		SetUID(v.UID).SetTenantUID(v.TenantUID).SetName(v.Name).SetKind(v.Kind).
-		SetSource(v.Source).SetBaseURL(v.BaseURL).SetVersion(v.Version).
+		SetSource(v.Source).SetNamespace(v.Namespace).SetBaseURL(v.BaseURL).SetVersion(v.Version).
 		SetKeyVersion(v.KeyVersion).SetKeyFingerprint(v.KeyFingerprint).
 		SetCreatedBy(v.CreatedBy).SetUpdatedBy(v.UpdatedBy).
 		SetCreatedAt(v.CreatedAt).SetUpdatedAt(v.UpdatedAt).Save(ctx)
@@ -96,6 +101,45 @@ func (s *Store) GetKeyVaultVault(ctx context.Context, tenantUID, uid string) (Ke
 		return KeyVaultVault{}, mapNotFound(err)
 	}
 	return keyVaultVaultFromEnt(row), nil
+}
+
+// GetKeyVaultVaultByName returns a vault by tenant and unique name.
+func (s *Store) GetKeyVaultVaultByName(ctx context.Context, tenantUID, name string) (KeyVaultVault, error) {
+	row, err := s.client.KeyVaultVault.Query().
+		Where(keyvaultvault.TenantUIDEQ(tenantUID), keyvaultvault.NameEQ(name)).Only(ctx)
+	if err != nil {
+		return KeyVaultVault{}, mapNotFound(err)
+	}
+	return keyVaultVaultFromEnt(row), nil
+}
+
+// GetKeyVaultVaultByNamespace returns the internal vault owning a tenant-local
+// secret:// namespace.
+func (s *Store) GetKeyVaultVaultByNamespace(ctx context.Context, tenantUID, namespace string) (KeyVaultVault, error) {
+	if namespace == "" {
+		return KeyVaultVault{}, ErrNotFound
+	}
+	row, err := s.client.KeyVaultVault.Query().
+		Where(keyvaultvault.TenantUIDEQ(tenantUID), keyvaultvault.NamespaceEQ(namespace)).Only(ctx)
+	if err != nil {
+		return KeyVaultVault{}, mapNotFound(err)
+	}
+	return keyVaultVaultFromEnt(row), nil
+}
+
+// ListAllKeyVaultVaults returns every vault across tenants (used by schema
+// data migration).
+func (s *Store) ListAllKeyVaultVaults(ctx context.Context) ([]KeyVaultVault, error) {
+	rows, err := s.client.KeyVaultVault.Query().
+		Order(ent.Asc(keyvaultvault.FieldTenantUID), ent.Asc(keyvaultvault.FieldUID)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]KeyVaultVault, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, keyVaultVaultFromEnt(row))
+	}
+	return out, nil
 }
 
 // ListKeyVaultVaults returns all vaults of a tenant ordered by most recently
@@ -135,7 +179,7 @@ func (s *Store) UpdateKeyVaultVault(ctx context.Context, v KeyVaultVault, expect
 		return ErrStaleGeneration
 	}
 	if _, err := current.Update().
-		SetName(v.Name).SetKind(v.Kind).SetSource(v.Source).SetBaseURL(v.BaseURL).
+		SetName(v.Name).SetKind(v.Kind).SetSource(v.Source).SetNamespace(v.Namespace).SetBaseURL(v.BaseURL).
 		SetVersion(v.Version).SetKeyVersion(v.KeyVersion).SetKeyFingerprint(v.KeyFingerprint).
 		SetUpdatedBy(v.UpdatedBy).SetUpdatedAt(v.UpdatedAt).Save(ctx); err != nil {
 		return mapConstraint(err)
@@ -197,6 +241,100 @@ func (s *Store) ListKeyVaultVaultVersions(ctx context.Context, tenantUID, vaultU
 	out := make([]KeyVaultVaultVersion, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, keyVaultVaultVersionFromEnt(row))
+	}
+	return out, nil
+}
+
+// UpdateKeyVaultSecretVersionsVaultUID rewrites the vault UID on secret version
+// metadata rows during tenant-scoped internal vault migration.
+func (s *Store) UpdateKeyVaultSecretVersionsVaultUID(ctx context.Context, tenantUID, oldUID, newUID string) error {
+	_, err := s.client.KeyVaultSecretVersion.Update().
+		Where(keyvaultsecretversion.TenantUIDEQ(tenantUID), keyvaultsecretversion.VaultUIDEQ(oldUID)).
+		SetVaultUID(newUID).Save(ctx)
+	return err
+}
+
+// UpdateKeyVaultKeyVersionsVaultUID rewrites the vault UID on key metadata rows.
+func (s *Store) UpdateKeyVaultKeyVersionsVaultUID(ctx context.Context, tenantUID, oldUID, newUID string) error {
+	_, err := s.client.KeyVaultKeyVersion.Update().
+		Where(keyvaultkeyversion.TenantUIDEQ(tenantUID), keyvaultkeyversion.VaultUIDEQ(oldUID)).
+		SetVaultUID(newUID).Save(ctx)
+	return err
+}
+
+// UpdateKeyVaultCertificateVersionsVaultUID rewrites the vault UID on
+// certificate metadata rows.
+func (s *Store) UpdateKeyVaultCertificateVersionsVaultUID(ctx context.Context, tenantUID, oldUID, newUID string) error {
+	_, err := s.client.KeyVaultCertificateVersion.Update().
+		Where(keyvaultcertificateversion.TenantUIDEQ(tenantUID), keyvaultcertificateversion.VaultUIDEQ(oldUID)).
+		SetVaultUID(newUID).Save(ctx)
+	return err
+}
+
+// UpdateKeyVaultVaultVersionsVaultUID rewrites the vault UID on vault history.
+func (s *Store) UpdateKeyVaultVaultVersionsVaultUID(ctx context.Context, tenantUID, oldUID, newUID string) error {
+	_, err := s.client.KeyVaultVaultVersion.Update().
+		Where(keyvaultvaultversion.TenantUIDEQ(tenantUID), keyvaultvaultversion.VaultUIDEQ(oldUID)).
+		SetVaultUID(newUID).Save(ctx)
+	return err
+}
+
+// KeyVaultMigrationConflict is a persisted, sanitized migration conflict
+// identifier. It never contains secret values.
+type KeyVaultMigrationConflict struct {
+	UID        string
+	TenantUID  string
+	Scope      string
+	Identifier string
+	CreatedAt  time.Time
+}
+
+func keyVaultMigrationConflictFromEnt(e *ent.KeyVaultMigrationConflict) KeyVaultMigrationConflict {
+	return KeyVaultMigrationConflict{UID: e.UID, TenantUID: e.TenantUID, Scope: e.Scope, Identifier: e.Identifier, CreatedAt: e.CreatedAt}
+}
+
+// ReplaceKeyVaultMigrationConflicts replaces the persisted conflict set for a
+// migration scope with the supplied sanitized identifiers.
+func (s *Store) ReplaceKeyVaultMigrationConflicts(ctx context.Context, scope string, conflicts []KeyVaultMigrationConflict) error {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.KeyVaultMigrationConflict.Delete().
+		Where(keyvaultmigrationconflict.ScopeEQ(scope)).Exec(ctx); err != nil {
+		return err
+	}
+	for _, conflict := range conflicts {
+		if conflict.CreatedAt.IsZero() {
+			conflict.CreatedAt = nowUTC()
+		}
+		if _, err := tx.KeyVaultMigrationConflict.Create().
+			SetUID(conflict.UID).SetTenantUID(conflict.TenantUID).SetScope(conflict.Scope).
+			SetIdentifier(conflict.Identifier).SetCreatedAt(conflict.CreatedAt).Save(ctx); err != nil {
+			return mapConstraint(err)
+		}
+	}
+	return tx.Commit()
+}
+
+// ListKeyVaultMigrationConflicts lists persisted conflicts, optionally filtered
+// by tenant UID (empty returns all) and scope (empty returns all).
+func (s *Store) ListKeyVaultMigrationConflicts(ctx context.Context, tenantUID, scope string) ([]KeyVaultMigrationConflict, error) {
+	q := s.client.KeyVaultMigrationConflict.Query()
+	if tenantUID != "" {
+		q = q.Where(keyvaultmigrationconflict.TenantUIDEQ(tenantUID))
+	}
+	if scope != "" {
+		q = q.Where(keyvaultmigrationconflict.ScopeEQ(scope))
+	}
+	rows, err := q.Order(ent.Asc(keyvaultmigrationconflict.FieldScope), ent.Asc(keyvaultmigrationconflict.FieldIdentifier)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]KeyVaultMigrationConflict, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, keyVaultMigrationConflictFromEnt(row))
 	}
 	return out, nil
 }

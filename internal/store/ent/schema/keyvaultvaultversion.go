@@ -19,7 +19,7 @@ func (KeyVaultVaultVersion) Annotations() []schema.Annotation {
 
 func (KeyVaultVaultVersion) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").MaxLen(64).Unique(),
+		field.String("uid").MaxLen(64),
 		field.String("tenant_uid").MaxLen(64),
 		field.String("vault_uid").MaxLen(64),
 		field.Int("version"),
@@ -35,7 +35,8 @@ func (KeyVaultVaultVersion) Fields() []ent.Field {
 
 func (KeyVaultVaultVersion) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("vault_uid", "version").Unique(),
+		index.Fields("tenant_uid", "uid").Unique(),
+		index.Fields("tenant_uid", "vault_uid", "version").Unique(),
 		index.Fields("tenant_uid", "vault_uid"),
 	}
 }

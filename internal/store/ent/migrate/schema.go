@@ -368,6 +368,33 @@ var (
 			},
 		},
 	}
+	// KeyvaultMigrationConflictsColumns holds the columns for the "keyvault_migration_conflicts" table.
+	KeyvaultMigrationConflictsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "scope", Type: field.TypeString, Size: 32},
+		{Name: "identifier", Type: field.TypeString, Size: 255},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// KeyvaultMigrationConflictsTable holds the schema information for the "keyvault_migration_conflicts" table.
+	KeyvaultMigrationConflictsTable = &schema.Table{
+		Name:       "keyvault_migration_conflicts",
+		Columns:    KeyvaultMigrationConflictsColumns,
+		PrimaryKey: []*schema.Column{KeyvaultMigrationConflictsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "keyvaultmigrationconflict_scope_tenant_uid_identifier",
+				Unique:  true,
+				Columns: []*schema.Column{KeyvaultMigrationConflictsColumns[3], KeyvaultMigrationConflictsColumns[2], KeyvaultMigrationConflictsColumns[4]},
+			},
+			{
+				Name:    "keyvaultmigrationconflict_tenant_uid_scope",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultMigrationConflictsColumns[2], KeyvaultMigrationConflictsColumns[3]},
+			},
+		},
+	}
 	// KeyvaultSecretVersionsColumns holds the columns for the "keyvault_secret_versions" table.
 	KeyvaultSecretVersionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -405,11 +432,12 @@ var (
 	// KeyvaultVaultsColumns holds the columns for the "keyvault_vaults" table.
 	KeyvaultVaultsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "uid", Type: field.TypeString, Size: 64},
 		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
 		{Name: "name", Type: field.TypeString, Size: 128},
 		{Name: "kind", Type: field.TypeString, Size: 32, Default: "resource"},
 		{Name: "source", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "namespace", Type: field.TypeString, Size: 255, Default: ""},
 		{Name: "base_url", Type: field.TypeString, Size: 512, Default: ""},
 		{Name: "version", Type: field.TypeInt, Default: 1},
 		{Name: "key_version", Type: field.TypeInt, Default: 1},
@@ -427,25 +455,30 @@ var (
 		Indexes: []*schema.Index{
 			{
 				Name:    "keyvaultvault_tenant_uid_uid",
-				Unique:  false,
+				Unique:  true,
 				Columns: []*schema.Column{KeyvaultVaultsColumns[2], KeyvaultVaultsColumns[1]},
 			},
 			{
 				Name:    "keyvaultvault_tenant_uid_name",
-				Unique:  false,
+				Unique:  true,
 				Columns: []*schema.Column{KeyvaultVaultsColumns[2], KeyvaultVaultsColumns[3]},
+			},
+			{
+				Name:    "keyvaultvault_tenant_uid_namespace",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultVaultsColumns[2], KeyvaultVaultsColumns[6]},
 			},
 			{
 				Name:    "keyvaultvault_tenant_uid_kind_updated_at",
 				Unique:  false,
-				Columns: []*schema.Column{KeyvaultVaultsColumns[2], KeyvaultVaultsColumns[4], KeyvaultVaultsColumns[13]},
+				Columns: []*schema.Column{KeyvaultVaultsColumns[2], KeyvaultVaultsColumns[4], KeyvaultVaultsColumns[14]},
 			},
 		},
 	}
 	// KeyvaultVaultVersionsColumns holds the columns for the "keyvault_vault_versions" table.
 	KeyvaultVaultVersionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "uid", Type: field.TypeString, Size: 64},
 		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
 		{Name: "vault_uid", Type: field.TypeString, Size: 64},
 		{Name: "version", Type: field.TypeInt},
@@ -464,9 +497,14 @@ var (
 		PrimaryKey: []*schema.Column{KeyvaultVaultVersionsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "keyvaultvaultversion_vault_uid_version",
+				Name:    "keyvaultvaultversion_tenant_uid_uid",
 				Unique:  true,
-				Columns: []*schema.Column{KeyvaultVaultVersionsColumns[3], KeyvaultVaultVersionsColumns[4]},
+				Columns: []*schema.Column{KeyvaultVaultVersionsColumns[2], KeyvaultVaultVersionsColumns[1]},
+			},
+			{
+				Name:    "keyvaultvaultversion_tenant_uid_vault_uid_version",
+				Unique:  true,
+				Columns: []*schema.Column{KeyvaultVaultVersionsColumns[2], KeyvaultVaultVersionsColumns[3], KeyvaultVaultVersionsColumns[4]},
 			},
 			{
 				Name:    "keyvaultvaultversion_tenant_uid_vault_uid",
@@ -1316,6 +1354,7 @@ var (
 		JobRunsTable,
 		KeyvaultCertificateVersionsTable,
 		KeyvaultKeyVersionsTable,
+		KeyvaultMigrationConflictsTable,
 		KeyvaultSecretVersionsTable,
 		KeyvaultVaultsTable,
 		KeyvaultVaultVersionsTable,
@@ -1392,6 +1431,9 @@ func init() {
 	}
 	KeyvaultKeyVersionsTable.Annotation = &entsql.Annotation{
 		Table: "keyvault_key_versions",
+	}
+	KeyvaultMigrationConflictsTable.Annotation = &entsql.Annotation{
+		Table: "keyvault_migration_conflicts",
 	}
 	KeyvaultSecretVersionsTable.Annotation = &entsql.Annotation{
 		Table: "keyvault_secret_versions",

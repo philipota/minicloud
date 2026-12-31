@@ -25,6 +25,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/jobrun"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultmigrationconflict"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultvault"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultvaultversion"
@@ -86,6 +87,7 @@ const (
 	TypeJobRun                      = "JobRun"
 	TypeKeyVaultCertificateVersion  = "KeyVaultCertificateVersion"
 	TypeKeyVaultKeyVersion          = "KeyVaultKeyVersion"
+	TypeKeyVaultMigrationConflict   = "KeyVaultMigrationConflict"
 	TypeKeyVaultSecretVersion       = "KeyVaultSecretVersion"
 	TypeKeyVaultVault               = "KeyVaultVault"
 	TypeKeyVaultVaultVersion        = "KeyVaultVaultVersion"
@@ -10634,6 +10636,548 @@ func (m *KeyVaultKeyVersionMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown KeyVaultKeyVersion edge %s", name)
 }
 
+// KeyVaultMigrationConflictMutation represents an operation that mutates the KeyVaultMigrationConflict nodes in the graph.
+type KeyVaultMigrationConflictMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	uid           *string
+	tenant_uid    *string
+	scope         *string
+	identifier    *string
+	created_at    *time.Time
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*KeyVaultMigrationConflict, error)
+	predicates    []predicate.KeyVaultMigrationConflict
+}
+
+var _ ent.Mutation = (*KeyVaultMigrationConflictMutation)(nil)
+
+// keyvaultmigrationconflictOption allows management of the mutation configuration using functional options.
+type keyvaultmigrationconflictOption func(*KeyVaultMigrationConflictMutation)
+
+// newKeyVaultMigrationConflictMutation creates new mutation for the KeyVaultMigrationConflict entity.
+func newKeyVaultMigrationConflictMutation(c config, op Op, opts ...keyvaultmigrationconflictOption) *KeyVaultMigrationConflictMutation {
+	m := &KeyVaultMigrationConflictMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeKeyVaultMigrationConflict,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withKeyVaultMigrationConflictID sets the ID field of the mutation.
+func withKeyVaultMigrationConflictID(id int) keyvaultmigrationconflictOption {
+	return func(m *KeyVaultMigrationConflictMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *KeyVaultMigrationConflict
+		)
+		m.oldValue = func(ctx context.Context) (*KeyVaultMigrationConflict, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().KeyVaultMigrationConflict.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withKeyVaultMigrationConflict sets the old KeyVaultMigrationConflict of the mutation.
+func withKeyVaultMigrationConflict(node *KeyVaultMigrationConflict) keyvaultmigrationconflictOption {
+	return func(m *KeyVaultMigrationConflictMutation) {
+		m.oldValue = func(context.Context) (*KeyVaultMigrationConflict, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m KeyVaultMigrationConflictMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m KeyVaultMigrationConflictMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *KeyVaultMigrationConflictMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *KeyVaultMigrationConflictMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().KeyVaultMigrationConflict.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetUID sets the "uid" field.
+func (m *KeyVaultMigrationConflictMutation) SetUID(s string) {
+	m.uid = &s
+}
+
+// UID returns the value of the "uid" field in the mutation.
+func (m *KeyVaultMigrationConflictMutation) UID() (r string, exists bool) {
+	v := m.uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUID returns the old "uid" field's value of the KeyVaultMigrationConflict entity.
+// If the KeyVaultMigrationConflict object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultMigrationConflictMutation) OldUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUID: %w", err)
+	}
+	return oldValue.UID, nil
+}
+
+// ResetUID resets all changes to the "uid" field.
+func (m *KeyVaultMigrationConflictMutation) ResetUID() {
+	m.uid = nil
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *KeyVaultMigrationConflictMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *KeyVaultMigrationConflictMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the KeyVaultMigrationConflict entity.
+// If the KeyVaultMigrationConflict object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultMigrationConflictMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *KeyVaultMigrationConflictMutation) ResetTenantUID() {
+	m.tenant_uid = nil
+}
+
+// SetScope sets the "scope" field.
+func (m *KeyVaultMigrationConflictMutation) SetScope(s string) {
+	m.scope = &s
+}
+
+// Scope returns the value of the "scope" field in the mutation.
+func (m *KeyVaultMigrationConflictMutation) Scope() (r string, exists bool) {
+	v := m.scope
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScope returns the old "scope" field's value of the KeyVaultMigrationConflict entity.
+// If the KeyVaultMigrationConflict object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultMigrationConflictMutation) OldScope(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScope is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScope requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScope: %w", err)
+	}
+	return oldValue.Scope, nil
+}
+
+// ResetScope resets all changes to the "scope" field.
+func (m *KeyVaultMigrationConflictMutation) ResetScope() {
+	m.scope = nil
+}
+
+// SetIdentifier sets the "identifier" field.
+func (m *KeyVaultMigrationConflictMutation) SetIdentifier(s string) {
+	m.identifier = &s
+}
+
+// Identifier returns the value of the "identifier" field in the mutation.
+func (m *KeyVaultMigrationConflictMutation) Identifier() (r string, exists bool) {
+	v := m.identifier
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIdentifier returns the old "identifier" field's value of the KeyVaultMigrationConflict entity.
+// If the KeyVaultMigrationConflict object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultMigrationConflictMutation) OldIdentifier(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIdentifier is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIdentifier requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIdentifier: %w", err)
+	}
+	return oldValue.Identifier, nil
+}
+
+// ResetIdentifier resets all changes to the "identifier" field.
+func (m *KeyVaultMigrationConflictMutation) ResetIdentifier() {
+	m.identifier = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *KeyVaultMigrationConflictMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *KeyVaultMigrationConflictMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the KeyVaultMigrationConflict entity.
+// If the KeyVaultMigrationConflict object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultMigrationConflictMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *KeyVaultMigrationConflictMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// Where appends a list predicates to the KeyVaultMigrationConflictMutation builder.
+func (m *KeyVaultMigrationConflictMutation) Where(ps ...predicate.KeyVaultMigrationConflict) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the KeyVaultMigrationConflictMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *KeyVaultMigrationConflictMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.KeyVaultMigrationConflict, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *KeyVaultMigrationConflictMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *KeyVaultMigrationConflictMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (KeyVaultMigrationConflict).
+func (m *KeyVaultMigrationConflictMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *KeyVaultMigrationConflictMutation) Fields() []string {
+	fields := make([]string, 0, 5)
+	if m.uid != nil {
+		fields = append(fields, keyvaultmigrationconflict.FieldUID)
+	}
+	if m.tenant_uid != nil {
+		fields = append(fields, keyvaultmigrationconflict.FieldTenantUID)
+	}
+	if m.scope != nil {
+		fields = append(fields, keyvaultmigrationconflict.FieldScope)
+	}
+	if m.identifier != nil {
+		fields = append(fields, keyvaultmigrationconflict.FieldIdentifier)
+	}
+	if m.created_at != nil {
+		fields = append(fields, keyvaultmigrationconflict.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *KeyVaultMigrationConflictMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case keyvaultmigrationconflict.FieldUID:
+		return m.UID()
+	case keyvaultmigrationconflict.FieldTenantUID:
+		return m.TenantUID()
+	case keyvaultmigrationconflict.FieldScope:
+		return m.Scope()
+	case keyvaultmigrationconflict.FieldIdentifier:
+		return m.Identifier()
+	case keyvaultmigrationconflict.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *KeyVaultMigrationConflictMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case keyvaultmigrationconflict.FieldUID:
+		return m.OldUID(ctx)
+	case keyvaultmigrationconflict.FieldTenantUID:
+		return m.OldTenantUID(ctx)
+	case keyvaultmigrationconflict.FieldScope:
+		return m.OldScope(ctx)
+	case keyvaultmigrationconflict.FieldIdentifier:
+		return m.OldIdentifier(ctx)
+	case keyvaultmigrationconflict.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown KeyVaultMigrationConflict field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *KeyVaultMigrationConflictMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case keyvaultmigrationconflict.FieldUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUID(v)
+		return nil
+	case keyvaultmigrationconflict.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
+		return nil
+	case keyvaultmigrationconflict.FieldScope:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScope(v)
+		return nil
+	case keyvaultmigrationconflict.FieldIdentifier:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIdentifier(v)
+		return nil
+	case keyvaultmigrationconflict.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown KeyVaultMigrationConflict field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *KeyVaultMigrationConflictMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *KeyVaultMigrationConflictMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *KeyVaultMigrationConflictMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown KeyVaultMigrationConflict numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *KeyVaultMigrationConflictMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *KeyVaultMigrationConflictMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *KeyVaultMigrationConflictMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown KeyVaultMigrationConflict nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *KeyVaultMigrationConflictMutation) ResetField(name string) error {
+	switch name {
+	case keyvaultmigrationconflict.FieldUID:
+		m.ResetUID()
+		return nil
+	case keyvaultmigrationconflict.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
+	case keyvaultmigrationconflict.FieldScope:
+		m.ResetScope()
+		return nil
+	case keyvaultmigrationconflict.FieldIdentifier:
+		m.ResetIdentifier()
+		return nil
+	case keyvaultmigrationconflict.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown KeyVaultMigrationConflict field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *KeyVaultMigrationConflictMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *KeyVaultMigrationConflictMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *KeyVaultMigrationConflictMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *KeyVaultMigrationConflictMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *KeyVaultMigrationConflictMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *KeyVaultMigrationConflictMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *KeyVaultMigrationConflictMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown KeyVaultMigrationConflict unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *KeyVaultMigrationConflictMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown KeyVaultMigrationConflict edge %s", name)
+}
+
 // KeyVaultSecretVersionMutation represents an operation that mutates the KeyVaultSecretVersion nodes in the graph.
 type KeyVaultSecretVersionMutation struct {
 	config
@@ -11762,6 +12306,7 @@ type KeyVaultVaultMutation struct {
 	name            *string
 	kind            *string
 	source          *string
+	namespace       *string
 	base_url        *string
 	version         *int
 	addversion      *int
@@ -12054,6 +12599,42 @@ func (m *KeyVaultVaultMutation) OldSource(ctx context.Context) (v string, err er
 // ResetSource resets all changes to the "source" field.
 func (m *KeyVaultVaultMutation) ResetSource() {
 	m.source = nil
+}
+
+// SetNamespace sets the "namespace" field.
+func (m *KeyVaultVaultMutation) SetNamespace(s string) {
+	m.namespace = &s
+}
+
+// Namespace returns the value of the "namespace" field in the mutation.
+func (m *KeyVaultVaultMutation) Namespace() (r string, exists bool) {
+	v := m.namespace
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNamespace returns the old "namespace" field's value of the KeyVaultVault entity.
+// If the KeyVaultVault object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultVaultMutation) OldNamespace(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNamespace is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNamespace requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNamespace: %w", err)
+	}
+	return oldValue.Namespace, nil
+}
+
+// ResetNamespace resets all changes to the "namespace" field.
+func (m *KeyVaultVaultMutation) ResetNamespace() {
+	m.namespace = nil
 }
 
 // SetBaseURL sets the "base_url" field.
@@ -12418,7 +12999,7 @@ func (m *KeyVaultVaultMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *KeyVaultVaultMutation) Fields() []string {
-	fields := make([]string, 0, 13)
+	fields := make([]string, 0, 14)
 	if m.uid != nil {
 		fields = append(fields, keyvaultvault.FieldUID)
 	}
@@ -12433,6 +13014,9 @@ func (m *KeyVaultVaultMutation) Fields() []string {
 	}
 	if m.source != nil {
 		fields = append(fields, keyvaultvault.FieldSource)
+	}
+	if m.namespace != nil {
+		fields = append(fields, keyvaultvault.FieldNamespace)
 	}
 	if m.base_url != nil {
 		fields = append(fields, keyvaultvault.FieldBaseURL)
@@ -12476,6 +13060,8 @@ func (m *KeyVaultVaultMutation) Field(name string) (ent.Value, bool) {
 		return m.Kind()
 	case keyvaultvault.FieldSource:
 		return m.Source()
+	case keyvaultvault.FieldNamespace:
+		return m.Namespace()
 	case keyvaultvault.FieldBaseURL:
 		return m.BaseURL()
 	case keyvaultvault.FieldVersion:
@@ -12511,6 +13097,8 @@ func (m *KeyVaultVaultMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldKind(ctx)
 	case keyvaultvault.FieldSource:
 		return m.OldSource(ctx)
+	case keyvaultvault.FieldNamespace:
+		return m.OldNamespace(ctx)
 	case keyvaultvault.FieldBaseURL:
 		return m.OldBaseURL(ctx)
 	case keyvaultvault.FieldVersion:
@@ -12570,6 +13158,13 @@ func (m *KeyVaultVaultMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSource(v)
+		return nil
+	case keyvaultvault.FieldNamespace:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNamespace(v)
 		return nil
 	case keyvaultvault.FieldBaseURL:
 		v, ok := value.(string)
@@ -12717,6 +13312,9 @@ func (m *KeyVaultVaultMutation) ResetField(name string) error {
 		return nil
 	case keyvaultvault.FieldSource:
 		m.ResetSource()
+		return nil
+	case keyvaultvault.FieldNamespace:
+		m.ResetNamespace()
 		return nil
 	case keyvaultvault.FieldBaseURL:
 		m.ResetBaseURL()

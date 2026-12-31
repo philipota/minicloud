@@ -16,6 +16,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultmigrationconflict"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultvault"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultvaultversion"
@@ -56,49 +57,50 @@ import (
 // Elle est utilisée pour les bases externes/managées et les snapshots de
 // cycle de vie; SQLite continue d'utiliser son snapshot en ligne natif.
 type LogicalBackup struct {
-	Version                int                               `json:"version"`
-	CreatedAt              time.Time                         `json:"createdAt"`
-	Tenants                []*ent.Tenant                     `json:"tenants"`
-	Subscriptions          []*ent.Subscription               `json:"subscriptions"`
-	Projects               []*ent.Project                    `json:"projects"`
-	ResourceGroups         []*ent.ResourceGroup              `json:"resourceGroups"`
-	Resources              []*ent.Resource                   `json:"resources"`
-	ResourceBackups        []*ent.ResourceBackup             `json:"resourceBackups"`
-	ResourceLocks          []*ent.ResourceLock               `json:"resourceLocks"`
-	Principals             []*ent.Principal                  `json:"principals"`
-	RoleAssignments        []*ent.RoleAssignment             `json:"roleAssignments"`
-	RoleDefinitions        []*ent.RoleDefinition             `json:"roleDefinitions"`
-	Tokens                 []*ent.Token                      `json:"tokens"`
-	PrincipalMFAs          []*ent.PrincipalMFA               `json:"principalMfas"`
-	PasskeyCredentials     []*ent.PasskeyCredential          `json:"passkeyCredentials"`
-	ManagedIdentities      []*ent.ManagedIdentity            `json:"managedIdentities"`
-	GroupMembers           []*ent.GroupMember                `json:"groupMembers"`
-	DirectoryBlocks        []*ent.DirectoryBlock             `json:"directoryBlocks"`
-	OAuthClients           []*ent.OAuthClient                `json:"oauthClients"`
-	OAuthConsents          []*ent.OAuthConsent               `json:"oauthConsents"`
-	OAuthRefreshTokens     []*ent.OAuthRefreshToken          `json:"oauthRefreshTokens"`
-	OAuthAppRoles          []*ent.OAuthAppRole               `json:"oauthAppRoles"`
-	OAuthRoleMappings      []*ent.OAuthAppRoleMapping        `json:"oauthRoleMappings"`
-	Settings               []*ent.Setting                    `json:"settings"`
-	Secrets                []*ent.Secret                     `json:"secrets"`
-	KeyVaultVaults         []*ent.KeyVaultVault              `json:"keyVaultVaults,omitempty"`
-	KeyVaultVaultVersions  []*ent.KeyVaultVaultVersion       `json:"keyVaultVaultVersions,omitempty"`
-	KeyVaultSecretVersions []*ent.KeyVaultSecretVersion      `json:"keyVaultSecretVersions,omitempty"`
-	KeyVaultKeyVersions    []*ent.KeyVaultKeyVersion         `json:"keyVaultKeyVersions,omitempty"`
-	KeyVaultCertVersions   []*ent.KeyVaultCertificateVersion `json:"keyVaultCertificateVersions,omitempty"`
-	AuditEvents            []*ent.AuditEvent                 `json:"auditEvents"`
-	Operations             []*ent.Operation                  `json:"operations"`
-	OperationIdempotencies []*ent.OperationIdempotency       `json:"operationIdempotencies"`
-	VaultSets              []*ent.VaultSet                   `json:"vaultSets"`
-	VaultVersions          []*ent.VaultSetVersion            `json:"vaultVersions"`
-	TransitKeys            []*ent.TransitKey                 `json:"transitKeys"`
-	TransitVersions        []*ent.TransitKeyVersion          `json:"transitVersions"`
-	WebSessions            []*ent.WebSession                 `json:"webSessions"`
-	AuthFlows              []*ent.AuthFlow                   `json:"authFlows"`
-	RateLimitBuckets       []*ent.RateLimitBucket            `json:"rateLimitBuckets"`
-	LeaderLeases           []*ent.LeaderLease                `json:"leaderLeases"`
-	SetupTokens            []*ent.SetupToken                 `json:"setupTokens"`
-	ControlKeys            []*ent.ControlKey                 `json:"controlKeys"`
+	Version                    int                               `json:"version"`
+	CreatedAt                  time.Time                         `json:"createdAt"`
+	Tenants                    []*ent.Tenant                     `json:"tenants"`
+	Subscriptions              []*ent.Subscription               `json:"subscriptions"`
+	Projects                   []*ent.Project                    `json:"projects"`
+	ResourceGroups             []*ent.ResourceGroup              `json:"resourceGroups"`
+	Resources                  []*ent.Resource                   `json:"resources"`
+	ResourceBackups            []*ent.ResourceBackup             `json:"resourceBackups"`
+	ResourceLocks              []*ent.ResourceLock               `json:"resourceLocks"`
+	Principals                 []*ent.Principal                  `json:"principals"`
+	RoleAssignments            []*ent.RoleAssignment             `json:"roleAssignments"`
+	RoleDefinitions            []*ent.RoleDefinition             `json:"roleDefinitions"`
+	Tokens                     []*ent.Token                      `json:"tokens"`
+	PrincipalMFAs              []*ent.PrincipalMFA               `json:"principalMfas"`
+	PasskeyCredentials         []*ent.PasskeyCredential          `json:"passkeyCredentials"`
+	ManagedIdentities          []*ent.ManagedIdentity            `json:"managedIdentities"`
+	GroupMembers               []*ent.GroupMember                `json:"groupMembers"`
+	DirectoryBlocks            []*ent.DirectoryBlock             `json:"directoryBlocks"`
+	OAuthClients               []*ent.OAuthClient                `json:"oauthClients"`
+	OAuthConsents              []*ent.OAuthConsent               `json:"oauthConsents"`
+	OAuthRefreshTokens         []*ent.OAuthRefreshToken          `json:"oauthRefreshTokens"`
+	OAuthAppRoles              []*ent.OAuthAppRole               `json:"oauthAppRoles"`
+	OAuthRoleMappings          []*ent.OAuthAppRoleMapping        `json:"oauthRoleMappings"`
+	Settings                   []*ent.Setting                    `json:"settings"`
+	Secrets                    []*ent.Secret                     `json:"secrets"`
+	KeyVaultVaults             []*ent.KeyVaultVault              `json:"keyVaultVaults,omitempty"`
+	KeyVaultVaultVersions      []*ent.KeyVaultVaultVersion       `json:"keyVaultVaultVersions,omitempty"`
+	KeyVaultSecretVersions     []*ent.KeyVaultSecretVersion      `json:"keyVaultSecretVersions,omitempty"`
+	KeyVaultKeyVersions        []*ent.KeyVaultKeyVersion         `json:"keyVaultKeyVersions,omitempty"`
+	KeyVaultCertVersions       []*ent.KeyVaultCertificateVersion `json:"keyVaultCertificateVersions,omitempty"`
+	KeyVaultMigrationConflicts []*ent.KeyVaultMigrationConflict  `json:"keyVaultMigrationConflicts,omitempty"`
+	AuditEvents                []*ent.AuditEvent                 `json:"auditEvents"`
+	Operations                 []*ent.Operation                  `json:"operations"`
+	OperationIdempotencies     []*ent.OperationIdempotency       `json:"operationIdempotencies"`
+	VaultSets                  []*ent.VaultSet                   `json:"vaultSets"`
+	VaultVersions              []*ent.VaultSetVersion            `json:"vaultVersions"`
+	TransitKeys                []*ent.TransitKey                 `json:"transitKeys"`
+	TransitVersions            []*ent.TransitKeyVersion          `json:"transitVersions"`
+	WebSessions                []*ent.WebSession                 `json:"webSessions"`
+	AuthFlows                  []*ent.AuthFlow                   `json:"authFlows"`
+	RateLimitBuckets           []*ent.RateLimitBucket            `json:"rateLimitBuckets"`
+	LeaderLeases               []*ent.LeaderLease                `json:"leaderLeases"`
+	SetupTokens                []*ent.SetupToken                 `json:"setupTokens"`
+	ControlKeys                []*ent.ControlKey                 `json:"controlKeys"`
 }
 
 func (s *Store) ExportLogical(ctx context.Context) (*LogicalBackup, error) {
@@ -190,6 +192,9 @@ func (s *Store) ExportLogical(ctx context.Context) (*LogicalBackup, error) {
 		return nil, err
 	}
 	if b.KeyVaultCertVersions, err = tx.KeyVaultCertificateVersion.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if b.KeyVaultMigrationConflicts, err = tx.KeyVaultMigrationConflict.Query().All(ctx); err != nil {
 		return nil, err
 	}
 	if b.AuditEvents, err = tx.AuditEvent.Query().All(ctx); err != nil {
@@ -499,6 +504,11 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 			return err
 		}
 	}
+	for _, e := range b.KeyVaultMigrationConflicts {
+		if _, err := tx.KeyVaultMigrationConflict.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetScope(e.Scope).SetIdentifier(e.Identifier).SetCreatedAt(e.CreatedAt).Save(ctx); err != nil {
+			return err
+		}
+	}
 	for _, e := range b.AuditEvents {
 		c := tx.AuditEvent.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetProjectUID(e.ProjectUID).SetActorUID(e.ActorUID).SetAction(e.Action).SetTargetUID(e.TargetUID).SetTargetKind(e.TargetKind).SetResult(e.Result).SetRequestID(e.RequestID).SetSourceIP(e.SourceIP).SetCreatedAt(e.CreatedAt)
 		if e.Details != nil {
@@ -676,6 +686,9 @@ func clearLogical(ctx context.Context, tx *ent.Tx) error {
 		return err
 	}
 	if _, err := tx.KeyVaultCertificateVersion.Delete().Where(keyvaultcertificateversion.IDGT(0)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.KeyVaultMigrationConflict.Delete().Where(keyvaultmigrationconflict.IDGT(0)).Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.AuditEvent.Delete().Where(auditevent.IDGT(0)).Exec(ctx); err != nil {

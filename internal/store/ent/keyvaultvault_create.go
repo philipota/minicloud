@@ -66,6 +66,20 @@ func (_c *KeyVaultVaultCreate) SetNillableSource(v *string) *KeyVaultVaultCreate
 	return _c
 }
 
+// SetNamespace sets the "namespace" field.
+func (_c *KeyVaultVaultCreate) SetNamespace(v string) *KeyVaultVaultCreate {
+	_c.mutation.SetNamespace(v)
+	return _c
+}
+
+// SetNillableNamespace sets the "namespace" field if the given value is not nil.
+func (_c *KeyVaultVaultCreate) SetNillableNamespace(v *string) *KeyVaultVaultCreate {
+	if v != nil {
+		_c.SetNamespace(*v)
+	}
+	return _c
+}
+
 // SetBaseURL sets the "base_url" field.
 func (_c *KeyVaultVaultCreate) SetBaseURL(v string) *KeyVaultVaultCreate {
 	_c.mutation.SetBaseURL(v)
@@ -205,6 +219,10 @@ func (_c *KeyVaultVaultCreate) defaults() {
 		v := keyvaultvault.DefaultSource
 		_c.mutation.SetSource(v)
 	}
+	if _, ok := _c.mutation.Namespace(); !ok {
+		v := keyvaultvault.DefaultNamespace
+		_c.mutation.SetNamespace(v)
+	}
 	if _, ok := _c.mutation.BaseURL(); !ok {
 		v := keyvaultvault.DefaultBaseURL
 		_c.mutation.SetBaseURL(v)
@@ -271,6 +289,14 @@ func (_c *KeyVaultVaultCreate) check() error {
 	if v, ok := _c.mutation.Source(); ok {
 		if err := keyvaultvault.SourceValidator(v); err != nil {
 			return &ValidationError{Name: "source", err: fmt.Errorf(`ent: validator failed for field "KeyVaultVault.source": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.Namespace(); !ok {
+		return &ValidationError{Name: "namespace", err: errors.New(`ent: missing required field "KeyVaultVault.namespace"`)}
+	}
+	if v, ok := _c.mutation.Namespace(); ok {
+		if err := keyvaultvault.NamespaceValidator(v); err != nil {
+			return &ValidationError{Name: "namespace", err: fmt.Errorf(`ent: validator failed for field "KeyVaultVault.namespace": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.BaseURL(); !ok {
@@ -362,6 +388,10 @@ func (_c *KeyVaultVaultCreate) createSpec() (*KeyVaultVault, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.Source(); ok {
 		_spec.SetField(keyvaultvault.FieldSource, field.TypeString, value)
 		_node.Source = value
+	}
+	if value, ok := _c.mutation.Namespace(); ok {
+		_spec.SetField(keyvaultvault.FieldNamespace, field.TypeString, value)
+		_node.Namespace = value
 	}
 	if value, ok := _c.mutation.BaseURL(); ok {
 		_spec.SetField(keyvaultvault.FieldBaseURL, field.TypeString, value)

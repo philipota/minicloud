@@ -27,6 +27,8 @@ type KeyVaultVault struct {
 	Kind string `json:"kind,omitempty"`
 	// Source holds the value of the "source" field.
 	Source string `json:"source,omitempty"`
+	// Namespace holds the value of the "namespace" field.
+	Namespace string `json:"namespace,omitempty"`
 	// BaseURL holds the value of the "base_url" field.
 	BaseURL string `json:"base_url,omitempty"`
 	// Version holds the value of the "version" field.
@@ -53,7 +55,7 @@ func (*KeyVaultVault) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case keyvaultvault.FieldID, keyvaultvault.FieldVersion, keyvaultvault.FieldKeyVersion:
 			values[i] = new(sql.NullInt64)
-		case keyvaultvault.FieldUID, keyvaultvault.FieldTenantUID, keyvaultvault.FieldName, keyvaultvault.FieldKind, keyvaultvault.FieldSource, keyvaultvault.FieldBaseURL, keyvaultvault.FieldKeyFingerprint, keyvaultvault.FieldCreatedBy, keyvaultvault.FieldUpdatedBy:
+		case keyvaultvault.FieldUID, keyvaultvault.FieldTenantUID, keyvaultvault.FieldName, keyvaultvault.FieldKind, keyvaultvault.FieldSource, keyvaultvault.FieldNamespace, keyvaultvault.FieldBaseURL, keyvaultvault.FieldKeyFingerprint, keyvaultvault.FieldCreatedBy, keyvaultvault.FieldUpdatedBy:
 			values[i] = new(sql.NullString)
 		case keyvaultvault.FieldCreatedAt, keyvaultvault.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -107,6 +109,12 @@ func (_m *KeyVaultVault) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field source", values[i])
 			} else if value.Valid {
 				_m.Source = value.String
+			}
+		case keyvaultvault.FieldNamespace:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field namespace", values[i])
+			} else if value.Valid {
+				_m.Namespace = value.String
 			}
 		case keyvaultvault.FieldBaseURL:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -206,6 +214,9 @@ func (_m *KeyVaultVault) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("source=")
 	builder.WriteString(_m.Source)
+	builder.WriteString(", ")
+	builder.WriteString("namespace=")
+	builder.WriteString(_m.Namespace)
 	builder.WriteString(", ")
 	builder.WriteString("base_url=")
 	builder.WriteString(_m.BaseURL)

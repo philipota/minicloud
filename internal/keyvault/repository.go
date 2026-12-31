@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/philipota/minicloud/internal/domain"
@@ -33,6 +34,7 @@ type VaultRecord struct {
 	Name           string `json:"name"`
 	Kind           string `json:"kind,omitempty"`
 	Source         string `json:"source,omitempty"`
+	Namespace      string `json:"namespace,omitempty"`
 	BaseURL        string `json:"baseUrl,omitempty"`
 	Version        int    `json:"version,omitempty"`
 	KeyVersion     int    `json:"keyVersion,omitempty"`
@@ -86,6 +88,10 @@ type DBRepository struct {
 	nowFunc     func() time.Time
 	certBackend CertificateBackend
 	transit     TransitBackend
+
+	// platformMu serializes platform vault mutations so optimistic If-Match
+	// checks and their secret writes are atomic within this repository.
+	platformMu sync.Mutex
 }
 
 // NewDBRepository builds a canonical repository over st and sec.
@@ -116,7 +122,7 @@ func (r *DBRepository) nowUnix() int64 { return r.nowFunc().Unix() }
 func vaultRecordFromStore(v store.KeyVaultVault, baseURL string) VaultRecord {
 	return VaultRecord{
 		UID: v.UID, TenantUID: v.TenantUID, Name: v.Name, Kind: v.Kind, Source: v.Source,
-		BaseURL: baseURL, Version: v.Version, KeyVersion: v.KeyVersion,
+		Namespace: v.Namespace, BaseURL: baseURL, Version: v.Version, KeyVersion: v.KeyVersion,
 		KeyFingerprint: v.KeyFingerprint, CreatedBy: v.CreatedBy, UpdatedBy: v.UpdatedBy,
 		CreatedAt: v.CreatedAt.Unix(), UpdatedAt: v.UpdatedAt.Unix(),
 	}
@@ -150,8 +156,9 @@ func storeVaultFromRecord(v VaultRecord) store.KeyVaultVault {
 	}
 	return store.KeyVaultVault{
 		UID: v.UID, TenantUID: v.TenantUID, Name: v.Name, Kind: kind, Source: v.Source,
-		BaseURL: v.BaseURL, Version: version, KeyVersion: keyVersion, KeyFingerprint: fp,
-		CreatedBy: v.CreatedBy, UpdatedBy: v.UpdatedBy, CreatedAt: created, UpdatedAt: updated,
+		Namespace: v.Namespace, BaseURL: v.BaseURL, Version: version, KeyVersion: keyVersion,
+		KeyFingerprint: fp, CreatedBy: v.CreatedBy, UpdatedBy: v.UpdatedBy,
+		CreatedAt: created, UpdatedAt: updated,
 	}
 }
 
@@ -160,17 +167,105 @@ func vaultFingerprint(tenantUID, vaultUID, _ string, keyVersion int) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// EnsureVault resolves (or creates) the canonical vault metadata row for a
-// tenant+vault name. A security/keyvault resource supplies the UID and kind
-// "resource"; otherwise an existing platform/internal vault with that name is
-// reused, and finally a deterministic UID keeps data-plane-only vaults stable
-// across instances and restarts.
+const internalVaultNamePrefix = "internal:"
+
+func isReservedInternalName(name string) bool {
+	return strings.HasPrefix(name, internalVaultNamePrefix)
+}
+
+// internalVaultUID derives a tenant-scoped deterministic vault UID for an
+// internal secret:// namespace. The same namespace in two tenants maps to two
+// distinct vault rows while the external ref stays secret://<namespace>/<name>.
+func internalVaultUID(tenantUID, namespace string) string {
+	sum := sha256.Sum256([]byte("internal-vault\x00" + tenantUID + "\x00" + namespace))
+	return "internal-" + hex.EncodeToString(sum[:16])
+}
+
+func internalVaultName(namespace string) string {
+	name := internalVaultNamePrefix + namespace
+	if len(name) <= 128 {
+		return name
+	}
+	sum := sha256.Sum256([]byte(namespace))
+	return internalVaultNamePrefix + hex.EncodeToString(sum[:16])
+}
+
+func vaultRefNamespace(v store.KeyVaultVault) string {
+	if v.Namespace != "" {
+		return v.Namespace
+	}
+	return v.UID
+}
+
+// refNamespace returns the secret:// namespace used for a vault's current and
+// versioned secret rows.
+func (r *DBRepository) refNamespace(ctx context.Context, tenantUID, vaultUID string) string {
+	if v, err := r.st.GetKeyVaultVault(ctx, tenantUID, vaultUID); err == nil && v.Namespace != "" {
+		return v.Namespace
+	}
+	return vaultUID
+}
+
+// ResolveVault finds an existing vault for a data-plane request without
+// persisting anything. When no vault exists it returns a deterministic
+// non-persisted record so reads against unknown vaults stay empty/404 and never
+// create registry rows.
+func (r *DBRepository) ResolveVault(ctx context.Context, tenantUID, vault, baseURL string) (VaultRecord, bool, error) {
+	if res, err := r.findVaultResource(ctx, tenantUID, vault); err == nil {
+		if existing, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, res.UID); gerr == nil {
+			return vaultRecordFromStore(existing, baseURL), true, nil
+		} else if !errors.Is(gerr, store.ErrNotFound) {
+			return VaultRecord{}, false, gerr
+		}
+		if other, gerr := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vault); gerr == nil && other.UID != res.UID {
+			return VaultRecord{}, false, store.ErrConflict
+		} else if gerr != nil && !errors.Is(gerr, store.ErrNotFound) {
+			return VaultRecord{}, false, gerr
+		}
+		rec := VaultRecord{
+			UID: res.UID, TenantUID: tenantUID, Name: vault, Kind: VaultKindResource,
+			Source: "security/keyvault", BaseURL: baseURL, Version: 1, KeyVersion: 1,
+			KeyFingerprint: vaultFingerprint(tenantUID, res.UID, vault, 1),
+		}
+		return rec, false, nil
+	}
+	if existing, err := r.st.GetKeyVaultVault(ctx, tenantUID, vault); err == nil {
+		return vaultRecordFromStore(existing, baseURL), true, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return VaultRecord{}, false, err
+	}
+	if existing, err := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vault); err == nil {
+		return vaultRecordFromStore(existing, baseURL), true, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return VaultRecord{}, false, err
+	}
+	uid := deterministicVaultUID(tenantUID, vault)
+	rec := VaultRecord{
+		UID: uid, TenantUID: tenantUID, Name: vault, Kind: VaultKindInternal,
+		Source: "data-plane", BaseURL: baseURL, Version: 1, KeyVersion: 1,
+		KeyFingerprint: vaultFingerprint(tenantUID, uid, vault, 1),
+	}
+	return rec, false, nil
+}
+
+// EnsureVault resolves or creates the canonical vault metadata row for a
+// valid authorized write. Vault names are unique per tenant; internal
+// namespaces are reserved behind the internal: name prefix and cannot be
+// recreated as user vaults.
 func (r *DBRepository) EnsureVault(ctx context.Context, tenantUID, vault, baseURL string) (VaultRecord, error) {
 	if res, err := r.findVaultResource(ctx, tenantUID, vault); err == nil {
 		if existing, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, res.UID); gerr == nil {
-			if existing.Kind != VaultKindResource || existing.Name != vault {
+			if existing.Name != vault {
+				if other, oerr := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vault); oerr == nil && other.UID != existing.UID {
+					return VaultRecord{}, store.ErrConflict
+				} else if oerr != nil && !errors.Is(oerr, store.ErrNotFound) {
+					return VaultRecord{}, oerr
+				}
+			}
+			if existing.Kind != VaultKindResource || existing.Name != vault || existing.Namespace != "" {
 				existing.Kind = VaultKindResource
 				existing.Name = vault
+				existing.Namespace = ""
 				existing.BaseURL = baseURL
 				if uerr := r.st.UpdateKeyVaultVault(ctx, existing, 0); uerr != nil {
 					return VaultRecord{}, uerr
@@ -179,6 +274,16 @@ func (r *DBRepository) EnsureVault(ctx context.Context, tenantUID, vault, baseUR
 			return vaultRecordFromStore(existing, baseURL), nil
 		} else if !errors.Is(gerr, store.ErrNotFound) {
 			return VaultRecord{}, gerr
+		}
+		if other, oerr := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vault); oerr == nil && other.UID != res.UID {
+			return VaultRecord{}, store.ErrConflict
+		} else if oerr != nil && !errors.Is(oerr, store.ErrNotFound) {
+			return VaultRecord{}, oerr
+		}
+		if internal, ierr := r.st.GetKeyVaultVaultByNamespace(ctx, tenantUID, vault); ierr == nil && internal.Kind == VaultKindInternal && internal.UID != res.UID {
+			return VaultRecord{}, store.ErrConflict
+		} else if ierr != nil && !errors.Is(ierr, store.ErrNotFound) {
+			return VaultRecord{}, ierr
 		}
 		rec := store.KeyVaultVault{
 			UID: res.UID, TenantUID: tenantUID, Name: vault, Kind: VaultKindResource,
@@ -196,23 +301,23 @@ func (r *DBRepository) EnsureVault(ctx context.Context, tenantUID, vault, baseUR
 		return vaultRecordFromStore(rec, baseURL), nil
 	}
 
-	// Address an existing vault directly by UID as well as by name.
+	if isReservedInternalName(vault) {
+		return VaultRecord{}, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "vault name is reserved")
+	}
 	if existing, err := r.st.GetKeyVaultVault(ctx, tenantUID, vault); err == nil {
 		return vaultRecordFromStore(existing, baseURL), nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return VaultRecord{}, err
 	}
-
-	// Reuse a platform/internal vault registered under the same tenant+name
-	// (for example a platform vault created from /vault/sets and addressed via
-	// /api/v1/keyvault/{name}).
-	if rows, err := r.st.ListKeyVaultVaults(ctx, tenantUID); err == nil {
-		for _, row := range rows {
-			if row.Name == vault {
-				return vaultRecordFromStore(row, baseURL), nil
-			}
-		}
-	} else {
+	if existing, err := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vault); err == nil {
+		return vaultRecordFromStore(existing, baseURL), nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return VaultRecord{}, err
+	}
+	// Reject a user vault name colliding with an internal namespace.
+	if internal, err := r.st.GetKeyVaultVaultByNamespace(ctx, tenantUID, vault); err == nil && internal.Kind == VaultKindInternal {
+		return VaultRecord{}, store.ErrConflict
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return VaultRecord{}, err
 	}
 
@@ -232,10 +337,58 @@ func (r *DBRepository) EnsureVault(ctx context.Context, tenantUID, vault, baseUR
 			if existing, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, uid); gerr == nil {
 				return vaultRecordFromStore(existing, baseURL), nil
 			}
+			if existing, gerr := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vault); gerr == nil {
+				return vaultRecordFromStore(existing, baseURL), nil
+			}
 		}
 		return VaultRecord{}, err
 	}
 	return vaultRecordFromStore(rec, baseURL), nil
+}
+
+// ensureInternalVaultForNamespace resolves or creates the tenant-scoped
+// internal vault for a secret:// namespace, without shadowing an existing user
+// vault addressed by name.
+func (r *DBRepository) ensureInternalVaultForNamespace(ctx context.Context, tenantUID, namespace string) (store.KeyVaultVault, error) {
+	if v, err := r.st.GetKeyVaultVaultByNamespace(ctx, tenantUID, namespace); err == nil {
+		return v, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return store.KeyVaultVault{}, err
+	}
+	if v, err := r.st.GetKeyVaultVaultByName(ctx, tenantUID, namespace); err == nil {
+		return v, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return store.KeyVaultVault{}, err
+	}
+	uid := internalVaultUID(tenantUID, namespace)
+	if v, err := r.st.GetKeyVaultVault(ctx, tenantUID, uid); err == nil {
+		return v, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return store.KeyVaultVault{}, err
+	}
+	now := time.Unix(r.nowUnix(), 0).UTC()
+	row := store.KeyVaultVault{
+		UID: uid, TenantUID: tenantUID, Name: internalVaultName(namespace),
+		Kind: VaultKindInternal, Source: "secret-ref", Namespace: namespace,
+		Version: 1, KeyVersion: 1,
+		KeyFingerprint: vaultFingerprint(tenantUID, uid, namespace, 1),
+		CreatedAt:      now, UpdatedAt: now,
+	}
+	if err := r.st.CreateKeyVaultVault(ctx, row); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			if v, gerr := r.st.GetKeyVaultVaultByNamespace(ctx, tenantUID, namespace); gerr == nil {
+				return v, nil
+			}
+			if v, gerr := r.st.GetKeyVaultVaultByName(ctx, tenantUID, namespace); gerr == nil {
+				return v, nil
+			}
+			if v, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, uid); gerr == nil {
+				return v, nil
+			}
+		}
+		return store.KeyVaultVault{}, err
+	}
+	return row, nil
 }
 
 // GetVaultByUID returns a unified vault metadata record.
@@ -344,7 +497,8 @@ func (r *DBRepository) putOrRotate(ctx context.Context, tenantUID, scopeUID, ref
 // updateCurrent is false the current ref is left untouched (it already holds the
 // value, e.g. during central-ref import).
 func (r *DBRepository) putSecretVersionAtomic(ctx context.Context, tenantUID, vaultUID, name, version, value string, meta store.KeyVaultSecretVersion, updateCurrent bool) error {
-	versioned, err := r.sec.SealSecret(ctx, tenantUID, vaultUID, versionedRef(vaultUID, name, version), []byte(value))
+	refNS := r.refNamespace(ctx, tenantUID, vaultUID)
+	versioned, err := r.sec.SealSecret(ctx, tenantUID, vaultUID, versionedRef(refNS, name, version), []byte(value))
 	if err != nil {
 		return err
 	}
@@ -352,7 +506,7 @@ func (r *DBRepository) putSecretVersionAtomic(ctx context.Context, tenantUID, va
 	var haveCurrent bool
 	var currentExists bool
 	if updateCurrent {
-		cref := currentRef(vaultUID, name)
+		cref := currentRef(refNS, name)
 		if _, rerr := r.sec.RevealDirect(ctx, tenantUID, cref); rerr == nil {
 			cur, serr := r.sec.RotateSecretSeal(ctx, tenantUID, cref, []byte(value))
 			if serr != nil {
@@ -383,14 +537,17 @@ func (r *DBRepository) putSecretVersionAtomic(ctx context.Context, tenantUID, va
 // revealVersion reads a secret version's value, falling back to the current ref
 // for compatibility with legacy central refs that predate versioned refs.
 func (r *DBRepository) revealVersion(ctx context.Context, tenantUID, vaultUID, name, version string) (string, error) {
-	plain, err := r.sec.RevealDirect(ctx, tenantUID, versionedRef(vaultUID, name, version))
+	refNS := r.refNamespace(ctx, tenantUID, vaultUID)
+	plain, err := r.sec.RevealDirect(ctx, tenantUID, versionedRef(refNS, name, version))
 	if err == nil {
 		return string(plain), nil
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		cur, cerr := r.sec.RevealDirect(ctx, tenantUID, currentRef(vaultUID, name))
+		cur, cerr := r.sec.RevealDirect(ctx, tenantUID, currentRef(refNS, name))
 		if cerr == nil {
 			return string(cur), nil
+		} else if !errors.Is(cerr, store.ErrNotFound) {
+			return "", cerr
 		}
 		return "", err
 	}
@@ -609,10 +766,11 @@ func (r *DBRepository) DeleteSecretVersion(ctx context.Context, tenantUID, vault
 // refreshCurrentRef points the current-version ref at the latest version's
 // value, or removes it when no versions remain.
 func (r *DBRepository) refreshCurrentRef(ctx context.Context, tenantUID, vaultUID, name string) error {
+	refNS := r.refNamespace(ctx, tenantUID, vaultUID)
 	latest, err := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vaultUID, name, "")
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return r.sec.DeleteDirect(ctx, tenantUID, currentRef(vaultUID, name))
+			return r.sec.DeleteDirect(ctx, tenantUID, currentRef(refNS, name))
 		}
 		return err
 	}
@@ -620,36 +778,39 @@ func (r *DBRepository) refreshCurrentRef(ctx context.Context, tenantUID, vaultUI
 	if err != nil {
 		return err
 	}
-	return r.putOrRotate(ctx, tenantUID, vaultUID, currentRef(vaultUID, name), value)
+	return r.putOrRotate(ctx, tenantUID, vaultUID, currentRef(refNS, name), value)
 }
 
 func (r *DBRepository) deleteSecretValue(ctx context.Context, tenantUID, vaultUID, name, version string) error {
-	if err := r.sec.DeleteDirect(ctx, tenantUID, versionedRef(vaultUID, name, version)); err != nil {
+	refNS := r.refNamespace(ctx, tenantUID, vaultUID)
+	if err := r.sec.DeleteDirect(ctx, tenantUID, versionedRef(refNS, name, version)); err != nil {
 		return err
 	}
 	return nil
 }
 
 func (r *DBRepository) deleteSecretValues(ctx context.Context, tenantUID, vaultUID, name string) error {
+	refNS := r.refNamespace(ctx, tenantUID, vaultUID)
 	rows, err := r.st.ListKeyVaultSecretVersions(ctx, tenantUID, vaultUID, name)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if err := r.sec.DeleteDirect(ctx, tenantUID, versionedRef(vaultUID, name, row.Version)); err != nil {
+		if err := r.sec.DeleteDirect(ctx, tenantUID, versionedRef(refNS, name, row.Version)); err != nil {
 			return err
 		}
 	}
-	return r.sec.DeleteDirect(ctx, tenantUID, currentRef(vaultUID, name))
+	return r.sec.DeleteDirect(ctx, tenantUID, currentRef(refNS, name))
 }
 
 // DeleteVaultSecrets removes all secret metadata rows and central secret refs
 // for a vault. It is used by resource deprovisioning.
 func (r *DBRepository) DeleteVaultSecrets(ctx context.Context, tenantUID, vaultUID string) error {
+	refNS := r.refNamespace(ctx, tenantUID, vaultUID)
 	if err := r.st.DeleteKeyVaultSecretsForVault(ctx, tenantUID, vaultUID); err != nil {
 		return err
 	}
-	prefix := "secret://" + vaultUID + "/"
+	prefix := "secret://" + refNS + "/"
 	rows, err := r.st.ListSecrets(ctx)
 	if err != nil {
 		return err
@@ -738,7 +899,7 @@ func MigrateKeyVaultSnapshots(ctx context.Context, repo *DBRepository, stateDir 
 		}
 
 		// Central refs for this vault (current-version refs, no @version).
-		prefix := "secret://" + vaultUID + "/"
+		prefix := "secret://" + repo.refNamespace(ctx, tenantUID, vaultUID) + "/"
 		central := map[string]string{}
 		for _, sec := range allSecrets {
 			if sec.TenantUID != tenantUID || !strings.HasPrefix(sec.Ref, prefix) {

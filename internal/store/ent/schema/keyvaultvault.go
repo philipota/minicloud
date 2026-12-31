@@ -20,11 +20,14 @@ func (KeyVaultVault) Annotations() []schema.Annotation {
 
 func (KeyVaultVault) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").MaxLen(64).Unique(),
+		field.String("uid").MaxLen(64),
 		field.String("tenant_uid").MaxLen(64),
 		field.String("name").MaxLen(128),
 		field.String("kind").MaxLen(32).Default("resource"),
 		field.String("source").MaxLen(128).Default(""),
+		// namespace is the secret:// reference namespace for internal vaults.
+		// Resource/platform vaults leave it empty and use their UID.
+		field.String("namespace").MaxLen(255).Default(""),
 		field.String("base_url").MaxLen(512).Default(""),
 		field.Int("version").Default(1),
 		field.Int("key_version").Default(1),
@@ -38,8 +41,9 @@ func (KeyVaultVault) Fields() []ent.Field {
 
 func (KeyVaultVault) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("tenant_uid", "uid"),
-		index.Fields("tenant_uid", "name"),
+		index.Fields("tenant_uid", "uid").Unique(),
+		index.Fields("tenant_uid", "name").Unique(),
+		index.Fields("tenant_uid", "namespace"),
 		index.Fields("tenant_uid", "kind", "updated_at"),
 	}
 }

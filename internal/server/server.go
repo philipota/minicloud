@@ -280,6 +280,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		if _, err := s.ensureKeyVaultRepo(); err != nil {
 			return nil, err
 		}
+		s.auditKeyVaultMigrationConflicts(context.Background())
 	}
 	return s, nil
 }
@@ -545,6 +546,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/reveal", s.auth(s.handleVaultReveal))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/rotate", s.auth(s.handleVaultRotate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/sets/{uid}/versions", s.auth(s.handleVaultVersions))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/migration/conflicts", s.auth(s.handleVaultMigrationConflicts))
 	for _, prefix := range []string{"/api/v1/keyvault", "/api/v1/vault"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete} {
 			s.mux.HandleFunc(method+" "+prefix+"/{vault}/{rest...}", s.auth(s.handleKeyVault))
