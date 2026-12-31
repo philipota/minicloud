@@ -145,13 +145,48 @@ export function serviceSectionIdForRoute(route: unknown): string {
   return SERVICE_SECTION_BY_ROUTE[normalizeRoutePath(route)] || "";
 }
 
-export function revealServiceSection(route: unknown, doc: any = typeof document !== "undefined" ? document : null): boolean {
+type ServiceNavigationEnv = {
+  document?: any;
+  schedule?: (fn: () => void, attempt?: number) => void;
+  currentPath?: () => string;
+  matchMedia?: (query: string) => any;
+  maxRevealAttempts?: number;
+};
+
+const DEFAULT_MAX_REVEAL_ATTEMPTS = 120;
+let revealSequence = 0;
+
+function resolveDocument(env: ServiceNavigationEnv): any {
+  return env.document !== undefined ? env.document : (typeof document !== "undefined" ? document : null);
+}
+
+function resolveMatchMedia(env: ServiceNavigationEnv, doc: any): ((query: string) => any) | null {
+  if (typeof env.matchMedia === "function") return env.matchMedia;
+  const viewMatchMedia = doc?.defaultView?.matchMedia;
+  if (typeof viewMatchMedia === "function") return (query: string) => viewMatchMedia.call(doc.defaultView, query);
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") return (query: string) => window.matchMedia(query);
+  if (typeof globalThis !== "undefined" && typeof (globalThis as any).matchMedia === "function") return (globalThis as any).matchMedia.bind(globalThis);
+  return null;
+}
+
+export function prefersReducedMotion(matchMedia?: ((query: string) => any) | null): boolean {
+  if (typeof matchMedia !== "function") return false;
+  try { return !!matchMedia("(prefers-reduced-motion: reduce)")?.matches; }
+  catch { return false; }
+}
+
+export function revealServiceSection(
+  route: unknown,
+  doc: any = typeof document !== "undefined" ? document : null,
+  env: Pick<ServiceNavigationEnv, "matchMedia"> = {},
+): boolean {
   const id = serviceSectionIdForRoute(route);
   if (!id || !doc || typeof doc.getElementById !== "function") return false;
   const element = doc.getElementById(id);
   if (!element) return false;
   if (typeof element.scrollIntoView === "function") {
-    element.scrollIntoView({ behavior: "smooth", block: "start" });
+    const reducedMotion = prefersReducedMotion(resolveMatchMedia(env, doc));
+    element.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
   }
   if (typeof element.focus === "function") {
     try { element.focus({ preventScroll: true }); }
@@ -160,22 +195,38 @@ export function revealServiceSection(route: unknown, doc: any = typeof document 
   return true;
 }
 
-type ServiceNavigationEnv = {
-  document?: any;
-  schedule?: (fn: () => void) => void;
-  currentPath?: () => string;
-};
-
-function defaultSchedule(fn: () => void) {
-  if (typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => requestAnimationFrame(fn));
+function defaultSchedule(fn: () => void, attempt = 0) {
+  if (attempt === 0 && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(fn);
     return;
   }
   if (typeof setTimeout === "function") {
-    setTimeout(fn, 0);
+    setTimeout(fn, attempt === 0 ? 0 : 50);
     return;
   }
   fn();
+}
+
+function revealAttemptsLimit(env: ServiceNavigationEnv): number {
+  const configured = Number(env.maxRevealAttempts);
+  if (Number.isFinite(configured) && configured > 0) return Math.max(1, Math.trunc(configured));
+  return DEFAULT_MAX_REVEAL_ATTEMPTS;
+}
+
+function tryRevealServiceSection(
+  route: string,
+  env: ServiceNavigationEnv,
+  requestId: number,
+  attempt: number,
+): boolean {
+  if (requestId !== revealSequence) return false;
+  const doc = resolveDocument(env);
+  if (revealServiceSection(route, doc, env)) return true;
+  if (!serviceSectionIdForRoute(route)) return false;
+  if (attempt + 1 >= revealAttemptsLimit(env)) return false;
+  const schedule = env.schedule || defaultSchedule;
+  schedule(() => { tryRevealServiceSection(route, env, requestId, attempt + 1); }, attempt + 1);
+  return false;
 }
 
 export function navigateServiceTarget(
@@ -186,21 +237,19 @@ export function navigateServiceTarget(
 ): "navigated" | "focused" | "none" {
   if (!target || target.kind !== "route" || !target.route) return "none";
   const route = normalizeRoutePath(target.route);
-  const doc = env.document !== undefined ? env.document : (typeof document !== "undefined" ? document : null);
-  const schedule = env.schedule || defaultSchedule;
+  const requestId = ++revealSequence;
   const rawCurrent = currentPath !== undefined && currentPath !== null
     ? currentPath
     : (env.currentPath ? env.currentPath() : (typeof window !== "undefined" ? window.location.pathname + window.location.search : ""));
   const sameRoute = normalizeRoutePath(rawCurrent) === route;
   if (sameRoute) {
-    if (!revealServiceSection(route, doc)) {
-      schedule(() => revealServiceSection(route, doc));
-    }
+    tryRevealServiceSection(route, env, requestId, 0);
     return "focused";
   }
   actions?.navigate?.(route);
   if (serviceSectionIdForRoute(route)) {
-    schedule(() => revealServiceSection(route, doc));
+    const schedule = env.schedule || defaultSchedule;
+    schedule(() => { tryRevealServiceSection(route, env, requestId, 0); }, 0);
   }
   return "navigated";
 }

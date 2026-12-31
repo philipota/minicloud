@@ -5,6 +5,7 @@ import {
   MEET_MEETINGS_SECTION_ID,
   navigateServiceTarget,
   normalizeRoutePath,
+  prefersReducedMotion,
   revealServiceSection,
   serviceAccessTarget,
   serviceSectionIdForRoute,
@@ -37,6 +38,13 @@ function fakeDocument(element, mounted = () => true) {
   };
 }
 
+/** @param {Array<() => void>} queue */
+function runNextScheduled(queue) {
+  const next = queue.shift();
+  assert.ok(next, "expected a scheduled reveal attempt");
+  next();
+}
+
 test("Meet route target stays stable and resolves to the platform services detail route", () => {
   const target = serviceAccessTarget({ id: "meet", endpoints: ["https://meet.example.test"] }, { tenant: { name: "acme" } });
   assert.deepEqual(target, { kind: "route", route: "/platform/services?service=meet", label: "Ouvrir MiniCloud Meet" });
@@ -47,7 +55,7 @@ test("Meet route target stays stable and resolves to the platform services detai
   assert.equal(normalizeRoutePath("/platform/services/?service=meet#meet-meetings"), "/platform/services?service=meet");
 });
 
-test("Meet route click from /platform/services navigates and reveals Réunions once mounted", () => {
+test("Meet route click from /platform/services retries until Réunions is mounted after async services load", () => {
   const target = serviceAccessTarget({ id: "meet" }, {});
   const element = fakeMeetingsElement();
   let mounted = false;
@@ -59,7 +67,6 @@ test("Meet route click from /platform/services navigates and reveals Réunions o
     /** @param {string} path */
     navigate(path) {
       navigations.push(path);
-      mounted = true;
     },
   };
   const outcome = navigateServiceTarget(actions, target, "/platform/services", {
@@ -70,10 +77,68 @@ test("Meet route click from /platform/services navigates and reveals Réunions o
   assert.deepEqual(navigations, ["/platform/services?service=meet"]);
   assert.equal(element.scrolled.length, 0, "reveal waits until the detail screen is mounted");
   assert.equal(scheduled.length, 1);
-  scheduled[0]();
+  runNextScheduled(scheduled);
+  assert.equal(element.scrolled.length, 0, "missing panel schedules another bounded retry");
+  assert.equal(scheduled.length, 1, "the retry loop stays active while the services load");
+  mounted = true;
+  runNextScheduled(scheduled);
   assert.deepEqual(element.scrolled, [{ behavior: "smooth", block: "start" }]);
   assert.equal(element.focused.length, 1, "Réunions section receives focus");
+  assert.equal(scheduled.length, 0, "reveal stops retrying once the section is focused");
 });
+
+test("Reveal retries are bounded when the service panel never mounts", () => {
+  const target = serviceAccessTarget({ id: "meet" }, {});
+  /** @type {Array<() => void>} */
+  const scheduled = [];
+  let executed = 0;
+  navigateServiceTarget({ navigate() {} }, target, "/platform/services", {
+    document: fakeDocument(fakeMeetingsElement(), () => false),
+    schedule: (fn) => scheduled.push(fn),
+    maxRevealAttempts: 4,
+  });
+  while (scheduled.length) {
+    executed += 1;
+    runNextScheduled(scheduled);
+  }
+  assert.equal(executed, 4, "retry loop stops after the configured attempt bound");
+});
+
+test("Reduced motion disables smooth scrolling for the Réunions reveal", () => {
+  const target = serviceAccessTarget({ id: "meet" }, {});
+  const element = fakeMeetingsElement();
+  /** @type {string[]} */
+  const queries = [];
+  /** @param {string} query */
+  const matchMedia = (query) => {
+    queries.push(query);
+    return { matches: query === "(prefers-reduced-motion: reduce)" };
+  };
+  assert.equal(prefersReducedMotion(matchMedia), true);
+  assert.deepEqual(queries, ["(prefers-reduced-motion: reduce)"]);
+  queries.length = 0;
+  assert.equal(renderWithMatchMedia(target, element, matchMedia), "focused");
+  assert.deepEqual(queries, ["(prefers-reduced-motion: reduce)"]);
+  assert.deepEqual(element.scrolled, [{ behavior: "auto", block: "start" }]);
+  assert.equal(element.focused.length, 1);
+
+  const normalElement = fakeMeetingsElement();
+  assert.equal(renderWithMatchMedia(target, normalElement, () => ({ matches: false })), "focused");
+  assert.deepEqual(normalElement.scrolled, [{ behavior: "smooth", block: "start" }]);
+});
+
+/**
+ * @param {any} target
+ * @param {any} element
+ * @param {(query: string) => any} matchMedia
+ */
+function renderWithMatchMedia(target, element, matchMedia) {
+  return navigateServiceTarget({ navigate() {} }, target, "/platform/services?service=meet", {
+    document: fakeDocument(element),
+    matchMedia,
+    schedule: () => assert.fail("already mounted section must be revealed immediately"),
+  });
+}
 
 test("Meet route click from /platform/services?service=meet is not a silent no-op", () => {
   const target = serviceAccessTarget({ id: "meet" }, {});
