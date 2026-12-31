@@ -118,9 +118,12 @@ Android `gotify://oidc/callback` (schéma custom strictement whitelisté côté
 MiniCloud Identity). ntfy 2.14 n'a pas d'OIDC natif : MiniCloud fournit
 un SSO centralisé via la session du portail (`GET .../shared-services/ntfy/sso`)
 qui réutilise/crée un jeton web caché pour le compte ntfy fédéré, puis redirige
-vers `https://ntfy.<domaine>/sso#user=…&token=…&topic=…`. Une passerelle Caddy
-dans le pod ntfy sert cette page de bootstrap (stockage localStorage/IndexedDB
-du webapp) et relaie le reste vers ntfy ; le webapp ntfy a `enable_login=true`
+vers `https://ntfy.<domaine>/sso#user=…&ticket=…&topic=…` (fragment court à
+usage unique, sans jeton longue durée). La page de bootstrap servie par la
+passerelle Caddy du pod ntfy échange ce ticket via
+`POST /api/v1/tenants/{tenant}/shared-services/ntfy/sso/ticket` (CORS contrôlé,
+`Cache-Control: no-store`), stocke le jeton obtenu dans le localStorage/IndexedDB
+du webapp puis relaie le reste vers ntfy ; le webapp ntfy a `enable_login=true`
 et les comptes gardent l'ACL `deny-all` + topic personnel déterministe.
 Les comptes administrateurs de service (`minicloud` pour Gotify,
 `minicloud-admin` et `homelab` pour ntfy) ne sont jamais modifiés ni supprimés.
@@ -144,8 +147,14 @@ isolation stricte par utilisateur, audit sans secret) :
   ntfy expose `ssoSupported=true`, `ssoUrl` (bootstrap SSO MiniCloud),
   `personalTopic` et `acl` ;
 - `GET /api/v1/tenants/{tenantUid}/shared-services/ntfy/sso` : redirection SSO
-  centralisée vers le webapp ntfy (`/sso#…`, `Cache-Control: no-store`), sans
-  exposer le jeton dans l'audit ni dans les listes de métadonnées ;
+  centralisée vers le webapp ntfy (`/sso#user=…&ticket=…&topic=…`,
+  `Cache-Control: no-store`), sans exposer le jeton dans l'audit ni dans les
+  listes de métadonnées ;
+- `POST /api/v1/tenants/{tenantUid}/shared-services/ntfy/sso/ticket`
+  (`{"ticket":"..."}`) : échange un ticket opaque à usage unique (60 s) contre
+  le jeton web ntfy, une seule fois, sans authentification supplémentaire
+  (le ticket est le secret), avec CORS `Access-Control-Allow-Origin: *` et
+  `Cache-Control: no-store` ;
 - `GET /api/v1/tenants/{tenantUid}/shared-services/{gotify|ntfy}/tokens` :
   métadonnées uniquement, jamais le secret ;
 - `POST .../tokens` (`{"label":"..."}` optionnel) et
@@ -584,14 +593,19 @@ provisionnement automatique de ressource ni de courtier :
   `/platform/services?service=broker`, bouton **Ouvrir MiniCloud Message
   Broker**, état du compte, révélation/rotation via `SecretReveal`, effacement
   au changement de route/tenant/déconnexion.
-- **Runtime (`artemis user`)** : les comptes console sont créés/réinitialisés et
-  supprimés dans le magasin de sécurité Artemis via son CLI de gestion
-  (`./bin/artemis user add|reset|rm`). Le mot de passe est transmis par
-  variable d'environnement/stdin puis écrit dans un fichier d'arguments privé
-  éphémère à l'intérieur du conteneur, jamais dans l'argv du processus hôte ni
-  dans les erreurs. Après un redémarrage du courtier, le job
-  `directory-sync-shared` recrée les comptes des utilisateurs actifs avec leur
-  mot de passe chiffré. Exemple homelab : ressource `broker` publique avec
+- **Runtime (gestion Artemis)** : les comptes console sont créés/réinitialisés et
+  supprimés via l'API de gestion du courtier exposée en loopback dans le
+  conteneur (Jolokia HTTP `127.0.0.1:8161`, opérations `addUser`/`removeUser`),
+  ce qui met à jour à la fois le magasin de sécurité en mémoire et les fichiers
+  `artemis-users.properties`/`artemis-roles.properties` sans lancer de JVM CLI
+  dans le conteneur limité en CPU. Le mot de passe est transmis par
+  variable d'environnement/stdin, validé JSON-safe, jamais placé dans l'argv du
+  processus hôte, jamais journalisé ni renvoyé dans les erreurs. Un verrou
+  `flock` dans le conteneur sérialise les mutations ; la synchronisation est
+  idempotente et ne réécrit rien quand le compte correspond déjà. Après un
+  redémarrage du courtier, le job `directory-sync-shared` recrée les comptes
+  des utilisateurs actifs avec leur mot de passe chiffré. Exemple homelab :
+  ressource `broker` publique avec
   `exposure = "public"`, `host = "mqtt.<domain>"`,
   `consoleHost = "broker.<domain>"`, et enregistrements DNS `mqtt` et
   `broker`.

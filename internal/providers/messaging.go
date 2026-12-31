@@ -629,44 +629,107 @@ func (a *execMessagingAdmin) DeleteTopic(ctx context.Context, name string) error
 }
 
 // artemisConsoleUserScript manages Artemis web-console users through the
-// broker's own management CLI inside the running Artemis container. The
-// password is read from stdin (and also accepted through the environment by the
-// caller contract) and written to a private @argfile; it never appears in the
-// host process argv or in returned errors. The broker security store is
-// in-memory for these users and the controller re-synchronises active accounts
-// after a broker restart.
-const artemisConsoleUserScript = `set -eu
+// running broker's management API exposed on the container-local Jolokia HTTP
+// endpoint. The management operation updates both the live broker security
+// store and the persisted artemis-users.properties/artemis-roles.properties
+// files, without starting a JVM CLI inside the CPU-limited broker container.
+// The console password is read from stdin (never argv), validated to be
+// JSON-safe, and never echoed in responses or errors. A per-container flock
+// serialises concurrent account mutations; the script exits successfully
+// without touching the broker when the account already matches.
+const artemisConsoleUserScript = `set -euo pipefail
 umask 077
 action="$1"
 user="$2"
-if [ -z "$user" ]; then exit 1; fi
-out="/tmp/mc-console-user.$$.out"
-args="/tmp/mc-console-user.$$.args"
-cleanup() { rm -f "$out" "$args"; }
-trap cleanup EXIT HUP INT TERM
-run_user_cmd() {
-  cmd="$1"
-  shift
-  {
-    printf '%s\n' --user "$ARTEMIS_USER" --password "$ARTEMIS_PASSWORD" --url tcp://127.0.0.1:61616 --silent
-    for arg in "$@"; do printf '%s\n' "$arg"; done
-  } > "$args"
-  ./bin/artemis user "$cmd" @"$args" >"$out" 2>&1 || true
+lockfile="/tmp/minicloud-console-users.lock"
+users_file="/var/lib/artemis-instance/etc/artemis-users.properties"
+roles_file="/var/lib/artemis-instance/etc/artemis-roles.properties"
+case "$user" in
+  ""|-*|*[!A-Za-z0-9._-]*) exit 1 ;;
+esac
+read_password() {
+  IFS= read -r pass || true
+  if [ -z "${pass:-}" ]; then exit 1; fi
+  case "$pass" in
+    *[!A-Za-z0-9._@%+=-]*) exit 1 ;;
+  esac
 }
+user_matches() {
+  local line key val
+  [ -r "$users_file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      \#*) continue ;;
+      *=*)
+        key="${line%%=*}"
+        val="${line#*=}"
+        key="${key//[[:space:]]/}"
+        val="${val//[[:space:]]/}"
+        if [ "$key" = "$user" ] && [ "$val" = "$pass" ]; then
+          return 0
+        fi
+        ;;
+    esac
+  done < "$users_file"
+  return 1
+}
+role_has_user() {
+  local line token
+  local -a tokens
+  [ -r "$roles_file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      amq[[:space:]]*=*)
+        IFS=',' read -r -a tokens <<< "${line#*=}"
+        for token in "${tokens[@]}"; do
+          token="${token#"${token%%[![:space:]]*}"}"
+          token="${token%"${token##*[![:space:]]}"}"
+          if [ "$token" = "$user" ]; then
+            return 0
+          fi
+        done
+        ;;
+    esac
+  done < "$roles_file"
+  return 1
+}
+jolokia_exec() {
+  local operation="$1" arguments="$2"
+  local auth body length response
+  body=$(printf '{"type":"exec","mbean":"org.apache.activemq.artemis:broker=\\"0.0.0.0\\"","operation":"%s","arguments":%s}' "$operation" "$arguments")
+  length=${#body}
+  auth=$(printf '%s:%s' "$ARTEMIS_USER" "$ARTEMIS_PASSWORD" | base64 -w0)
+  exec 3<>/dev/tcp/127.0.0.1/8161 || return 1
+  printf 'POST /console/jolokia/ HTTP/1.1\r\nHost: 127.0.0.1:8161\r\nOrigin: http://0.0.0.0:8161\r\nAuthorization: Basic %s\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' "$auth" "$length" "$body" >&3 || { exec 3<&- 3>&-; return 1; }
+  response=$(cat <&3) || { exec 3<&- 3>&-; return 1; }
+  exec 3<&- 3>&-
+  case "$response" in
+    HTTP/1.1\ 200*) ;;
+    *) return 1 ;;
+  esac
+  case "$response" in
+    *'"status":200'*) return 0 ;;
+    *'does not exist'*) return 2 ;;
+    *) return 1 ;;
+  esac
+}
+exec 9>"$lockfile"
+flock -x 9
 case "$action" in
   ensure)
-    pass=$(cat)
-    if [ -z "$pass" ]; then exit 1; fi
-    run_user_cmd reset --user-command-user "$user" --user-command-password "$pass" --role amq --plaintext
-    if grep -q "reset successfully" "$out"; then exit 0; fi
-    run_user_cmd add --user-command-user "$user" --user-command-password "$pass" --role amq --plaintext
-    if grep -q "added successfully" "$out"; then exit 0; fi
+    read_password
+    if user_matches && role_has_user; then exit 0; fi
+    remove_args=$(printf '["%s"]' "$user")
+    jolokia_exec removeUser "$remove_args" || true
+    add_args=$(printf '["%s","%s","amq",true]' "$user" "$pass")
+    if jolokia_exec addUser "$add_args"; then exit 0; fi
     exit 1
     ;;
   remove)
-    run_user_cmd rm --user-command-user "$user"
-    if grep -q "removed successfully" "$out"; then exit 0; fi
-    if grep -qi "does not exist" "$out"; then exit 0; fi
+    remove_args=$(printf '["%s"]' "$user")
+    rc=0
+    jolokia_exec removeUser "$remove_args" || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then exit 0; fi
     exit 1
     ;;
   *)
@@ -676,16 +739,16 @@ esac
 `
 
 func (a *execMessagingAdmin) EnsureConsoleUser(ctx context.Context, username, password string) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"/bin/sh", "-c", artemisConsoleUserScript, "minicloud-console-user", "ensure", username}, map[string]string{"MESSAGING_PASSWORD": password}, []byte(password))
+	_, err := a.p.execInResource(ctx, a.r, []string{"/usr/bin/bash", "-c", artemisConsoleUserScript, "minicloud-console-user", "ensure", username}, map[string]string{"MESSAGING_PASSWORD": password}, []byte(password))
 	return err
 }
 
 func (a *execMessagingAdmin) DisableConsoleUser(ctx context.Context, username string) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"/bin/sh", "-c", artemisConsoleUserScript, "minicloud-console-user", "remove", username}, nil, nil)
+	_, err := a.p.execInResource(ctx, a.r, []string{"/usr/bin/bash", "-c", artemisConsoleUserScript, "minicloud-console-user", "remove", username}, nil, nil)
 	return err
 }
 
 func (a *execMessagingAdmin) DeleteConsoleUser(ctx context.Context, username string) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"/bin/sh", "-c", artemisConsoleUserScript, "minicloud-console-user", "remove", username}, nil, nil)
+	_, err := a.p.execInResource(ctx, a.r, []string{"/usr/bin/bash", "-c", artemisConsoleUserScript, "minicloud-console-user", "remove", username}, nil, nil)
 	return err
 }

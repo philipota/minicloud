@@ -64,6 +64,17 @@ func TestSecretURLsNtfySSOUsesSingleUseTicket(t *testing.T) {
 	if headers.Get("Cache-Control") != "no-store" || headers.Get("Pragma") != "no-cache" {
 		t.Fatalf("redeem headers cache=%q pragma=%q", headers.Get("Cache-Control"), headers.Get("Pragma"))
 	}
+	if headers.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("redeem Access-Control-Allow-Origin=%q", headers.Get("Access-Control-Allow-Origin"))
+	}
+	preflight, _, preflightHeaders := e.do("OPTIONS", "/api/v1/tenants/acme/shared-services/ntfy/sso/ticket", "", nil, map[string]string{
+		"Origin":                        "https://ntfy.minicloud.example.test",
+		"Access-Control-Request-Method": "POST",
+	})
+	if preflight != http.StatusNoContent || preflightHeaders.Get("Access-Control-Allow-Origin") != "*" ||
+		!strings.Contains(preflightHeaders.Get("Access-Control-Allow-Headers"), "Content-Type") {
+		t.Fatalf("preflight=%d headers=%v", preflight, preflightHeaders)
+	}
 	webToken, _ := body["token"].(string)
 	if !strings.HasPrefix(webToken, "secret-ntfy-") || body["user"] != aliceUID || body["topic"] != wantTopic {
 		t.Fatalf("redeem response=%v", body)
