@@ -408,10 +408,10 @@ test("Secret form state is cleared on close/cancel and KeyVault secret value is 
   assert.ok(detail.includes("put-secret"), "ResourceDetail must special-case the KeyVault put-secret action");
 
   const vault = read("./screens/VaultScreen.svelte");
-  const vaultClose = vault.slice(vault.indexOf("function closeEdit()"), vault.indexOf("</script>"));
-  assert.ok(vaultClose.includes('editEntries = [{ key: "", value: "" }]'), "closing the edit drawer must clear editEntries");
-  assert.ok(vaultClose.includes('editEntriesOriginal = ""'), "closing the edit drawer must clear editEntriesOriginal");
-  assert.ok(vault.includes("onclose={closeEdit}") && vault.includes("onclick={closeEdit}"), "edit drawer close/cancel must call closeEdit");
+  const vaultClose = vault.slice(vault.indexOf("function closeSecret()"), vault.indexOf("async function submitSecret()"));
+  assert.ok(vaultClose.includes('secretValue = ""'), "closing the secret drawer must clear secretValue");
+  assert.ok(vaultClose.includes('secretName = ""'), "closing the secret drawer must clear secretName");
+  assert.ok(vault.includes("onclose={closeSecret}") && vault.includes("onclick={closeSecret}"), "secret drawer close/cancel must call closeSecret");
 
   const meet = read("./components/service-detail/MeetServicePanel.svelte");
   assert.ok(meet.includes('meetingPassword = ""'), "Meet create success must clear meetingPassword");

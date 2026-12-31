@@ -318,12 +318,18 @@ Documentation complète : [docs/](README.md)
   clé-dérivée pour ne pas exposer les SHA-256 des contenus clairs, snapshots
   vérifiables, rétention keep-last/daily/weekly/monthly) et actions provider
   `backup`/`restore`.
-- **Coffre natif MiniCloud** (`/api/v1/tenants/{tenantUid}/vault/sets` et espace
-  portail **Coffre**) : secret sets structurés chiffrés AES-256-GCM avec clé
-  dérivée HKDF-SHA3-256, AAD liant tenant/coffre/nom/version de clé/empreinte,
-  contrôle de version optimiste, rotation de clé (`keyVersion`), historique
-  chiffré des versions, audit sans valeurs et permissions RBAC dédiées
-  (`vault/read`, `vault/write`, `vault/reveal`). CLI :
+- **Coffres & clés (KeyVault unifié)** (`/api/v1/keyvault/{vault}/...`,
+  inventaire `/api/v1/tenants/{tenantUid}/keyvault/vaults`, alias compatible
+  `/api/v1/tenants/{tenantUid}/vault/sets`, espace portail **Coffres & clés**
+  `/vault`) : dépôt canonique unique pour les coffres plateforme, les ressources
+  `security/keyvault` et les coffres internes `secret://`. Secrets, clés et
+  certificats sont versionnés et chiffrés (clé maître MiniCloud, AAD liée au
+  coffre), avec contrôle de version optimiste, rotation (`keyVersion`),
+  historique métadonnées, audit sans valeurs et permissions RBAC dédiées
+  (`vault/read`, `vault/write`, `vault/reveal`, portée ressource/tenant). Le
+  portail liste tous les coffres visibles et expose les onglets Secrets, Clés,
+  Certificats, Historique et Accès ; aucune valeur n'est listée, seules les
+  révélations autorisées passent par `SecretReveal`. CLI :
   `minicloudctl vault list|create|show|update|reveal|rotate|history|delete`.
 - **Stockage virtuel chiffré** (`minicloudctl storage`) : volumes virtuels Go purs
   avec chemins virtuels POSIX, chunks AES-256-GCM dérivés HKDF-SHA3-256,

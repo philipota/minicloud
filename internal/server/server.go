@@ -547,6 +547,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/rotate", s.auth(s.handleVaultRotate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/sets/{uid}/versions", s.auth(s.handleVaultVersions))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/migration/conflicts", s.auth(s.handleVaultMigrationConflicts))
+	for _, prefix := range []string{"/api/v1/tenants/{tenant}/keyvault/vaults", "/api/v1/tenants/{tenant}/vault/vaults"} {
+		s.mux.HandleFunc("GET "+prefix, s.auth(s.handleKeyVaultInventoryList))
+		s.mux.HandleFunc("GET "+prefix+"/{uid}", s.auth(s.handleKeyVaultInventoryGet))
+		s.mux.HandleFunc("GET "+prefix+"/{uid}/versions", s.auth(s.handleKeyVaultInventoryVersions))
+	}
 	for _, prefix := range []string{"/api/v1/keyvault", "/api/v1/vault"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete} {
 			s.mux.HandleFunc(method+" "+prefix+"/{vault}/{rest...}", s.auth(s.handleKeyVault))
@@ -771,6 +776,12 @@ func openAPIExtraPaths() map[string][]string {
 		"/api/v1/keyvault/{vault}/certificates/{name}":               {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
 		"/api/v1/keyvault/{vault}/certificates/{name}/versions":      {http.MethodGet},
 		"/api/v1/keyvault/{vault}/certificates/{name}/policy":        {http.MethodGet, http.MethodPut, http.MethodPatch},
+		"/api/v1/tenants/{tenant}/keyvault/vaults":                   {http.MethodGet},
+		"/api/v1/tenants/{tenant}/keyvault/vaults/{uid}":             {http.MethodGet},
+		"/api/v1/tenants/{tenant}/keyvault/vaults/{uid}/versions":    {http.MethodGet},
+		"/api/v1/tenants/{tenant}/vault/vaults":                      {http.MethodGet},
+		"/api/v1/tenants/{tenant}/vault/vaults/{uid}":                {http.MethodGet},
+		"/api/v1/tenants/{tenant}/vault/vaults/{uid}/versions":       {http.MethodGet},
 		"/api/v1/storage/objects/{path...}":                          {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
 		"/api/v1/storage/blob/{path...}":                             {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
 		"/api/v1/storage/{path...}":                                  {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},

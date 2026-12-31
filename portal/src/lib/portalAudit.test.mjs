@@ -21,12 +21,17 @@ test("Sidebar exposes the missing portal routes", () => {
   assert.ok(portal.includes("route={app.route.name}"), "Portal must pass route name to Sidebar");
 });
 
-test("VaultScreen only opens edit after a successful reveal and only sends loaded, modified entries", () => {
+test("VaultScreen keeps secret values out of lists and clears reveal/form state", () => {
   const vault = read("./screens/VaultScreen.svelte");
-  assert.ok(vault.includes("if (!data) { editing = null; return; }"), "edit panel must stay closed on reveal failure");
-  assert.ok(vault.includes("editEntriesLoaded"), "edit must track whether entries were loaded");
-  assert.ok(vault.includes("JSON.stringify(entries) !== editEntriesOriginal"), "entries must only be sent when modified");
-  assert.ok(!vault.includes("if (canReveal) payload.entries = rowsToEntries(editEntries);"), "must not unconditionally overwrite entries");
+  assert.ok(vault.includes("actions.revealVaultSecret"), "secret reveal must go through the guarded action");
+  assert.ok(vault.includes("<SecretReveal value={app.vaultReveal.value}"), "revealed values must render only through SecretReveal");
+  assert.ok(vault.includes("SecretReveal") && vault.includes("CopyValue"), "vault screen must use SecretReveal/CopyValue");
+  assert.ok(!/item\.value|secret\.value|\{value\}/.test(vault), "secret list items must never render a value field");
+  assert.ok(vault.includes("actions.clearVaultReveal()"), "revealed values must be clearable");
+  const closeSecret = vault.slice(vault.indexOf("function closeSecret()"), vault.indexOf("async function submitSecret()"));
+  assert.ok(closeSecret.includes('secretValue = ""'), "closing the secret drawer must clear the secret value");
+  const closeCreate = vault.slice(vault.indexOf("function closeCreateVault()"), vault.indexOf("async function createPlatformVault()"));
+  assert.ok(closeCreate.includes('createVaultEntries = [{ key: "", value: "" }]'), "closing the create drawer must clear entry values");
 });
 
 test("Portal purges session state, clears secrets on route change and reports logout failures", () => {

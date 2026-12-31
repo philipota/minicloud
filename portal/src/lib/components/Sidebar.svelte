@@ -60,7 +60,7 @@
     platform: [
       { label: "Services MiniCloud", path: "/platform/services", routes: ["platformServices"] },
       { label: "VPN", path: "/vpn", routes: ["vpn"] },
-      { label: "Coffre", path: "/vault", routes: ["vault"] },
+      { label: "Coffres & clés", path: "/vault", routes: ["vault"] },
       { label: "Messagerie & DNS", path: "/platform/messaging-dns", routes: ["platformMessagingDNS"] },
       { label: "Activité", path: "/platform/activity", routes: ["platformActivity"] },
       { label: "Réglages", path: "/platform/settings", routes: ["platformSettings"] },

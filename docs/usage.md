@@ -75,8 +75,14 @@ sont accessibles par URL directe ou bouton contextuel) :
    et resource groups (`/organization/projects`).
 4. **Identité** : utilisateurs, groupes, applications OIDC, rôles
    applicatifs/mappings, rôles & attributions, identités managées.
-5. **Coffre** : secret sets utilisateur (`/vault`) avec création/édition,
-   révélation, rotation de clé et historique.
+5. **Coffres & clés** : écran unifié (`/vault`) listant tous les KeyVaults
+   (plateforme, ressources et internes) avec type/source, compteurs
+   secrets/clés/certificats, version et lien ressource. La fiche coffre expose
+   les onglets **Secrets**, **Clés**, **Certificats**, **Historique** et
+   **Accès** ; création, révélation, rotation et suppression suivent les
+   permissions `vault/read`, `vault/write` et `vault/reveal`. Les valeurs ne
+   sont jamais listées : seule la révélation explicite les affiche via
+   `SecretReveal`. L'ancien alias `/vault/sets` reste compatible.
 6. **Plateforme** : services communs et partagés, panneau **Jobs récurrents**
    (statut, dernière erreur, prochaine exécution, déclenchement manuel),
    réglages versionnés, activité/audit (`/platform/services`,
@@ -174,7 +180,11 @@ Le coffre utilise AES-256-GCM avec clé dérivée par HKDF-SHA3-256 depuis la cl
 maître MiniCloud, AAD liée au coffre et empreinte de clé stockée, contrôle de
 version optimiste (`--version` / `If-Match`) et historique chiffré des versions.
 Les valeurs ne sont jamais renvoyées par `list`, `show`, `create`, `update` ni
-dans l'audit ; seul `reveal` les déchiffre.
+dans l'audit ; seul `reveal` les déchiffre. Ces coffres sont exposés dans
+l'écran unifié **Coffres & clés** (`/vault`) aux côtés des KeyVaults de
+ressources, via l'inventaire métadonnées
+`GET /api/v1/tenants/{tenant}/keyvault/vaults` et l'API compatible
+`/api/v1/keyvault/{vault}/secrets|keys|certificates`.
 
 ### Transit chiffré (`minicloudctl transit`)
 

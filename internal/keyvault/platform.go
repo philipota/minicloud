@@ -484,3 +484,41 @@ func (r *DBRepository) ListVaultSetVersions(ctx context.Context, tenantUID, uid 
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Version > out[j].Version })
 	return out, nil
 }
+
+// VaultHistoryEntry is a non-secret metadata revision of any unified vault.
+// It never carries secret, key or certificate material.
+type VaultHistoryEntry struct {
+	UID            string `json:"uid"`
+	VaultUID       string `json:"vaultUid"`
+	Version        int    `json:"version"`
+	Reason         string `json:"reason"`
+	Name           string `json:"name"`
+	KeyVersion     int    `json:"keyVersion"`
+	KeyFingerprint string `json:"keyFingerprint,omitempty"`
+	EntryCount     int    `json:"entryCount"`
+	CreatedBy      string `json:"createdBy,omitempty"`
+	CreatedAt      int64  `json:"createdAt"`
+}
+
+// ListVaultHistory returns the metadata revision history for any unified vault
+// (platform, resource or internal), newest first. Vaults without recorded
+// revisions return an empty list.
+func (r *DBRepository) ListVaultHistory(ctx context.Context, tenantUID, vaultUID string) ([]VaultHistoryEntry, error) {
+	if _, err := r.st.GetKeyVaultVault(ctx, tenantUID, vaultUID); err != nil {
+		return nil, err
+	}
+	rows, err := r.st.ListKeyVaultVaultVersions(ctx, tenantUID, vaultUID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VaultHistoryEntry, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, VaultHistoryEntry{
+			UID: row.UID, VaultUID: row.VaultUID, Version: row.Version, Reason: row.Reason,
+			Name: row.Name, KeyVersion: row.KeyVersion, KeyFingerprint: row.KeyFingerprint,
+			EntryCount: row.EntryCount, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.Unix(),
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Version > out[j].Version })
+	return out, nil
+}

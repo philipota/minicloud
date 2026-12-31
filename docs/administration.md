@@ -914,7 +914,17 @@ minicloudctl vault history <uid> --output table
 minicloudctl vault delete <uid> --version 3 --yes
 ```
 
-Le portail expose le même coffre dans l'espace **Coffre** (`/vault`).
+Le portail expose tous les coffres dans l'espace **Coffres & clés** (`/vault`) :
+l'inventaire unifié (`GET /api/v1/tenants/{tenant}/keyvault/vaults`, filtré par
+RBAC `vault/read` selon la portée tenant/ressource) liste les coffres
+plateforme, les ressources `security/keyvault` et les coffres internes avec
+type, source, compteurs secrets/clés/certificats, version et lien ressource. La
+fiche d'un coffre propose les onglets **Secrets**, **Clés**, **Certificats**,
+**Historique** et **Accès** ; les opérations passent par l'API compatible
+`/api/v1/keyvault/{vault}/...` (et `/vault/sets` pour la compatibilité des
+coffres plateforme). Les listes, l'historique et l'audit ne contiennent jamais
+de valeur ; une valeur n'est affichée qu'après révélation autorisée
+(`vault/reveal`) via `SecretReveal`.
 
 ### Transit chiffré natif (inspiré d'OpenBao)
 
