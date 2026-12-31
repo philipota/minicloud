@@ -76,6 +76,10 @@ func TestOpenAPIMethodsReflectRegisteredRoutes(t *testing.T) {
 		assertOpenAPIMethods(t, paths, sharedBase+suffix, "post")
 	}
 	assertOpenAPIMethods(t, paths, sharedBase+"/{service}/accounts", "get")
+	assertOpenAPIMethods(t, paths, sharedBase+"/{service}/me", "get")
+	assertOpenAPIMethods(t, paths, sharedBase+"/{service}/application-password", "post")
+	assertOpenAPIMethods(t, paths, sharedBase+"/broker/me", "get")
+	assertOpenAPIMethods(t, paths, sharedBase+"/broker/credential", "get")
 	assertOpenAPIMethods(t, paths, sharedBase+"/access", "get")
 	assertOpenAPIMethods(t, paths, sharedBase+"/vpn/peers", "get", "post")
 	assertOpenAPIMethods(t, paths, sharedBase+"/vpn/peers/{peer}", "delete")

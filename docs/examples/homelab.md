@@ -35,8 +35,8 @@ Sorties : `api_endpoint`, `tenant`, `tenant_uid`, `owner_principal_uid`,
 | Organisation | `minicloud_subscription`, `minicloud_project`, `minicloud_resource_group.{data,apps}` |
 | Identité | `minicloud_user.admin`, `minicloud_group.{admins,users}`, `minicloud_group_member`, `minicloud_role`, `minicloud_role_assignment`, `minicloud_application.{forgejo,drive}`, `minicloud_application_role`, `minicloud_application_role_mapping` |
 | Secrets | `minicloud_resource.keyvault`, `minicloud_vault_secret` (admin Forgejo/Drive, OIDC, SQL, Messaging) |
-| Données | `minicloud_resource.sql` (`databases`/`users`), `minicloud_resource.s3` (`buckets`), zone DNS + `minicloud_dns_record.{cloud,git,files,portal,vpn,root}` |
-| Applications | `minicloud_resource.forgejo` (admin + OIDC), `minicloud_resource.drive` (drive/admin/OIDC), `minicloud_resource.notify` + `minicloud_notify_channel`, `minicloud_resource.broker` (users/clients/addresses/queues/topics), `minicloud_resource.vpn` (serveur + peers), `minicloud_resource.web` (fichiers statiques), `minicloud_resource.portal` (Container App + `files`) |
+| Données | `minicloud_resource.sql` (`databases`/`users`), `minicloud_resource.s3` (`buckets`), zone DNS + `minicloud_dns_record.{cloud,git,drive,portal,vpn,root}` |
+| Applications | `minicloud_resource.forgejo` (admin + OIDC), `minicloud_resource.drive` (drive/admin/OIDC), `minicloud_resource.notify` + `minicloud_notify_channel`, `minicloud_resource.broker` (users/clients/addresses/queues/topics), `minicloud_resource.vpn` (serveur + peers), `minicloud_resource.web` (fichiers statiques), `minicloud_resource.portal` (Container App + fichiers embarqués) |
 | Exploitation | `minicloud_resource_backup.sql`, `minicloud_setting.{autonomy,backup,quotas}` |
 
 Les images et versions sont paramétrées par variables (`sql_image`,
@@ -158,7 +158,7 @@ Dans le portail MiniCloud :
 - `/platform/settings` : sections `autonomy`, `backup`, `quotas` versionnées.
 
 Tout le provisionnement initial (comptes Forgejo admin/OIDC, bases et comptes
-SQL, buckets S3, enregistrements DNS, canal Notify, comptes/files/topics
+SQL, buckets S3, enregistrements DNS, canal Notify, comptes, files (queues) et topics
 Messaging, peers VPN, fichiers Web/Container App, sauvegarde SQL) est réconcilié
 par le provider à partir du HCL ; aucune commande manuelle de configuration
 applicative n'est nécessaire.
@@ -193,8 +193,10 @@ Précisions importantes :
 - MiniCloud Database Studio est déployé comme service managé (`dbstudio/studio`
   + `dbstudio-db` de gouvernance) ; le provider crée rôles/schéma `bridge`,
   clé `lsb1` et client OIDC sans configuration manuelle ;
-- la zone DNS déclare exactement `git`, `files`, `vpn`, `db.<tenantUid>`, `cloud`,
-  `portal`, `@` (pas d'enregistrement `www`).
+- la zone DNS déclare exactement `git`, `drive`, `vpn`, `db.<tenantUid>`, `cloud`,
+  `portal`, `@` (pas d'enregistrement `www` ni ancien hôte `files`) ; le
+  déploiement homelab de référence ajoute `broker.<domain>` pour la console
+  Message Broker (`consoleHost` distinct du host MQTT).
 
 ### 5.2 Captures réelles du homelab
 

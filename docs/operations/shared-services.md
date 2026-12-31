@@ -8,9 +8,9 @@ exposés par :
 GET /api/v1/tenants/{tenantUid}/shared-services/access
 ```
 
-avec les booléens `canUse` (chat/drive), `canCreate` (meet), `canConnect` et
-`canManageOwn` (VPN). Le portail et la CLI (`minicloudctl platform access`) affichent ces
-droits.
+avec les booléens `canUse` (`chat`, `drive`, `git`, `gotify`, `ntfy`, `dbstudio`,
+`broker`), `canCreate` (`meet`), `canConnect` et `canManageOwn` (`vpn`). Le
+portail et la CLI (`minicloudctl platform access`) affichent ces droits.
 
 ## Configuration, statut et resynchronisation
 
@@ -19,7 +19,7 @@ modifier/resynchroniser, audit `shared.services.config.update` / `shared.service
 
 - `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/config`
 - `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/{service}/config`
-  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`)
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`, `broker`)
 - `POST /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts/resync`
   (alias enregistrés : `.../accounts/reconcile`, `.../resync`, `.../reconcile`)
 - `POST /api/v1/tenants/{tenantUid}/shared-services/resync` (tous les services)
@@ -95,10 +95,10 @@ Limites honnêtes :
   `directory-sync-shared`) et la resynchronisation réconcilie les comptes
   existants.
 
-## Comptes automatiques (Chat, Meet, Drive, VPN, Notify fédéré)
+## Comptes automatiques (Chat, Meet, Drive, VPN, Git, Notify fédéré, Message Broker)
 
 - Endpoint : `GET /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts`
-  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`).
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`, `broker`).
 - La liste est en lecture seule et ne contient jamais de secret ni de clé privée.
 - Permission : `settings/read` pour lister le registre ; les droits d'usage par service
   restent contrôlés par les actions `shared/*`.
@@ -520,7 +520,72 @@ enregistre le handler `directory-sync-shared` :
 - Backend interne : Sync-in (adaptateur injectable ou `MINICLOUD_DRIVE_*`).
 - Permission RBAC : `shared/drive/use`.
 - Les ressources `storage/drive` restent disponibles pour les drives dédiés.
+- Le service et les ressources publiques utilisent l'identifiant et l'hôte
+  `drive` (`https://drive.<host-public-url>`, `drive.<domain>`) : aucun ancien
+  alias d'hôte `files` n'est conservé.
 
+## MiniCloud Message Broker (console Artemis)
+
+Le service plateforme `broker` est nommé **MiniCloud Message Broker** dans le
+portail et l'API (`GET /api/v1/platform/services`). Il expose la console web
+ActiveMQ Artemis adossée à la ressource `messaging/broker` du tenant, sans
+provisionnement automatique de ressource ni de courtier :
+
+- **Endpoint console** : `https://broker.<host-public-url>` par défaut, résolu
+  depuis la ressource `messaging/broker` du tenant (`endpointSource = "resource"`).
+  Le champ optionnel `spec.consoleHost` permet de séparer l'hôte public de la
+  console (`consoleHost = "broker.<domain>"`) de `spec.host`, qui continue de
+  servir le MQTT TLS (`mqtts://<host>:8883`) et le MQTT over WebSocket TLS
+  (`wss://<host>/mqtt`). Sans `consoleHost`, le comportement historique est
+  conservé : `spec.host` porte la console (`/console`) et le MQTT WSS.
+  Les règles edge/ingress sont générées pour les deux hôtes lorsqu'ils diffèrent.
+- **Disponibilité** : le service n'est disponible que si le tenant possède une
+  ressource `messaging/broker` exploitable (`provisioningState = Succeeded`).
+  Les ressources absentes, en attente, en suppression ou en échec ne sont pas
+  considérées ; une ressource ambiguë est refusée. Sans ressource exploitable,
+  `GET .../broker/me` renvoie `200` avec `available: false` et
+  `status: "Unavailable"`, tandis que la révélation et la rotation renvoient
+  `503 shared_service_unavailable`. Aucun compte console n'est créé dans ce cas.
+- **Comptes par utilisateur** : comme Chat/Meet/Drive, un compte console
+  Artemis est auto-provisionné par utilisateur MiniCloud actif (username
+  déterministe `mc-<hash>`, isolé par tenant) via `directory-sync-shared`, avec
+  désactivation/suppression synchronisées. Le compte est réservé aux principaux
+  `user` actifs disposant de `shared/broker/use` (rôles intégrés
+  `owner`/`contributor`/`operator` ou rôle personnalisé).
+- **API self-service** (jamais de mot de passe dans `me` ni dans `accounts`) :
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/me` : `username`,
+    `status`, `available`, `hasPassword`, `endpoint`, sans secret ;
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/credential` :
+    révèle le mot de passe courant du compte utilisateur (`Cache-Control:
+    no-store`, audit `shared.broker.credential.reveal`). Le mot de passe stocké
+    reste révélable à la demande jusqu'à une rotation explicite ;
+  - `POST /api/v1/tenants/{tenantUid}/shared-services/broker/application-password`
+    (alias du générique `POST .../shared-services/{service}/application-password`) :
+    génère un nouveau mot de passe aléatoire, l'applique immédiatement au
+    compte Artemis et l'invalide pour l'ancien mot de passe (`Cache-Control:
+    no-store`, audit `shared.broker.credential.rotate`) ;
+  - `GET .../shared-services/broker/accounts` : registre en lecture seule sans
+    champ ni valeur de mot de passe.
+- **Sécurité** : le mot de passe est chiffré AES-GCM dans le coffre sous
+  `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password`,
+  jamais journalisé, audité en clair, persisté dans `sessionStorage` ni exposé
+  dans les listes. Les opérations de révélation/rotation et de synchronisation
+  d'un même compte sont sérialisées par verrou par compte. La rotation persiste
+  la nouvelle valeur avant la mutation Artemis et rétablit l'ancienne valeur
+  stockée si le backend échoue ; les erreurs provider/backend sont expurgées.
+  Les jetons de service principal ne peuvent pas gérer de compte console
+  personnel (`403`).
+- **Portail** : panneau **MiniCloud Message Broker / Console Artemis** dans
+  `/platform/services?service=broker`, bouton **Ouvrir MiniCloud Message
+  Broker**, état du compte, révélation/rotation via `SecretReveal`, effacement
+  au changement de route/tenant/déconnexion.
+- **Runtime (`messaging-admin`)** : utilisation des commandes
+  `ensure-console-user`, `disable-console-user` et `delete-console-user`, avec
+  le mot de passe transmis uniquement par variable d'environnement/stdin (jamais
+  en argument de commande). Exemple homelab : ressource `broker` publique avec
+  `consoleHost = "broker.<domain>"` et enregistrement DNS `broker.<domain>`.
+
+## MiniCloud VPN self-service
 ## MiniCloud VPN self-service
 
 - Service partagé WireGuard ; permission RBAC : `shared/vpn/connect`.
@@ -603,7 +668,7 @@ enregistre le handler `directory-sync-shared` :
 
 ## Secrets hôtes et projection
 
-Les secrets des backends partagés (Gotify/ntfy/Chat/Meet/VPN) ne sont jamais
+Les secrets des backends partagés (Gotify/ntfy/Chat/Meet/VPN/Git/Message Broker) ne sont jamais
 écrits dans `bootstrap.json`, les logs ni l'audit. Les valeurs d'hôte statiques
 (S3/Blob `MINICLOUD_S3_*`, DDNS/OVH, DSN base) acceptent un fichier `_FILE`
 (`0600`) et/ou une référence KeyVault explicite (`*_SECRET` ou
@@ -622,6 +687,10 @@ Actions RBAC spécifiques au scope tenant :
 - `shared/meet/create`
 - `shared/drive/use`
 - `shared/vpn/connect`
+- `shared/git/use`
+- `shared/notify/use`
+- `shared/dbstudio/use`
+- `shared/broker/use`
 
 Elles sont accordées aux rôles intégrés `owner`/`contributor`/`operator` et peuvent être
 attribuées sélectivement via un rôle personnalisé ou un groupe.

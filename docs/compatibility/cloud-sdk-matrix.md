@@ -178,3 +178,13 @@ Limites du pont HTTP Messaging/Event Streams et du moteur Artemis :
   AMQP 1.0/CBS wire ou proxy réseau SQL/cache non monté sont refusés
   explicitement et ajoutés ici avec leur code d'erreur lorsqu'ils sont
   rencontrés.
+
+## Console Message Broker
+
+Le service plateforme **MiniCloud Message Broker** (`broker.<domain>`) expose la
+console web ActiveMQ Artemis et des comptes console par utilisateur MiniCloud
+(révélation/rotation du mot de passe via le portail, mots de passe chiffrés
+dans KeyVault). Cette console de gestion et ces comptes personnels sont hors
+des contrats SDK/MSI décrits ci-dessus ; les clients applicatifs continuent
+d'utiliser les endpoints natifs Artemis (AMQP 1.0, JMS, MQTT 5, HTTP
+management) avec leurs identifiants de ressource/clients existants.

@@ -54,7 +54,13 @@ Captures CLI réelles :
 
 Le portail SvelteKit est compilé et embarqué dans `minicloudd` ; il est servi sur
 l'URL publique (`publicUrl`) et utilise MiniCloud Identity (connexion locale,
-sessions HttpOnly, CSRF sur les mutations).
+sessions HttpOnly, CSRF sur les mutations). Le sélecteur **Thème** de la barre
+supérieure propose `Sombre`, `Clair` et `Auto` (défaut `Sombre`, préférence
+persistée dans `localStorage["minicloud.theme"]`, appliquée avant le rendu sans
+flash). Les boutons d'accès aux services sont uniformisés en
+`Ouvrir MiniCloud <service>` ; `Ouvrir MiniCloud Meet` ouvre l'écran des
+réunions `/platform/services?service=meet` et `Ouvrir MiniCloud Message Broker`
+ouvre la console Artemis.
 
 Sept espaces principaux (la barre latérale en expose sept ; plusieurs écrans
 sont accessibles par URL directe ou bouton contextuel) :
@@ -93,7 +99,9 @@ Galerie :
 | Organisation (souscriptions, projets, projet homelab) | `screenshots/minicloud-subscriptions.png`, `screenshots/minicloud-organization.png`, `screenshots/minicloud-project-homelab.png` |
 | Identité (utilisateurs, groupes, applications, rôles & mappings, rôles, identités managées) | `screenshots/minicloud-identity-*.png` |
 | Connexion MiniCloud Identity | `screenshots/minicloud-identity-login.png` |
-| Services communs, partagés et Database Studio (Chat, Meet, Drive, VPN, LibreDB) | `screenshots/minicloud-platform-services.png`, `screenshots/minicloud-platform-*.png` |
+| Services communs, partagés, Message Broker et Database Studio (Chat, Meet, Drive, VPN, Broker, LibreDB) | `screenshots/minicloud-platform-services.png`, `screenshots/minicloud-platform-*.png` |
+| Thème clair | `screenshots/minicloud-overview-light.png` |
+| Documentation API `/api/docs` | `screenshots/minicloud-api-docs.png` |
 | Messagerie & DNS | `screenshots/minicloud-platform-messaging-dns.png` |
 | Réglages (`autonomy`, `quotas`) | `screenshots/minicloud-settings.png`, `screenshots/minicloud-settings-autonomy.png`, `screenshots/minicloud-settings-quotas.png` |
 | Coffre natif | `screenshots/minicloud-vault.png` |
@@ -303,7 +311,7 @@ Toutes les opérations passent par `/api/v1` (identité OIDC sous
 `/identity/{tenantUid}/v1`).
 
 - Découverte API : `GET /api/v1/openapi.json` (ou `GET /api/v1/openapi.yaml`)
-- Documentation interactive Swagger UI auto-hébergée : `GET /api/docs` (sélecteur de version `v1`, sans CDN externe)
+- Documentation interactive Swagger UI auto-hébergée : `GET /api/docs` (sélecteur de version `v1` unique, sans CDN externe, CSP stricte)
 - Santé : `GET /healthz`
 - Authentification service principal :
   `POST /api/v1/auth/token` avec `clientId`/`clientSecret`

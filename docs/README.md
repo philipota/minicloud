@@ -29,8 +29,11 @@ runtime conteneur Podman (`local-systemd-podman`), DNS/ingress TLS/ACME et sauve
   rôles OIDC, identités managées système/user-assigned et credentials fédérés.
 - **Ressources et services** : SQL PostgreSQL/MariaDB, cache, stockage objet,
   messagerie, DNS, KeyVault natif, coffre natif, Transit, enveloppe
-  post-quantique, Git, Drive, Notify, VPN, Web statique, Container App et
-  Database Studio.
+  post-quantique, Git, Drive (`drive.<domain>`), Notify, VPN, Web statique,
+  Container App et Database Studio. Le service **MiniCloud Message Broker**
+  expose la console ActiveMQ Artemis (`broker.<domain>`) avec des comptes par
+  utilisateur dont le mot de passe est révélé/roté dans le portail. Le portail
+  propose les thèmes sombre, clair et auto.
 - **Runtime** : pods Podman gérés par systemd (`local-systemd-podman`), avec
   sidecars MSI et TLS, secrets Podman et volumes persistants. Le mode k3s
   n'est pas supporté actuellement ; les pistes sont conservées dans les
@@ -150,7 +153,7 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 | [Vue d'ensemble architecturale](architecture-overview.md) | Composants, flux, modèle multi-tenant, runtime, identité, réseau, sécurité et limites |
 | [Référence technique](architecture.md) | Inventaire détaillé des capacités, contrats et choix d'implémentation |
 | [Intégration des services et jobs](architecture-integration.md) | Socle générique SaaS/PaaS/natif, `ServiceController`, `IntegrationAdapter`, scheduler persistant, tombstones et jobs récurrents avec schémas |
-| [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 15 types publics, services communs/partagés, MiniCloud Database Studio déployé, ressources du homelab, services non utilisés et captures réelles référencées |
+| [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 15 types publics, services communs/partagés, MiniCloud Message Broker, MiniCloud Database Studio déployé, ressources du homelab, services non utilisés et captures réelles référencées |
 | [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
 | [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
 | [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas en deux couches (`bootstrap/` hôte puis `platform/` tenant), credentials discovery, exploitation, sauvegardes, limites et suppression |

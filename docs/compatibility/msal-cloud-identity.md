@@ -246,3 +246,12 @@ pour révocation/introspection immédiates, comme les jetons MSI.
   proxy réseau SQL/cache monté par défaut. Voir
   `docs/compatibility/cloud-sdk-matrix.md` et
   `docs/operations/cloud-compat-surfaces.md` pour les limites exactes.
+
+## Console Message Broker
+
+Les comptes console ActiveMQ Artemis du service **MiniCloud Message Broker**
+sont des comptes utilisateur MiniCloud actifs : le mot de passe est généré par
+le control plane, chiffré dans KeyVault et révélé/roté dans le portail. Ils ne
+sont pas des identités MSI/MSAL et ne doivent pas être confondus avec les
+jetons courts émis par le sidecar MSI pour les workloads ; les jetons de
+service principal n'ont pas accès à ces comptes personnels.
