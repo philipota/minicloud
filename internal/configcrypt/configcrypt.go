@@ -2,8 +2,6 @@ package configcrypt
 
 import (
 	"bytes"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -14,6 +12,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
 )
 
 const (
@@ -170,19 +169,14 @@ func fieldAAD(pathValue string) []byte {
 }
 
 func sealField(key []byte, plaintext []byte, pathValue string) (string, error) {
-	block, err := aes.NewCipher(key)
+	aead, err := aeadsubtle.NewAESGCM(key)
 	if err != nil {
 		return "", err
 	}
-	gcm, err := cipher.NewGCM(block)
+	sealed, err := aead.Encrypt(plaintext, fieldAAD(pathValue))
 	if err != nil {
 		return "", err
 	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	sealed := append(nonce, gcm.Seal(nil, nonce, plaintext, fieldAAD(pathValue))...)
 	return markerStart + base64.RawStdEncoding.EncodeToString(sealed) + markerEnd, nil
 }
 
@@ -194,18 +188,14 @@ func openField(key []byte, marker, pathValue string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("valeur chiffrée invalide pour %s", pathValue)
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) < gcm.NonceSize()+gcm.Overhead() {
+	if len(raw) < aeadsubtle.AESGCMIVSize+aeadsubtle.AESGCMTagSize {
 		return nil, fmt.Errorf("valeur chiffrée invalide pour %s", pathValue)
 	}
-	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], fieldAAD(pathValue))
+	aead, err := aeadsubtle.NewAESGCM(key)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := aead.Decrypt(raw, fieldAAD(pathValue))
 	if err != nil {
 		return nil, fmt.Errorf("authentification échouée pour %s", pathValue)
 	}

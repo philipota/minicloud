@@ -5,9 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -18,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
 )
 
 const (
@@ -42,22 +41,17 @@ type BackupResult struct {
 }
 
 func encryptEdgeBackup(plaintext []byte, key [32]byte) ([]byte, error) {
-	block, err := aes.NewCipher(key[:])
+	aead, err := aeadsubtle.NewAESGCM(key[:])
 	if err != nil {
 		return nil, err
 	}
-	gcm, err := cipher.NewGCM(block)
+	combined, err := aead.Encrypt(plaintext, []byte(edgeBackupMagic))
 	if err != nil {
 		return nil, err
 	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	out := make([]byte, 0, len(edgeBackupMagic)+len(nonce)+len(plaintext)+gcm.Overhead())
+	out := make([]byte, 0, len(edgeBackupMagic)+len(combined))
 	out = append(out, edgeBackupMagic...)
-	out = append(out, nonce...)
-	out = gcm.Seal(out, nonce, plaintext, []byte(edgeBackupMagic))
+	out = append(out, combined...)
 	return out, nil
 }
 
@@ -67,20 +61,14 @@ func decryptEdgeBackup(blob []byte, key [32]byte) ([]byte, error) {
 			blob[i] = 0
 		}
 	}()
-	if len(blob) < len(edgeBackupMagic)+12+16 || string(blob[:len(edgeBackupMagic)]) != edgeBackupMagic {
+	if len(blob) < len(edgeBackupMagic)+aeadsubtle.AESGCMIVSize+aeadsubtle.AESGCMTagSize || string(blob[:len(edgeBackupMagic)]) != edgeBackupMagic {
 		return nil, errors.New("backup edge: format ou en-tête invalide")
 	}
-	block, err := aes.NewCipher(key[:])
+	aead, err := aeadsubtle.NewAESGCM(key[:])
 	if err != nil {
 		return nil, err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	nonce := blob[len(edgeBackupMagic) : len(edgeBackupMagic)+gcm.NonceSize()]
-	ciphertext := blob[len(edgeBackupMagic)+gcm.NonceSize():]
-	return gcm.Open(nil, nonce, ciphertext, []byte(edgeBackupMagic))
+	return aead.Decrypt(blob[len(edgeBackupMagic):], []byte(edgeBackupMagic))
 }
 
 func validateCorvusBackupArchive(data []byte) error {

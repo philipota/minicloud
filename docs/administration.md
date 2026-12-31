@@ -955,6 +955,26 @@ des workloads sont projetés par `secret-sync` (voir
 [secret-projection.md](operations/secret-projection.md) et
 [Patrons d'intégration et schémas ops/dev](architecture-patterns.md)).
 
+### Migration cryptographique Tink
+
+Les nouvelles écritures de secrets/KeyVault, de Transit et de ConfigCrypt
+utilisent les primitives Tink, tout en conservant la lecture des formats
+legacy. La migration des lignes `secrets` existantes est progressive et
+reprenable :
+
+```bash
+minicloudctl security migrate-crypto --state-dir /var/lib/minicloud --dry-run --json
+minicloudctl security migrate-crypto --state-dir /var/lib/minicloud --apply --batch-size 50
+minicloudctl security migrate-crypto --state-dir /var/lib/minicloud --apply --resume
+```
+
+Le rapport est agrégé (aucun secret, clé ou ciphertext) ; les lignes illisibles
+ou modifiées concurremment bloquent sans destruction. Sauvegarder la base et
+`secrets.key` avant `--apply` ; le rollback après migration complète passe par
+la restauration de cette sauvegarde (les anciens binaires ne lisent pas les
+enveloppes Tink). Détails, reprise et rollback :
+[operations/crypto-migration.md](operations/crypto-migration.md).
+
 ### Transit chiffré natif (inspiré d'OpenBao)
 
 Le moteur Transit fournit des clés de chiffrement nommées et versionnées pour
@@ -981,22 +1001,27 @@ minicloudctl transit keys delete orders --yes
 ```
 
 - Types : `aes256-gcm96` (défaut), `aes128-gcm96`, `chacha20-poly1305`.
-- La clé de chaque version est aléatoire sur 256 bits (ou 128 bits pour
-  AES-128) et stockée chiffrée AES-GCM sous la clé maître MiniCloud via
-  HKDF-SHA3-256, avec AAD liant tenant, UID, version, type et empreinte.
-- Le ciphertext est préfixé `mc:v<version>:` et base64 ; l'AAD AEAD lie le
-  tenant, l'identifiant/nom de clé, la version, le type, les options
-  derived/convergent et les `associatedData` fournis. Une altération du préfixe,
-  de la clé ou des données associées échoue à l'authentification.
-- Clé `derived` : la clé de chiffrement est dérivée par HKDF-SHA256 à partir de
-  la matière de version et du `context` fourni à chaque requête ; un contexte
-  différent donne un ciphertext illisible avec un autre contexte.
-- Clé `convergent` (nécessite `--derived`) : le nonce GCM est
-  `HMAC-SHA256(clé HMAC dérivée, plaintext || AAD)` tronqué à 12 octets. L'AAD
-  inclut le nom/la version de clé et les données associées de l'appelant, ce qui
-  rend le chiffrement déterministe pour un même contexte, un même clair et des
-  mêmes données associées, tout en évitant de réutiliser un couple clé/nonce
-  entre deux domaines d'AAD différents.
+- Chaque version de clé est un keyset Tink (AES-128-GCM, AES-256-GCM,
+  ChaCha20-Poly1305 ou AES-SIV pour le mode convergent) stocké chiffré par
+  clé/version (`mc-tkey:v2:`) avec une clé d'enveloppement HKDF-SHA3-256
+  dérivée de la clé maître et une AAD liant tenant, UID, version, type, options
+  et empreinte. Les versions legacy (matière AES/ChaCha chiffrée AES-GCM) restent
+  lisibles et leurs nouvelles écritures passent par les primitives Tink.
+- Le ciphertext est préfixé `mc:v<version>:` et base64 (contrat inchangé) ; la
+  charge utile porte un marqueur Tink `mc-tink:v1:` pour les nouvelles
+  écritures, les anciens ciphertexts sans marqueur restant déchiffrés par le
+  chemin de compatibilité. L'AAD AEAD lie le tenant, l'identifiant/nom de clé,
+  la version, le type, les options derived/convergent, les `associatedData`
+  fournis et le `context` pour les clés dérivées. Une altération du préfixe, de
+  la clé, du contexte ou des données associées échoue à l'authentification.
+- Clé `derived` : un contexte est requis ; les nouvelles écritures lient le
+  `context` à l'AAD Tink (les anciennes versions utilisent la dérivation
+  HKDF-SHA256 historique, conservée en lecture).
+- Clé `convergent` (nécessite `--derived`) : les nouvelles écritures utilisent
+  Tink AES-SIV déterministe (RFC 5297) avec une AAD contextualisée ; le
+  chiffrement reste déterministe pour un même contexte/clair/AAD et change si
+  l'un d'eux change. Les anciens ciphertexts à nonce
+  `HMAC-SHA256(clé HMAC dérivée, plaintext || AAD)` tronqué restent lisibles.
 - API REST : `GET/POST /api/v1/tenants/{tenantUid}/transit/keys`,
   `GET/DELETE .../transit/keys/{name}`, `POST .../transit/keys/{name}/rotate`,
   `POST .../transit/encrypt|decrypt|rewrap`. Les champs `plaintext`, `context`
@@ -1105,7 +1130,8 @@ sudo /opt/minicloud/current/bin/minicloudctl system backup-repo prune ... --yes
 - Le dépôt contient `config.json` (format/version/clé publique), `key.age`
   (identité X25519 dérivée du mot de passe via scrypt, jamais stockée en clair),
   `objects/<préfixe>/<id>.age` (chunks gzip+age identifiés par HMAC-SHA256
-  clé-dérivée du contenu clair) et `snapshots/<id>.age` (manifeste chiffré).
+  clé-dérivée du contenu clair via Tink, identifiants wire historiques
+  conservés) et `snapshots/<id>.age` (manifeste chiffré).
 - Les chunks identiques ne sont stockés qu'une fois ; les snapshots ne
   contiennent ni chemins ni noms de fichiers en clair.
 - Les sauvegardes complètes incluent `pods/` ; une restauration sélective
@@ -1187,11 +1213,12 @@ minicloudctl config rotate --file config.enc.json --output config.rot.json \
   (`KEY=VALUE`, `export`, commentaires conservés) et YAML à scalaires simples
   (paires `clé: valeur`, listes scalaires, commentaires conservés ; les blocs
   `|`/`>` et collections inline sont refusés explicitement).
-- Chaque valeur est remplacée par `ENC[MC1,...]` ; l'en-tête
-  `_minicloud_config` (JSON) ou `# minicloud-config:` (dotenv/YAML) contient
-  une clé de données AES-256-GCM aléatoire chiffrée avec age scrypt à partir du
-  mot de passe. L'AAD lie chaque champ à son chemin/clé, donc déplacer une
-  valeur chiffrée d'un champ à un autre échoue.
+- Chaque valeur est remplacée par `ENC[MC1,...]` (format wire `nonce||ciphertext`
+  inchangé) chiffrée via Tink AEAD AES-256-GCM ; l'en-tête `_minicloud_config`
+  (JSON) ou `# minicloud-config:` (dotenv/YAML) contient une clé de données
+  aléatoire chiffrée avec age scrypt à partir du mot de passe. L'AAD lie chaque
+  champ à son chemin/clé, donc déplacer une valeur chiffrée d'un champ à un
+  autre échoue ; les configurations chiffrées précédemment restent lisibles.
 - `--in-place` remplace le fichier source après écriture atomique `0600` ;
   sinon `--output` est requis. Aucune expiration n'est imposée à la clé de
   données ou aux secrets chiffrés.

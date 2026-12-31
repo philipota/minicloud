@@ -182,8 +182,9 @@ minicloudctl vault delete <uid> --version 3 --yes
 ```
 
 Les coffres plateforme créés via `minicloudctl vault` sont des KeyVaults du
-dépôt unifié (secrets versionnés chiffrés via `secrets.Service`, clé maître
-MiniCloud, AAD liée au coffre/version, contrôle optimiste `--version`/`If-Match`,
+dépôt unifié (secrets versionnés chiffrés via `secrets.Service` en Tink AEAD,
+keyset protégé par la clé maître MiniCloud, AAD liée au coffre/version, lecture
+legacy, contrôle optimiste `--version`/`If-Match`,
 historique de métadonnées). Les valeurs ne sont jamais renvoyées par `list`,
 `show`, `create`, `update` ni dans l'audit ; seul `reveal` (permission
 `vault/reveal`) les affiche, et le portail passe par `SecretReveal`. `/vault`
@@ -527,9 +528,17 @@ minicloudctl config rotate --file config.enc.json --output config.rot.json --pas
 
 Le chiffrement de configuration conserve les clés JSON/dotenv/YAML et remplace
 les valeurs par des marqueurs `ENC[MC1,...]` liés à leur chemin (version 2 :
-chemins YAML hiérarchiques/indexés et clés dotenv avec occurrence) ; le stockage
-virtuel chiffre chunks et index et permet sync/export/check/gc/rotation de mot
-de passe (détails dans [Administration](administration.md#stockage-virtuel-chiffré)).
+chemins YAML hiérarchiques/indexés et clés dotenv avec occurrence ; primitive
+Tink AEAD, format wire inchangé) ; le stockage virtuel chiffre chunks et index
+et permet sync/export/check/gc/rotation de mot de passe (détails dans
+[Administration](administration.md#stockage-virtuel-chiffré)).
+
+Migration progressive des lignes de secrets legacy vers Tink :
+
+```bash
+minicloudctl security migrate-crypto --state-dir /var/lib/minicloud --dry-run --json
+minicloudctl security migrate-crypto --state-dir /var/lib/minicloud --apply [--resume]
+```
 
 Le secret KeyVault n'est jamais relu en clair par le provider : seule la valeur
 portée par le state Terraform est sensible. Protégez le state (backend

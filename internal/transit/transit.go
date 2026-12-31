@@ -1,12 +1,9 @@
 package transit
 
 import (
+	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/hkdf"
-	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha3"
 	"encoding/base64"
@@ -18,7 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/crypto/chacha20poly1305"
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
+	daeadsubtle "github.com/tink-crypto/tink-go/v2/daead/subtle"
+	"github.com/tink-crypto/tink-go/v2/keyset"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
@@ -124,21 +123,6 @@ func validateKeyName(name string) (string, error) {
 	return name, nil
 }
 
-func aeadForKeyType(keyType string, material []byte) (cipher.AEAD, error) {
-	switch keyType {
-	case TypeAES128GCM, TypeAES256GCM:
-		block, err := aes.NewCipher(material)
-		if err != nil {
-			return nil, err
-		}
-		return cipher.NewGCM(block)
-	case TypeChaCha20Poly1305:
-		return chacha20poly1305.New(material)
-	default:
-		return nil, fmt.Errorf("%w: type de clé non supporté", ErrInvalid)
-	}
-}
-
 func deriveWrapKey(master [32]byte, tenantUID, keyUID string, version int) ([]byte, error) {
 	info := fmt.Sprintf("key/%s/%s/v%d", tenantUID, keyUID, version)
 	return hkdf.Key(sha3.New256, master[:], []byte("minicloud-transit/v1"), info, 32)
@@ -154,50 +138,26 @@ func wrapAAD(key domain.TransitKey, version int, fingerprint string) []byte {
 		key.TenantUID, key.UID, version, key.Type, key.Derived, key.Convergent, fingerprint))
 }
 
-func (s *Service) sealKeyMaterial(key domain.TransitKey, version int, material []byte) (ciphertext, nonce []byte, fingerprint string, err error) {
-	wrapKey, err := deriveWrapKey(s.masterKey, key.TenantUID, key.UID, version)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	defer clear(wrapKey)
-	fingerprint = keyFingerprint(material)
-	block, err := aes.NewCipher(wrapKey)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	nonce = make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, nil, "", err
-	}
-	ciphertext = gcm.Seal(nil, nonce, material, wrapAAD(key, version, fingerprint))
-	return ciphertext, nonce, fingerprint, nil
-}
-
 func (s *Service) openKeyMaterial(key domain.TransitKey, version domain.TransitKeyVersion) ([]byte, error) {
 	wrapKey, err := deriveWrapKey(s.masterKey, key.TenantUID, key.UID, version.Version)
 	if err != nil {
 		return nil, err
 	}
 	defer clear(wrapKey)
-	block, err := aes.NewCipher(wrapKey)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	if len(version.Nonce) != gcm.NonceSize() {
+	if len(version.Nonce) != aeadsubtle.AESGCMIVSize {
 		return nil, fmt.Errorf("%w: nonce de clé invalide", ErrAuthentication)
 	}
 	if keyFingerprintFromSealed(version) == "" {
 		return nil, fmt.Errorf("%w: empreinte de clé invalide", ErrAuthentication)
 	}
-	plain, err := gcm.Open(nil, version.Nonce, version.Ciphertext, wrapAAD(key, version.Version, version.KeyFingerprint))
+	aead, err := aeadsubtle.NewAESGCM(wrapKey)
+	if err != nil {
+		return nil, fmt.Errorf("%w: clé de version illisible", ErrAuthentication)
+	}
+	combined := make([]byte, 0, len(version.Nonce)+len(version.Ciphertext))
+	combined = append(combined, version.Nonce...)
+	combined = append(combined, version.Ciphertext...)
+	plain, err := aead.Decrypt(combined, wrapAAD(key, version.Version, version.KeyFingerprint))
 	if err != nil {
 		return nil, fmt.Errorf("%w: clé de version illisible", ErrAuthentication)
 	}
@@ -216,18 +176,6 @@ func keyFingerprintFromSealed(version domain.TransitKeyVersion) string {
 		return ""
 	}
 	return version.KeyFingerprint
-}
-
-func newKeyMaterial(keyType string) ([]byte, error) {
-	size, err := keySize(keyType)
-	if err != nil {
-		return nil, err
-	}
-	material := make([]byte, size)
-	if _, err := rand.Read(material); err != nil {
-		return nil, err
-	}
-	return material, nil
 }
 
 func (s *Service) CreateKey(ctx context.Context, tenantUID, actor, rawName string, opts CreateKeyOptions) (domain.TransitKey, error) {
@@ -260,12 +208,15 @@ func (s *Service) CreateKey(ctx context.Context, tenantUID, actor, rawName strin
 		LatestVersion: 1, MinEncryptionVersion: 1, CreatedBy: actor,
 		CreatedAt: now, UpdatedAt: now,
 	}
-	material, err := newKeyMaterial(keyType)
+	template, err := keysetTemplateFor(key)
 	if err != nil {
 		return domain.TransitKey{}, err
 	}
-	defer clear(material)
-	ciphertext, nonce, fingerprint, err := s.sealKeyMaterial(key, 1, material)
+	handle, err := keyset.NewHandle(template)
+	if err != nil {
+		return domain.TransitKey{}, errors.New("transit: keyset generation failed")
+	}
+	ciphertext, nonce, fingerprint, err := s.sealKeySet(key, 1, handle)
 	if err != nil {
 		return domain.TransitKey{}, err
 	}
@@ -336,12 +287,15 @@ func (s *Service) RotateKey(ctx context.Context, tenantUID, actor, rawName strin
 	key.LatestVersion = newVersion
 	key.MinEncryptionVersion = minVersion
 	key.UpdatedAt = now
-	material, err := newKeyMaterial(key.Type)
+	template, err := keysetTemplateFor(key)
 	if err != nil {
 		return domain.TransitKey{}, err
 	}
-	defer clear(material)
-	ciphertext, nonce, fingerprint, err := s.sealKeyMaterial(key, newVersion, material)
+	handle, err := keyset.NewHandle(template)
+	if err != nil {
+		return domain.TransitKey{}, errors.New("transit: keyset generation failed")
+	}
+	ciphertext, nonce, fingerprint, err := s.sealKeySet(key, newVersion, handle)
 	if err != nil {
 		return domain.TransitKey{}, err
 	}
@@ -421,6 +375,9 @@ func (s *Service) Encrypt(ctx context.Context, tenantUID, actor string, req Encr
 	if err != nil {
 		return EncryptResult{}, err
 	}
+	if key.Derived && len(req.Context) == 0 {
+		return EncryptResult{}, fmt.Errorf("%w: contexte requis pour une clé dérivée", ErrInvalid)
+	}
 	version := req.KeyVersion
 	if version == 0 {
 		version = key.LatestVersion
@@ -432,41 +389,73 @@ func (s *Service) Encrypt(ctx context.Context, tenantUID, actor string, req Encr
 	if err != nil {
 		return EncryptResult{}, err
 	}
-	material, err := s.openKeyMaterial(key, stored)
+	handle, isKeyset, err := s.loadKeySet(key, stored)
 	if err != nil {
 		return EncryptResult{}, err
 	}
-	defer clear(material)
-	encKey, hmacKey, err := deriveEncryptionMaterial(key, material, req.Context)
-	if err != nil {
-		return EncryptResult{}, err
-	}
-	if len(encKey) > 0 && &encKey[0] != &material[0] {
-		defer clear(encKey)
-	}
-	if len(hmacKey) > 0 {
-		defer clear(hmacKey)
-	}
-	aead, err := aeadForKeyType(key.Type, encKey)
-	if err != nil {
-		return EncryptResult{}, err
-	}
-	nonce := make([]byte, aead.NonceSize())
-	if key.Convergent {
-		if len(hmacKey) < 12 {
-			return EncryptResult{}, fmt.Errorf("%w: clé HMAC convergente invalide", ErrInvalid)
+	aad := transitTinkAAD(key, version, req.Context, req.AssociatedData)
+	var payload []byte
+	if isKeyset {
+		if key.Convergent {
+			primitive, err := deterministicAEADFromHandle(handle)
+			if err != nil {
+				return EncryptResult{}, err
+			}
+			payload, err = primitive.EncryptDeterministically(req.Plaintext, aad)
+			if err != nil {
+				return EncryptResult{}, fmt.Errorf("%w: chiffrement échoué", ErrAuthentication)
+			}
+		} else {
+			primitive, err := aeadFromHandle(handle)
+			if err != nil {
+				return EncryptResult{}, err
+			}
+			payload, err = primitive.Encrypt(req.Plaintext, aad)
+			if err != nil {
+				return EncryptResult{}, fmt.Errorf("%w: chiffrement échoué", ErrAuthentication)
+			}
 		}
-		mac := hmac.New(sha256.New, hmacKey)
-		_, _ = mac.Write(req.Plaintext)
-		_, _ = mac.Write(transitAAD(key, version, req.AssociatedData))
-		copy(nonce, mac.Sum(nil)[:len(nonce)])
-	} else if _, err := rand.Read(nonce); err != nil {
-		return EncryptResult{}, err
+	} else {
+		material, err := s.openKeyMaterial(key, stored)
+		if err != nil {
+			return EncryptResult{}, err
+		}
+		defer clear(material)
+		if key.Convergent {
+			sivKey, err := deriveSIVKey(material, req.Context)
+			if err != nil {
+				return EncryptResult{}, errors.New("transit: key derivation failed")
+			}
+			defer clear(sivKey)
+			primitive, err := daeadsubtle.NewAESSIV(sivKey)
+			if err != nil {
+				return EncryptResult{}, errors.New("transit: key derivation failed")
+			}
+			payload, err = primitive.EncryptDeterministically(req.Plaintext, aad)
+			if err != nil {
+				return EncryptResult{}, fmt.Errorf("%w: chiffrement échoué", ErrAuthentication)
+			}
+		} else {
+			encKey, _, err := deriveEncryptionMaterial(key, material, req.Context)
+			if err != nil {
+				return EncryptResult{}, err
+			}
+			if len(encKey) > 0 && &encKey[0] != &material[0] {
+				defer clear(encKey)
+			}
+			primitive, err := subtleAEADForKeyType(key.Type, encKey)
+			if err != nil {
+				return EncryptResult{}, err
+			}
+			payload, err = primitive.Encrypt(req.Plaintext, aad)
+			if err != nil {
+				return EncryptResult{}, fmt.Errorf("%w: chiffrement échoué", ErrAuthentication)
+			}
+		}
 	}
-	sealed := aead.Seal(nil, nonce, req.Plaintext, transitAAD(key, version, req.AssociatedData))
-	raw := make([]byte, 0, len(nonce)+len(sealed))
-	raw = append(raw, nonce...)
-	raw = append(raw, sealed...)
+	raw := make([]byte, 0, len(tinkCiphertextMarker)+len(payload))
+	raw = append(raw, tinkCiphertextMarker...)
+	raw = append(raw, payload...)
 	ciphertext := cipherPrefix + strconv.Itoa(version) + ":" + base64.StdEncoding.EncodeToString(raw)
 	_ = actor
 	return EncryptResult{Ciphertext: ciphertext, KeyVersion: version}, nil
@@ -506,6 +495,9 @@ func (s *Service) Decrypt(ctx context.Context, tenantUID, actor string, req Decr
 	if err != nil {
 		return DecryptResult{}, err
 	}
+	if key.Derived && len(req.Context) == 0 {
+		return DecryptResult{}, fmt.Errorf("%w: contexte requis pour une clé dérivée", ErrInvalid)
+	}
 	if version > key.LatestVersion {
 		return DecryptResult{}, fmt.Errorf("%w: version de clé inconnue", ErrInvalid)
 	}
@@ -513,11 +505,84 @@ func (s *Service) Decrypt(ctx context.Context, tenantUID, actor string, req Decr
 	if err != nil {
 		return DecryptResult{}, err
 	}
+	handle, isKeyset, err := s.loadKeySet(key, stored)
+	if err != nil {
+		return DecryptResult{}, err
+	}
+	if isKeyset {
+		if !bytes.HasPrefix(raw, []byte(tinkCiphertextMarker)) {
+			return DecryptResult{}, fmt.Errorf("%w: format de ciphertext incompatible", ErrAuthentication)
+		}
+		payload := raw[len(tinkCiphertextMarker):]
+		aad := transitTinkAAD(key, version, req.Context, req.AssociatedData)
+		var plaintext []byte
+		if key.Convergent {
+			primitive, err := deterministicAEADFromHandle(handle)
+			if err != nil {
+				return DecryptResult{}, err
+			}
+			plaintext, err = primitive.DecryptDeterministically(payload, aad)
+			if err != nil {
+				return DecryptResult{}, ErrAuthentication
+			}
+		} else {
+			primitive, err := aeadFromHandle(handle)
+			if err != nil {
+				return DecryptResult{}, err
+			}
+			plaintext, err = primitive.Decrypt(payload, aad)
+			if err != nil {
+				return DecryptResult{}, ErrAuthentication
+			}
+		}
+		_ = actor
+		return DecryptResult{Plaintext: plaintext, KeyVersion: version}, nil
+	}
 	material, err := s.openKeyMaterial(key, stored)
 	if err != nil {
 		return DecryptResult{}, err
 	}
 	defer clear(material)
+	if bytes.HasPrefix(raw, []byte(tinkCiphertextMarker)) {
+		payload := raw[len(tinkCiphertextMarker):]
+		aad := transitTinkAAD(key, version, req.Context, req.AssociatedData)
+		var plaintext []byte
+		if key.Convergent {
+			sivKey, err := deriveSIVKey(material, req.Context)
+			if err != nil {
+				return DecryptResult{}, errors.New("transit: key derivation failed")
+			}
+			defer clear(sivKey)
+			primitive, err := daeadsubtle.NewAESSIV(sivKey)
+			if err != nil {
+				return DecryptResult{}, ErrAuthentication
+			}
+			plaintext, err = primitive.DecryptDeterministically(payload, aad)
+			if err != nil {
+				return DecryptResult{}, ErrAuthentication
+			}
+		} else {
+			encKey, _, err := deriveEncryptionMaterial(key, material, req.Context)
+			if err != nil {
+				return DecryptResult{}, err
+			}
+			if len(encKey) > 0 && &encKey[0] != &material[0] {
+				defer clear(encKey)
+			}
+			primitive, err := subtleAEADForKeyType(key.Type, encKey)
+			if err != nil {
+				return DecryptResult{}, err
+			}
+			plaintext, err = primitive.Decrypt(payload, aad)
+			if err != nil {
+				return DecryptResult{}, ErrAuthentication
+			}
+		}
+		_ = actor
+		return DecryptResult{Plaintext: plaintext, KeyVersion: version}, nil
+	}
+	// Legacy ciphertext format: nonce||ciphertext, authenticated with the
+	// historical metadata AAD (context only contributed to derived key material).
 	encKey, hmacKey, err := deriveEncryptionMaterial(key, material, req.Context)
 	if err != nil {
 		return DecryptResult{}, err
@@ -528,17 +593,11 @@ func (s *Service) Decrypt(ctx context.Context, tenantUID, actor string, req Decr
 	if len(hmacKey) > 0 {
 		defer clear(hmacKey)
 	}
-	aead, err := aeadForKeyType(key.Type, encKey)
+	primitive, err := subtleAEADForKeyType(key.Type, encKey)
 	if err != nil {
 		return DecryptResult{}, err
 	}
-	nonceSize := aead.NonceSize()
-	if len(raw) < nonceSize+aead.Overhead() {
-		return DecryptResult{}, fmt.Errorf("%w: ciphertext tronqué", ErrInvalid)
-	}
-	nonce := raw[:nonceSize]
-	sealed := raw[nonceSize:]
-	plaintext, err := aead.Open(nil, nonce, sealed, transitAAD(key, version, req.AssociatedData))
+	plaintext, err := primitive.Decrypt(raw, transitAAD(key, version, req.AssociatedData))
 	if err != nil {
 		return DecryptResult{}, ErrAuthentication
 	}

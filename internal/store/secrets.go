@@ -81,7 +81,9 @@ func (s *Store) DeleteSecretForTenant(ctx context.Context, tenantUID, ref string
 // used to serialise SQLite rotation.
 type SecretRotator interface {
 	ListSecrets(ctx context.Context) ([]domain.Secret, error)
+	ListSecretsBatch(ctx context.Context, afterUID string, limit int) ([]domain.Secret, error)
 	UpdateSecretCiphertext(ctx context.Context, uid string, ciphertext, nonce []byte, keyID string) error
+	UpdateSecretCiphertextIfUnchanged(ctx context.Context, uid, expectedKeyID string, expectedVersion int, expectedCiphertext, ciphertext, nonce []byte, keyID string) (bool, error)
 }
 
 // secretRotator operates on a single ent Secret client, either the store's
@@ -119,10 +121,55 @@ func (r *secretRotator) UpdateSecretCiphertext(ctx context.Context, uid string, 
 	return nil
 }
 
+// ListSecretsBatch returns up to limit secret rows ordered by UID strictly after
+// afterUID. It is used by the resumable crypto migration cursor.
+func (r *secretRotator) ListSecretsBatch(ctx context.Context, afterUID string, limit int) ([]domain.Secret, error) {
+	q := r.client.Query()
+	if afterUID != "" {
+		q = q.Where(secret.UIDGT(afterUID))
+	}
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	rows, err := q.Order(ent.Asc(secret.FieldUID)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Secret, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, secretFromEnt(row))
+	}
+	return out, nil
+}
+
+// UpdateSecretCiphertextIfUnchanged performs a compare-and-swap update of a
+// secret row. It returns false without modifying the row when another writer
+// changed the expected key id, version or ciphertext first.
+func (r *secretRotator) UpdateSecretCiphertextIfUnchanged(ctx context.Context, uid, expectedKeyID string, expectedVersion int, expectedCiphertext, ciphertext, nonce []byte, keyID string) (bool, error) {
+	n, err := r.client.Update().Where(
+		secret.UIDEQ(uid),
+		secret.KeyIDEQ(expectedKeyID),
+		secret.VersionEQ(expectedVersion),
+		secret.CiphertextEQ(expectedCiphertext),
+	).SetCiphertext(ciphertext).SetNonce(nonce).SetKeyID(keyID).Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func (s *Store) ListSecrets(ctx context.Context) ([]domain.Secret, error) {
 	return (&secretRotator{client: s.client.Secret}).ListSecrets(ctx)
 }
 
+func (s *Store) ListSecretsBatch(ctx context.Context, afterUID string, limit int) ([]domain.Secret, error) {
+	return (&secretRotator{client: s.client.Secret}).ListSecretsBatch(ctx, afterUID, limit)
+}
+
 func (s *Store) UpdateSecretCiphertext(ctx context.Context, uid string, ciphertext, nonce []byte, keyID string) error {
 	return (&secretRotator{client: s.client.Secret}).UpdateSecretCiphertext(ctx, uid, ciphertext, nonce, keyID)
+}
+
+func (s *Store) UpdateSecretCiphertextIfUnchanged(ctx context.Context, uid, expectedKeyID string, expectedVersion int, expectedCiphertext, ciphertext, nonce []byte, keyID string) (bool, error) {
+	return (&secretRotator{client: s.client.Secret}).UpdateSecretCiphertextIfUnchanged(ctx, uid, expectedKeyID, expectedVersion, expectedCiphertext, ciphertext, nonce, keyID)
 }

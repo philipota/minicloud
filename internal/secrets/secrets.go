@@ -2,8 +2,6 @@ package secrets
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -14,6 +12,9 @@ import (
 	"sync"
 	"time"
 
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
+
+	"github.com/philipota/minicloud/internal/cryptox"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -34,13 +35,17 @@ type UnifiedStore interface {
 // each ciphertext to its tenant, ref and version via AAD so a record cannot be
 // replayed under another identity.
 type Service struct {
-	store *store.Store
-	kr    *Keyring
-	mu    sync.RWMutex
+	store   *store.Store
+	kr      *Keyring
+	ring    *cryptox.MasterKeyRing
+	keysets *cryptox.KeySetManager
+	mu      sync.RWMutex
 
 	unifiedMu sync.RWMutex
 	unified   UnifiedStore
 }
+
+const secretsKeySetName = "secrets"
 
 // SetUnifiedStore wires the canonical KeyVault repository as the storage layer
 // for high-level secret operations. Passing nil restores direct central-row
@@ -119,41 +124,33 @@ func sealWithKey(key, plaintext, aad []byte) (ciphertext, nonce []byte, err erro
 	if len(key) != 32 {
 		return nil, nil, errors.New("master key must be 32 bytes")
 	}
-	var k [32]byte
-	copy(k[:], key)
-	block, err := aes.NewCipher(k[:])
+	subtle, err := aeadsubtle.NewAESGCM(key)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, errors.New("cipher unavailable")
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, nil, err
+	combined, err := subtle.Encrypt(plaintext, aad)
+	if err != nil || len(combined) < aeadsubtle.AESGCMIVSize {
+		return nil, nil, errors.New("encryption failed")
 	}
-	nonce = make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, nil, err
-	}
-	return gcm.Seal(nil, nonce, plaintext, aad), nonce, nil
+	return append([]byte(nil), combined[aeadsubtle.AESGCMIVSize:]...),
+		append([]byte(nil), combined[:aeadsubtle.AESGCMIVSize]...), nil
 }
 
 func openWithKey(key, ciphertext, nonce, aad []byte) ([]byte, error) {
 	if len(key) != 32 {
 		return nil, errors.New("master key must be 32 bytes")
 	}
-	var k [32]byte
-	copy(k[:], key)
-	block, err := aes.NewCipher(k[:])
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	if len(nonce) != gcm.NonceSize() {
+	if len(nonce) != aeadsubtle.AESGCMIVSize {
 		return nil, errors.New("invalid secret nonce")
 	}
-	plain, err := gcm.Open(nil, nonce, ciphertext, aad)
+	subtle, err := aeadsubtle.NewAESGCM(key)
+	if err != nil {
+		return nil, errors.New("cipher unavailable")
+	}
+	combined := make([]byte, 0, len(nonce)+len(ciphertext))
+	combined = append(combined, nonce...)
+	combined = append(combined, ciphertext...)
+	plain, err := subtle.Decrypt(combined, aad)
 	if err != nil {
 		return nil, errors.New("secret authentication failed")
 	}
@@ -169,32 +166,87 @@ func (s *Service) activeKey() (string, []byte) {
 	return keyID, append([]byte(nil), s.kr.Keys[keyID]...)
 }
 
-func (s *Service) keyFor(keyID string) ([]byte, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	key, ok := s.kr.Keys[keyID]
-	if !ok || len(key) != 32 {
-		return nil, ErrUnknownKey
+func (s *Service) secretsAEAD(ctx context.Context) (cryptox.AEAD, error) {
+	if s == nil || s.keysets == nil {
+		return nil, errors.New("secret encryption unavailable")
 	}
-	return key, nil
+	aead, err := s.keysets.AEAD(ctx, secretsKeySetName)
+	if err != nil {
+		return nil, errors.New("secret encryption unavailable")
+	}
+	return aead, nil
 }
 
-// openRow decrypts a stored secret using the key version recorded on the row and
-// the AAD derived from its tenant, ref and version. Legacy rows (empty key id)
-// are decrypted with the v1 key and no AAD.
-func (s *Service) openRow(sec domain.Secret) ([]byte, error) {
-	if sec.KeyID == "" {
-		key, err := s.keyFor(KeyIDV1)
-		if err != nil {
-			return nil, err
-		}
-		return openWithKey(key, sec.Ciphertext, sec.Nonce, nil)
+func (s *Service) sealSecretTink(ctx context.Context, aad, plaintext []byte) (ciphertext, nonce []byte, keyID string, err error) {
+	aead, err := s.secretsAEAD(ctx)
+	if err != nil {
+		return nil, nil, "", err
 	}
-	key, err := s.keyFor(sec.KeyID)
+	return sealSecretWithAEAD(ctx, aead, aad, plaintext)
+}
+
+func sealSecretWithAEAD(ctx context.Context, aead cryptox.AEAD, aad, plaintext []byte) (ciphertext, nonce []byte, keyID string, err error) {
+	env, err := aead.Seal(ctx, plaintext, aad)
+	if err != nil {
+		return nil, nil, "", errors.New("secret encryption failed")
+	}
+	raw, err := env.MarshalBinary()
+	if err != nil {
+		return nil, nil, "", errors.New("secret encryption failed")
+	}
+	return raw, []byte{}, secretsKeySetName, nil
+}
+
+func mapCryptOpenError(err error) error {
+	if errors.Is(err, cryptox.ErrUnknownKey) {
+		return ErrUnknownKey
+	}
+	return fmt.Errorf("secret authentication failed: %w", cryptox.ErrAuthentication)
+}
+
+// openRowWithAEAD decrypts a stored secret. Tink envelopes (mc-enc:v2) and
+// legacy raw AES-GCM rows are both opened through the cryptox facade, keeping
+// the historical AAD rules: pre-keyring rows (empty key id) use no AAD, while
+// keyring rows bind tenant, ref and version.
+func (s *Service) openRowWithAEAD(ctx context.Context, sec domain.Secret, aead cryptox.AEAD) ([]byte, error) {
+	aad := secretAAD(sec.TenantUID, sec.Ref, sec.Version)
+	if sec.KeyID == "" {
+		aad = nil
+	}
+	if cryptox.IsEnvelope(sec.Ciphertext) {
+		env, err := cryptox.ParseEnvelope(sec.Ciphertext)
+		if err != nil {
+			return nil, mapCryptOpenError(cryptox.ErrInvalidEnvelope)
+		}
+		if env.Version == cryptox.EnvelopeVersionTink {
+			aad = secretAAD(sec.TenantUID, sec.Ref, sec.Version)
+		}
+		plain, err := aead.Open(ctx, env, aad)
+		if err != nil {
+			return nil, mapCryptOpenError(err)
+		}
+		return plain, nil
+	}
+	keyID := sec.KeyID
+	if keyID == "" {
+		keyID = KeyIDV1
+	}
+	env := cryptox.NewLegacyEnvelope(keyID, sec.Nonce, sec.Ciphertext)
+	plain, err := aead.Open(ctx, env, aad)
+	if err != nil {
+		return nil, mapCryptOpenError(err)
+	}
+	return plain, nil
+}
+
+// openRow decrypts a stored secret using whichever envelope format the row
+// carries (legacy raw AES-GCM or Tink v2).
+func (s *Service) openRow(ctx context.Context, sec domain.Secret) ([]byte, error) {
+	aead, err := s.secretsAEAD(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return openWithKey(key, sec.Ciphertext, sec.Nonce, secretAAD(sec.TenantUID, sec.Ref, sec.Version))
+	return s.openRowWithAEAD(ctx, sec, aead)
 }
 
 func (s *Service) Put(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error) {
@@ -212,8 +264,7 @@ func (s *Service) PutDirect(ctx context.Context, tenantUID, scopeUID, ref string
 		return domain.Secret{}, err
 	}
 	const version = 1
-	keyID, key := s.activeKey()
-	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, version))
+	ciphertext, nonce, keyID, err := s.sealSecretTink(ctx, secretAAD(tenantUID, ref, version), plaintext)
 	if err != nil {
 		return domain.Secret{}, err
 	}
@@ -237,7 +288,7 @@ func (s *Service) RevealDirect(ctx context.Context, tenantUID, ref string) ([]by
 	if err != nil {
 		return nil, err
 	}
-	return s.openRow(sec)
+	return s.openRow(ctx, sec)
 }
 
 // RevealVersion returns the plaintext of a provider-generated secret only when
@@ -258,7 +309,7 @@ func (s *Service) RevealVersion(ctx context.Context, tenantUID, ref, version str
 	if sec.Version != n {
 		return nil, store.ErrNotFound
 	}
-	return s.openRow(sec)
+	return s.openRow(ctx, sec)
 }
 
 func (s *Service) Rotate(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error) {
@@ -275,8 +326,7 @@ func (s *Service) RotateDirect(ctx context.Context, tenantUID, ref string, plain
 		return domain.Secret{}, err
 	}
 	newVersion := existing.Version + 1
-	keyID, key := s.activeKey()
-	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, newVersion))
+	ciphertext, nonce, keyID, err := s.sealSecretTink(ctx, secretAAD(tenantUID, ref, newVersion), plaintext)
 	if err != nil {
 		return domain.Secret{}, err
 	}
@@ -310,8 +360,7 @@ func (s *Service) SealSecret(ctx context.Context, tenantUID, scopeUID, ref strin
 	if err != nil {
 		return domain.Secret{}, err
 	}
-	keyID, key := s.activeKey()
-	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, 1))
+	ciphertext, nonce, keyID, err := s.sealSecretTink(ctx, secretAAD(tenantUID, ref, 1), plaintext)
 	if err != nil {
 		return domain.Secret{}, err
 	}
@@ -328,8 +377,7 @@ func (s *Service) RotateSecretSeal(ctx context.Context, tenantUID, ref string, p
 		return domain.Secret{}, err
 	}
 	newVersion := existing.Version + 1
-	keyID, key := s.activeKey()
-	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, newVersion))
+	ciphertext, nonce, keyID, err := s.sealSecretTink(ctx, secretAAD(tenantUID, ref, newVersion), plaintext)
 	if err != nil {
 		return domain.Secret{}, err
 	}
@@ -339,6 +387,52 @@ func (s *Service) RotateSecretSeal(ctx context.Context, tenantUID, ref string, p
 	existing.Version = newVersion
 	existing.CreatedAt = time.Now().UTC()
 	return existing, nil
+}
+
+// PrepareMigration warms (and creates if absent) the Tink keyset used for new
+// secret rows. Callers run it before opening an exclusive migration lock so no
+// keyset storage access happens while the write connection is held.
+func (s *Service) PrepareMigration(ctx context.Context) error {
+	_, err := s.secretsAEAD(ctx)
+	return err
+}
+
+// OpenLegacyRow decrypts a raw legacy AES-GCM row or a legacy mc-enc:v1
+// envelope without creating or touching any Tink keyset. It is used by the
+// resumable migration command and dry-run.
+func (s *Service) OpenLegacyRow(sec domain.Secret) ([]byte, error) {
+	if s == nil || s.ring == nil {
+		return nil, errors.New("secret encryption unavailable")
+	}
+	aad := secretAAD(sec.TenantUID, sec.Ref, sec.Version)
+	if sec.KeyID == "" {
+		aad = nil
+	}
+	var env cryptox.Envelope
+	if cryptox.IsEnvelope(sec.Ciphertext) {
+		parsed, err := cryptox.ParseEnvelope(sec.Ciphertext)
+		if err != nil || parsed.Version != cryptox.EnvelopeVersionLegacy {
+			return nil, mapCryptOpenError(cryptox.ErrInvalidEnvelope)
+		}
+		env = parsed
+	} else {
+		keyID := sec.KeyID
+		if keyID == "" {
+			keyID = KeyIDV1
+		}
+		env = cryptox.NewLegacyEnvelope(keyID, sec.Nonce, sec.Ciphertext)
+	}
+	plain, err := s.ring.OpenLegacy(env, aad)
+	if err != nil {
+		return nil, mapCryptOpenError(err)
+	}
+	return plain, nil
+}
+
+// SealRow encrypts plaintext with the Tink keyset for the row's existing
+// tenant/ref/version AAD without persisting it.
+func (s *Service) SealRow(ctx context.Context, sec domain.Secret, plaintext []byte) (ciphertext, nonce []byte, keyID string, err error) {
+	return s.sealSecretTink(ctx, secretAAD(sec.TenantUID, sec.Ref, sec.Version), plaintext)
 }
 
 // Seal chiffre des données arbitraires avec la clé maîtresse (AES-256-GCM),

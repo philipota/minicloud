@@ -71,6 +71,13 @@ rotation, le redémarrage, la sauvegarde et les exceptions env-only.
   retirent les deux. Les anciennes tables/snapshots restent conservés jusqu'à
   validation explicite ; l'usage de `keyvault.key` est retiré après migration
   vérifiée.
+- Les lignes centrales `secret://` (secrets, versions et matériaux de clés)
+  sont écrites dans des enveloppes Tink `mc-enc:v2:secrets:` et les lignes
+  legacy AES-GCM restent lisibles. La migration progressive par lots, reprise,
+  dry-run et rollback est décrite dans
+  [crypto-migration.md](crypto-migration.md) ;
+  `minicloudctl security migrate-crypto` ne journalise que des compteurs
+  agrégés et ne modifie jamais une ligne illisible ou un conflit.
 
 ## 3. Contrat de projection des secrets fichiers
 
