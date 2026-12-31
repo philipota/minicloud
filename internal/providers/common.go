@@ -38,6 +38,17 @@ type simpleCommonSpec struct {
 	Files   json.RawMessage       `json:"files"`
 }
 
+// secretFileDecl describes a generated secret delivered as a file projection
+// binding instead of a Podman `type=env` secret. Env is the image variable that
+// points at the projected file (for example POSTGRES_PASSWORD_FILE); Path is
+// the file name beneath the projection root; Restart marks a startup-only read
+// that still requires a container restart on rotation (ReloadContainerRestart).
+type secretFileDecl struct {
+	Env     string
+	Path    string
+	Restart bool
+}
+
 type simpleProvider struct {
 	rt             cloudruntime.Runtime
 	sec            *secrets.Service
@@ -54,16 +65,20 @@ type simpleProvider struct {
 	env            func(r domain.Resource) map[string]string
 	extra          func(r domain.Resource) map[string]any
 	secretEnvNames map[string]string
-	plans          []catalog.Plan
-	imageFn        func(r domain.Resource) string
-	commandFn      func(r domain.Resource) []string
-	argsFn         func(r domain.Resource) []string
-	portFn         func(r domain.Resource) cloudruntime.Port
-	portsFn        func(r domain.Resource) []cloudruntime.Port
-	portOutputFn   func(r domain.Resource, ports map[string]int) map[string]any
-	hostNetwork    bool
-	hostLoopback   bool
-	capabilities   []string
+	// secretFileNames maps a generated secret name to its projected file
+	// binding. Generated secrets declared here are delivered through the
+	// secret-sync projection sidecar (SecretBinding), never as an env secret.
+	secretFileNames map[string]secretFileDecl
+	plans           []catalog.Plan
+	imageFn         func(r domain.Resource) string
+	commandFn       func(r domain.Resource) []string
+	argsFn          func(r domain.Resource) []string
+	portFn          func(r domain.Resource) cloudruntime.Port
+	portsFn         func(r domain.Resource) []cloudruntime.Port
+	portOutputFn    func(r domain.Resource, ports map[string]int) map[string]any
+	hostNetwork     bool
+	hostLoopback    bool
+	capabilities    []string
 	// validate lets a specialized provider reject invalid specs before secrets
 	// are resolved or the runtime is touched.
 	validate func(r domain.Resource) error
@@ -353,6 +368,25 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	}
 	var files []cloudruntime.FileMount
 	var secretBindings []cloudruntime.SecretBinding
+	// Generated file-projected secrets become a SecretBinding (never a Podman
+	// env secret). The image entrypoint reads the projected file through the
+	// <NAME>_FILE variable; the binding carries the reference only, never the
+	// value. reloadMode is file-reload by default; startup-only readers mark
+	// Restart to keep a container restart on rotation.
+	for secretName, decl := range p.secretFileNames {
+		ref, _, err := p.resolveSecret(ctx, r, secretName)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		refs[secretName] = ref
+		reloadMode := cloudruntime.ReloadFileReload
+		if decl.Restart {
+			reloadMode = cloudruntime.ReloadContainerRestart
+		}
+		secretBindings = append(secretBindings, cloudruntime.SecretBinding{
+			Name: secretName, Ref: ref, Mode: 0o600, Path: decl.Path, ReloadMode: reloadMode,
+		})
+	}
 	if len(common.Secrets) > 0 {
 		vault, err := p.findVaultResource(ctx, r, common.Vault)
 		if err != nil {
@@ -422,6 +456,11 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	if strings.TrimSpace(env["MINICLOUD_INTERNAL_HOST"]) == "" {
 		epHost := serviceendpoint.Build(tenantRef, projectRef, r.Name, internalDomain, 0, 0, "127.0.0.1")
 		env["MINICLOUD_INTERNAL_HOST"] = epHost.InternalHost
+	}
+	// Point each generated file-projected secret at its projected file under the
+	// read-only projection mount. This is a path, never a secret value.
+	for _, decl := range p.secretFileNames {
+		env[decl.Env] = cloudruntime.SecretProjectionMount + "/" + decl.Path
 	}
 	var preparedOutputs map[string]any
 	if p.prepare != nil {
@@ -600,6 +639,16 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 				projected = append(projected, cloudruntime.SecretBinding{Name: s.Name, ReloadMode: cloudruntime.ReloadFileReload})
 			}
 		}
+		// Generated file-projected secrets contribute their own reload mode to
+		// the restart decision (file-reload by default, container-restart for
+		// startup-only readers).
+		for secretName, decl := range p.secretFileNames {
+			mode := cloudruntime.ReloadFileReload
+			if decl.Restart {
+				mode = cloudruntime.ReloadContainerRestart
+			}
+			projected = append(projected, cloudruntime.SecretBinding{Name: secretName, Path: decl.Path, ReloadMode: mode})
+		}
 		restartRequired := cloudruntime.RestartRequired(projected, envOnly)
 		// Rotate the requested generated secret (or every generated secret when
 		// no name is supplied, the reconcile path). Vault-referenced secrets are
@@ -625,14 +674,21 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 			return nil
 		}
 		if name != "" {
-			if _, ok := p.secretEnvNames[name]; !ok {
-				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret de rotation inconnu: %s", name)
+			if _, envSecret := p.secretEnvNames[name]; !envSecret {
+				if _, fileSecret := p.secretFileNames[name]; !fileSecret {
+					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret de rotation inconnu: %s", name)
+				}
 			}
 			if err := rotate(name); err != nil {
 				return domain.ResourceStatus{}, nil, nil, err
 			}
 		} else {
 			for secretName := range p.secretEnvNames {
+				if err := rotate(secretName); err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+			}
+			for secretName := range p.secretFileNames {
 				if err := rotate(secretName); err != nil {
 					return domain.ResourceStatus{}, nil, nil, err
 				}

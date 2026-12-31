@@ -34,6 +34,21 @@ par ce garde-fou ; ils restent un choix explicite de l'appelant (comme
 (`storage/drive` → sidecar `db`, §3) n'est pas encore couvert non plus ; sa
 vérification est un suivi de l'audit final/CI (tâche suivante).
 
+**Statut de migration (réduction finale)** : les composants capables de lire un
+fichier projeté via la variable `<NAME>_FILE` de l'image ont été migrés hors env
+vers un `SecretBinding` (projection `secret-sync`, chemin
+`/run/minicloud/secrets/<name>`) :
+
+- `sql/postgresql` → `POSTGRES_PASSWORD_FILE`, `reloadMode: file-reload` ;
+- `sql/mariadb` (alias `sql/mysql`) → `MARIADB_ROOT_PASSWORD_FILE`,
+  `reloadMode: file-reload` ;
+- `storage/object` → `MINIO_ROOT_PASSWORD_FILE`, `reloadMode: container-restart`
+  (MinIO ne lit le mot de passe root qu'au démarrage).
+
+Les alias legacy `db/postgresql` et `storage/s3` restent `type=env` (entrées
+conservées ci-dessous) ; ils sont remplacés par `sql/postgresql` et
+`storage/object`.
+
 ## 1. Providers (`simpleProvider`)
 
 Allowlist `secretEnvAllowlist()` clée par `provider/type/ENV`. La source indique
@@ -41,14 +56,11 @@ comment le nom d'environnement est injecté.
 
 | Provider/type | Env | Source | Raison | restartRequired | Candidat projection fichier |
 |---|---|---|---|---|---|
-| `db/postgresql` | `POSTGRES_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer (image supporte `POSTGRES_PASSWORD_FILE`) |
+| `db/postgresql` | `POSTGRES_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | non (legacy, conservé env-only ; `sql/postgresql` migré en fichier) |
 | `db/redis` (legacy) | `VALKEY_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer |
 | `messaging/mqtt` (legacy) | `ARTEMIS_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer |
-| `storage/s3` (legacy) | `MINIO_ROOT_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer (image supporte `MINIO_ROOT_PASSWORD_FILE`) |
+| `storage/s3` (legacy) | `MINIO_ROOT_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | non (legacy, conservé env-only ; `storage/object` migré en fichier) |
 | `cache/valkey` | `VALKEY_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer |
-| `storage/object` | `MINIO_ROOT_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer (`MINIO_ROOT_PASSWORD_FILE`) |
-| `sql/postgresql` | `POSTGRES_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer (`POSTGRES_PASSWORD_FILE`) |
-| `sql/mariadb` (alias `sql/mysql`) | `MARIADB_ROOT_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer |
 | `messaging/eventbroker` | `ARTEMIS_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer |
 | `messaging/broker` (alias `artemis`) | `ARTEMIS_PASSWORD` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer |
 | `storage/drive` | `SYNCIN_AUTH_TOKEN_ACCESS_SECRET` | généré (`secretEnvNames`) | strictement env-only | true | à évaluer |

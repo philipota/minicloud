@@ -118,12 +118,19 @@ func TestSimpleProviderPathSecretBindingReloadMode(t *testing.T) {
 		t.Fatalf("apply: %v", err)
 	}
 	last := rt.specs[len(rt.specs)-1]
-	if len(last.SecretBindings) != 1 {
-		t.Fatalf("bindings=%+v want 1", last.SecretBindings)
+	// The resource now carries the generated admin password file binding in
+	// addition to the user-declared cert path binding; locate the cert binding.
+	foundCert := false
+	for _, b := range last.SecretBindings {
+		if b.Name == "cert" {
+			if b.Path != "etc/db/cert.pem" || b.ReloadMode != "file-reload" {
+				t.Fatalf("binding=%+v", b)
+			}
+			foundCert = true
+		}
 	}
-	b := last.SecretBindings[0]
-	if b.Path != "etc/db/cert.pem" || b.ReloadMode != "file-reload" {
-		t.Fatalf("binding=%+v", b)
+	if !foundCert {
+		t.Fatalf("cert binding missing: %+v", last.SecretBindings)
 	}
 }
 

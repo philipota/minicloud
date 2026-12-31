@@ -36,9 +36,6 @@ func secretEnvAllowlist() map[string]SecretEnvException {
 
 		// Generated credentials (secretEnvNames) — canonical catalog.
 		{Provider: "cache", Type: "valkey", Env: "VALKEY_PASSWORD", Reason: envOnlyReason, RestartRequired: true},
-		{Provider: "storage", Type: "object", Env: "MINIO_ROOT_PASSWORD", Reason: envOnlyReason, RestartRequired: true},
-		{Provider: "sql", Type: "postgresql", Env: "POSTGRES_PASSWORD", Reason: envOnlyReason, RestartRequired: true},
-		{Provider: "sql", Type: "mariadb", Env: "MARIADB_ROOT_PASSWORD", Reason: envOnlyReason, RestartRequired: true},
 		{Provider: "messaging", Type: "eventbroker", Env: "ARTEMIS_PASSWORD", Reason: envOnlyReason, RestartRequired: true},
 		{Provider: "messaging", Type: "broker", Env: "ARTEMIS_PASSWORD", Reason: envOnlyReason, RestartRequired: true},
 		{Provider: "storage", Type: "drive", Env: "SYNCIN_AUTH_TOKEN_ACCESS_SECRET", Reason: envOnlyReason, RestartRequired: true},
