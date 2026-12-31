@@ -1,7 +1,7 @@
 # Graph Report - security-plan  (2026-12-31)
 
 ## Corpus Check
-- 1309 files · ~1,833,095 words
+- 1309 files · ~1,833,104 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 16 file(s) not represented in the graph (top: (none) 8, .example 4, .ico 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ea444097`
+- Built from commit: `45fa8dab`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -3191,16 +3191,16 @@ Nodes (30): CorvusAPIError, corvusVersion, redact(), sensitiveKey(), registerMyS
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Procédure de mise à jour` connect `Chaîne d'approvisionnement des images OCI` to `ingress.go`, `.get`?**
-  _High betweenness centrality (0.166) - this node is a cross-community bridge._
+  _High betweenness centrality (0.174) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
   _6 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `net/http.ResponseWriter` be split into smaller, more focused modules?**
   _Cohesion score 0.0605456639206307 - nodes in this community are weakly interconnected._
 - **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.166) - this node is a cross-community bridge._
+  _High betweenness centrality (0.174) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03939393939393939 - nodes in this community are weakly interconnected._
 - **Why does `TestCorvusLiveIntegration()` connect `ingress.go` to `testing.T`, `Service`, `go_pkg_context`, `NewManager`, `Backend`, `desiredFromStore`, `newTestSecretService`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.166) - this node is a cross-community bridge._
+  _High betweenness centrality (0.173) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03994845360824742 - nodes in this community are weakly interconnected._
