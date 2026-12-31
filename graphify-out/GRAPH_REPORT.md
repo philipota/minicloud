@@ -1,7 +1,7 @@
 # Graph Report - security-plan  (2026-12-31)
 
 ## Corpus Check
-- 1369 files · ~1,955,282 words
+- 1369 files · ~1,955,835 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 16 file(s) not represented in the graph (top: (none) 8, .example 4, .ico 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7192abe2`
+- Built from commit: `8c4bbd2d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -3256,17 +3256,17 @@ Nodes (4): buildCloudProjects(), cloudFlow, cloudProjects, resourceZone()
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Procédure de mise à jour` connect `Chaîne d'approvisionnement des images OCI` to `Server`, `.get`?**
-  _High betweenness centrality (0.139) - this node is a cross-community bridge._
+- **Why does `TestCorvusLiveIntegration()` connect `Server` to `testing.T`, `newTestSecretService`, `Service`, `Manager`, `meetbackend/backend.go`, `encoding/json.RawMessage`, `Chaîne d'approvisionnement des images OCI`, `go_pkg_context`?**
+  _High betweenness centrality (0.137) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
   _6 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `net/http.ResponseWriter` be split into smaller, more focused modules?**
   _Cohesion score 0.048160642570281124 - nodes in this community are weakly interconnected._
-- **Why does `TestCorvusLiveIntegration()` connect `Server` to `testing.T`, `newTestSecretService`, `Service`, `Manager`, `meetbackend/backend.go`, `encoding/json.RawMessage`, `Chaîne d'approvisionnement des images OCI`, `go_pkg_context`?**
-  _High betweenness centrality (0.139) - this node is a cross-community bridge._
+- **Why does `Procédure de mise à jour` connect `Chaîne d'approvisionnement des images OCI` to `Server`, `.get`?**
+  _High betweenness centrality (0.136) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03717948717948718 - nodes in this community are weakly interconnected._
 - **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.139) - this node is a cross-community bridge._
+  _High betweenness centrality (0.136) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.039553965916263416 - nodes in this community are weakly interconnected._

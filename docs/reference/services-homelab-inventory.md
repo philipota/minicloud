@@ -406,35 +406,36 @@ gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
 | Ressource | Détail | Ligne |
 | --- | --- | ---: |
 | `minicloud_user.admin` | `homelab-user`, email `var.local_user_email`, mot de passe sensible `var.admin_password`, `disabled = false` | 51-56 |
-| `minicloud_group.admins` / `users` | Groupes `admins`, `users` | 58-64 |
-| `minicloud_group_member.admin_in_admins` | `homelab-user` membre de `admins` | 66-69 |
-| `minicloud_role.homelab_reader` | Rôle personnalisé `homelab-reader` : `resources/read`, `quotas/read`, `audit/read`, `vault/read` | 71-74 |
-| `minicloud_role_assignment.admins_owner` | Groupe `admins` → rôle `owner`, portée tenant | 76-81 |
-| `minicloud_role_assignment.users_reader` | Groupe `users` → `homelab-reader`, portée tenant | 83-88 |
-| `minicloud_application.forgejo` | OIDC confidentiel, `trusted = true`, redirect `https://git.<domain>/user/oauth2/minicloud/callback`, scopes `openid profile email groups`, `required_permission = "shared/git/use"` | 90-97 |
-| `minicloud_application.drive` | OIDC confidentiel, `trusted = true`, redirect `https://drive.<domain>/api/auth/oidc/callback`, mêmes scopes, `required_permission = "shared/drive/use"` | 99-106 |
-| `minicloud_application_role.forgejo_admin` | Rôle applicatif `admin` sur l'application `forgejo` | 108-112 |
-| `minicloud_application_role_mapping.admins_forgejo_admin` | Groupe `admins` → rôle applicatif `admin` de `forgejo` | 114-118 |
-| `minicloud_application_role.drive_admin` | Rôle applicatif `admin` sur l'application `drive` | 120-124 |
-| `minicloud_application_role_mapping.admins_drive_admin` | Groupe `admins` → rôle applicatif `admin` de `drive` | 126-130 |
+| `minicloud_group.admins` / `users` | Groupes `admins` et `users` (lecture seule non partagée) | 58-64 |
+| `minicloud_group.{chat_users,meet_users,drive_users,git_users,notify_users,vpn_users,dbstudio_users,broker_users}` | Groupes de service dédiés (`chat-users`, `meet-users`, `drive-users`, `git-users`, `notify-users`, `vpn-users`, `dbstudio-users`, `broker-users`) | 66-96 |
+| `minicloud_group_member.admin_in_admins` | `homelab-user` membre de `admins` | 98-101 |
+| `minicloud_role.homelab_reader` | Rôle personnalisé `homelab-reader` non partagé : `resources/read`, `quotas/read`, `audit/read`, `vault/read` | 103-106 |
+| `minicloud_role.{chat_user,meet_user,drive_user,git_user,notify_user,vpn_user,dbstudio_user,broker_user}` | Rôles personnalisés par service avec une seule permission `shared/*` chacun (`shared/chat/use`, `shared/meet/create`, `shared/drive/use`, `shared/git/use`, `shared/notify/use`, `shared/vpn/connect`, `shared/dbstudio/use`, `shared/broker/use`) | 108-146 |
+| `minicloud_role_assignment.admins_owner` | Groupe `admins` → rôle `owner`, portée tenant (admin global) | 148-153 |
+| `minicloud_role_assignment.users_reader` | Groupe `users` → `homelab-reader`, portée tenant | 155-160 |
+| `minicloud_role_assignment.{chat_users,meet_users,drive_users,git_users,notify_users,vpn_users,dbstudio_users,broker_users}` | Chaque groupe de service → son rôle personnalisé, portée tenant | 162-216 |
+| `minicloud_application.forgejo` | OIDC confidentiel, `trusted = true`, redirect `https://git.<domain>/user/oauth2/minicloud/callback`, scopes `openid profile email groups`, `required_permission = "shared/git/use"` | 218-225 |
+| `minicloud_application.drive` | OIDC confidentiel, `trusted = true`, redirect `https://drive.<domain>/api/auth/oidc/callback`, mêmes scopes, `required_permission = "shared/drive/use"` | 227-234 |
+| `minicloud_application_role.{forgejo_read,forgejo_write,forgejo_admin,drive_user,drive_admin}` | Rôles applicatifs `read`/`write`/`admin` Forgejo et `user`/`admin` Drive | 236-276 |
+| `minicloud_application_role_mapping.{admins_forgejo_admin,git_users_forgejo_write,admins_drive_admin,drive_users_drive_user}` | Mappings `admins -> admin` et `git-users -> write` (Forgejo) / `drive-users -> user` (Drive) | 254-288 |
 
 #### KeyVault et secrets
 
 - Ressource catalogue `security/keyvault`, nom **`secrets`**, groupe `data`, plan
   `standard`, spec `{"tier":"standard"}`, tags `role=secrets`
-  (`examples/homelab/platform/main.tf:135-144`).
+  (`examples/homelab/platform/main.tf:293-302`).
 - 7 ressources `minicloud_vault_secret` rattachées à ce KeyVault (actions
   `put-secret`/`rotate-secret` côté KeyVault) :
 
 | Secret KeyVault | Source de la valeur | Ligne |
 | --- | --- | ---: |
-| `forgejo-admin-password` | `var.forgejo_admin_password` | 146-152 |
-| `forgejo-oidc-secret` | `minicloud_application.forgejo.client_secret` | 154-160 |
-| `drive-admin-password` | `var.drive_admin_password` | 162-168 |
-| `drive-oidc-secret` | `minicloud_application.drive.client_secret` | 170-176 |
-| `sql-app-password` | `var.sql_app_password` | 178-184 |
-| `messaging-app-password` | `var.messaging_app_password` | 186-192 |
-| `messaging-client-secret` | `var.messaging_client_secret` | 194-200 |
+| `forgejo-admin-password` | `var.forgejo_admin_password` | 304-310 |
+| `forgejo-oidc-secret` | `minicloud_application.forgejo.client_secret` | 312-318 |
+| `drive-admin-password` | `var.drive_admin_password` | 320-326 |
+| `drive-oidc-secret` | `minicloud_application.drive.client_secret` | 328-334 |
+| `sql-app-password` | `var.sql_app_password` | 336-342 |
+| `messaging-app-password` | `var.messaging_app_password` | 344-350 |
+| `messaging-client-secret` | `var.messaging_client_secret` | 352-358 |
 
 #### Ressources catalogue déclarées (13 `minicloud_resource`)
 
@@ -446,13 +447,13 @@ gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
 | `minicloud_resource.dbstudio` | `dbstudio` / `studio` | MiniCloud Database Studio | `apps` | `small` | image LibreDB 2.5.0, `storageGb=5`, `exposure=public`, `host=db.<tenant>.<domain>`, `governanceDatabase=dbstudio-db`, `schema=bridge`, `instanceId=studio-<tenant>` |
 | `minicloud_resource.s3` | `storage` / `s3` | **MiniCloud S3 (legacy)** — alias masqué | `data` | `small` | `image=var.s3_image` (MinIO), `storageGb=50`, `exposure=private`, buckets `assets` (`versioning=true`) et `backups` (`versioning=false`) |
 | `minicloud_resource.dns` | `network` / `dns-zone` | MiniCloud DNS | `data` | `standard` | `domain=var.domain` (`home.lab` par défaut) |
-| `minicloud_resource.forgejo` | `dev` / `git` | MiniCloud Git (Forgejo) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=git.<domain>`, `vault=secrets`, `admin` (`root`, email, `forgejo-admin-password`), `oidc` (`minicloud`, issuer `/identity/<tenant>/v1`, client app Forgejo, `forgejo-oidc-secret`, scopes) | 390-423 |
-| `minicloud_resource.drive` | `storage` / `drive` | MiniCloud Drive (Sync-in) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=drive.<domain>`, `vault=secrets`, `drive={name=drive, quotaGb=20}`, `admin` (`root`, `drive-admin-password`), `oidc` (app Drive, `drive-oidc-secret`) | 424-458 |
-| `minicloud_resource.notify` | `notify` / `notify` | MiniCloud Notify | `apps` | `small` | `storageGb=2`, `exposure=private` ; canal `minicloud_notify_channel.ops` type `webhook` cible `https://hooks.<domain>/minicloud` | 378-399 |
-| `minicloud_resource.broker` | `messaging` / `broker` | MiniCloud Messaging (Artemis) | `apps` | `small` | `image/version` vars, `storageGb=10`, `exposure=public`, `host=mqtt.<domain>`, `consoleHost=broker.<domain>`, `edge={profile="streaming"}`, `tls=true`, `vault=secrets`, utilisateur `app` readwrite, client `device` readwrite, adresse `events` pubsub, file `jobs` read, topic `events` | Exemple produit et homelab alignés |
-| `minicloud_resource.vpn` | `network` / `vpn` | MiniCloud VPN (wg-easy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=vpn.<domain>`, serveur `port=51820`, `network=10.8.0.0/24`, `dns=["1.1.1.1"]`, pair `laptop` `10.8.0.2` | 436-461 |
-| `minicloud_resource.web` | `web` / `static` | MiniCloud Web (Caddy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=var.domain`, fichiers `index.html`, `assets/app.js` | 463-482 |
-| `minicloud_resource.portal` | `compute` / `container-app` | MiniCloud Container App | `apps` | `small` | `image=var.portal_image` (`caddy`), `port=80`, `exposure=public`, `host=portal.<domain>`, fichier `usr/share/caddy/index.html` | 484-504 |
+| `minicloud_resource.forgejo` | `dev` / `git` | MiniCloud Git (Forgejo) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=git.<domain>`, `vault=secrets`, `admin` (`root`, email, `forgejo-admin-password`), `oidc` (`minicloud`, issuer `/identity/<tenant>/v1`, client app Forgejo, `forgejo-oidc-secret`, scopes) | 548-580 |
+| `minicloud_resource.drive` | `storage` / `drive` | MiniCloud Drive (Sync-in) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=drive.<domain>`, `vault=secrets`, `drive={name=drive, quotaGb=20}`, `admin` (`root`, `drive-admin-password`), `oidc` (app Drive, `drive-oidc-secret`) | 582-615 |
+| `minicloud_resource.notify` | `notify` / `notify` | MiniCloud Notify | `apps` | `small` | `storageGb=2`, `exposure=private` ; canal `minicloud_notify_channel.ops` type `webhook` cible `https://hooks.<domain>/minicloud` | 617-638 |
+| `minicloud_resource.broker` | `messaging` / `broker` | MiniCloud Messaging (Artemis) | `apps` | `small` | `image/version` vars, `storageGb=10`, `exposure=public`, `host=mqtt.<domain>`, `consoleHost=broker.<domain>`, `edge={profile="streaming"}`, `tls=true`, `vault=secrets`, utilisateur `app` readwrite, client `device` readwrite, adresse `events` pubsub, file `jobs` read, topic `events` | 640-676 |
+| `minicloud_resource.vpn` | `network` / `vpn` | MiniCloud VPN (wg-easy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=vpn.<domain>`, serveur `port=51820`, `network=10.8.0.0/24`, `dns=["1.1.1.1"]`, pair `laptop` `10.8.0.2` | 678-703 |
+| `minicloud_resource.web` | `web` / `static` | MiniCloud Web (Caddy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=var.domain`, fichiers `index.html`, `assets/app.js` | 705-724 |
+| `minicloud_resource.portal` | `compute` / `container-app` | MiniCloud Container App | `apps` | `small` | `image=var.portal_image` (`caddy`), `port=80`, `exposure=public`, `host=portal.<domain>`, fichier `usr/share/caddy/index.html` | 726-743 |
 
 #### DNS : zone et enregistrements réellement déclarés
 
@@ -478,10 +479,10 @@ Le HCL fait foi : **il n'y a pas d'enregistrement `www`**, ni d'ancien hôte
 
 | Ressource | Détail | Ligne |
 | --- | --- | ---: |
-| `minicloud_resource_backup.sql` | Sauvegarde durable de la ressource SQL (`provider_type=sql`, `type/name` repris de `minicloud_resource.sql`), `triggers={reason=var.backup_trigger}` (`initial`), `retain_on_destroy=var.retain_backups` (`false`) | 506-515 |
-| `minicloud_setting.autonomy` | Section `autonomy` : `reconcileIntervalSeconds=30`, `autoHeal=true`, `autoBackup=true`, `backupIntervalHours=24`, `operationRetentionDays=30` | 517-526 |
-| `minicloud_setting.backup` | Section `backup` : `destination=local`, `schedule=daily` | 528-534 |
-| `minicloud_setting.quotas` | Section `quotas` : `maxResources=100`, `maxCPUMillicores=4000`, `maxMemoryMB=8192`, `maxStorageGB=500` | 536-545 |
+| `minicloud_resource_backup.sql` | Sauvegarde durable de la ressource SQL (`provider_type=sql`, `type/name` repris de `minicloud_resource.sql`), `triggers={reason=var.backup_trigger}` (`initial`), `retain_on_destroy=var.retain_backups` (`false`) | 748-757 |
+| `minicloud_setting.autonomy` | Section `autonomy` : `reconcileIntervalSeconds=30`, `autoHeal=true`, `autoBackup=true`, `backupIntervalHours=24`, `operationRetentionDays=30` | 759-768 |
+| `minicloud_setting.backup` | Section `backup` : `destination=local`, `schedule=daily` | 770-776 |
+| `minicloud_setting.quotas` | Section `quotas` : `maxResources=100`, `maxCPUMillicores=4000`, `maxMemoryMB=8192`, `maxStorageGB=500` | 778-786 |
 
 Les images/versions par défaut sont dans `examples/homelab/platform/variables.tf` :
 PostgreSQL 17, MinIO `RELEASE.2025-09-07T16-13-09Z`, Forgejo 13, Sync-in `2.7.1`,

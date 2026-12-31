@@ -63,6 +63,38 @@ resource "minicloud_group" "users" {
   name = "users"
 }
 
+resource "minicloud_group" "chat_users" {
+  name = "chat-users"
+}
+
+resource "minicloud_group" "meet_users" {
+  name = "meet-users"
+}
+
+resource "minicloud_group" "drive_users" {
+  name = "drive-users"
+}
+
+resource "minicloud_group" "git_users" {
+  name = "git-users"
+}
+
+resource "minicloud_group" "notify_users" {
+  name = "notify-users"
+}
+
+resource "minicloud_group" "vpn_users" {
+  name = "vpn-users"
+}
+
+resource "minicloud_group" "dbstudio_users" {
+  name = "dbstudio-users"
+}
+
+resource "minicloud_group" "broker_users" {
+  name = "broker-users"
+}
+
 resource "minicloud_group_member" "admin_in_admins" {
   group_uid     = minicloud_group.admins.name
   principal_uid = minicloud_user.admin.uid
@@ -71,6 +103,46 @@ resource "minicloud_group_member" "admin_in_admins" {
 resource "minicloud_role" "homelab_reader" {
   name        = "homelab-reader"
   permissions = ["resources/read", "quotas/read", "audit/read", "vault/read"]
+}
+
+resource "minicloud_role" "chat_user" {
+  name        = "shared-chat-user"
+  permissions = ["shared/chat/use"]
+}
+
+resource "minicloud_role" "meet_user" {
+  name        = "shared-meet-user"
+  permissions = ["shared/meet/create"]
+}
+
+resource "minicloud_role" "drive_user" {
+  name        = "shared-drive-user"
+  permissions = ["shared/drive/use"]
+}
+
+resource "minicloud_role" "git_user" {
+  name        = "shared-git-user"
+  permissions = ["shared/git/use"]
+}
+
+resource "minicloud_role" "notify_user" {
+  name        = "shared-notify-user"
+  permissions = ["shared/notify/use"]
+}
+
+resource "minicloud_role" "vpn_user" {
+  name        = "shared-vpn-user"
+  permissions = ["shared/vpn/connect"]
+}
+
+resource "minicloud_role" "dbstudio_user" {
+  name        = "shared-dbstudio-user"
+  permissions = ["shared/dbstudio/use"]
+}
+
+resource "minicloud_role" "broker_user" {
+  name        = "shared-broker-user"
+  permissions = ["shared/broker/use"]
 }
 
 resource "minicloud_role_assignment" "admins_owner" {
@@ -83,6 +155,62 @@ resource "minicloud_role_assignment" "admins_owner" {
 resource "minicloud_role_assignment" "users_reader" {
   principal_uid = minicloud_group.users.uid
   role          = minicloud_role.homelab_reader.name
+  scope_type    = "tenant"
+  scope_uid     = data.minicloud_tenant.current.uid
+}
+
+resource "minicloud_role_assignment" "chat_users" {
+  principal_uid = minicloud_group.chat_users.uid
+  role          = minicloud_role.chat_user.name
+  scope_type    = "tenant"
+  scope_uid     = data.minicloud_tenant.current.uid
+}
+
+resource "minicloud_role_assignment" "meet_users" {
+  principal_uid = minicloud_group.meet_users.uid
+  role          = minicloud_role.meet_user.name
+  scope_type    = "tenant"
+  scope_uid     = data.minicloud_tenant.current.uid
+}
+
+resource "minicloud_role_assignment" "drive_users" {
+  principal_uid = minicloud_group.drive_users.uid
+  role          = minicloud_role.drive_user.name
+  scope_type    = "tenant"
+  scope_uid     = data.minicloud_tenant.current.uid
+}
+
+resource "minicloud_role_assignment" "git_users" {
+  principal_uid = minicloud_group.git_users.uid
+  role          = minicloud_role.git_user.name
+  scope_type    = "tenant"
+  scope_uid     = data.minicloud_tenant.current.uid
+}
+
+resource "minicloud_role_assignment" "notify_users" {
+  principal_uid = minicloud_group.notify_users.uid
+  role          = minicloud_role.notify_user.name
+  scope_type    = "tenant"
+  scope_uid     = data.minicloud_tenant.current.uid
+}
+
+resource "minicloud_role_assignment" "vpn_users" {
+  principal_uid = minicloud_group.vpn_users.uid
+  role          = minicloud_role.vpn_user.name
+  scope_type    = "tenant"
+  scope_uid     = data.minicloud_tenant.current.uid
+}
+
+resource "minicloud_role_assignment" "dbstudio_users" {
+  principal_uid = minicloud_group.dbstudio_users.uid
+  role          = minicloud_role.dbstudio_user.name
+  scope_type    = "tenant"
+  scope_uid     = data.minicloud_tenant.current.uid
+}
+
+resource "minicloud_role_assignment" "broker_users" {
+  principal_uid = minicloud_group.broker_users.uid
+  role          = minicloud_role.broker_user.name
   scope_type    = "tenant"
   scope_uid     = data.minicloud_tenant.current.uid
 }
@@ -105,6 +233,18 @@ resource "minicloud_application" "drive" {
   required_permission = "shared/drive/use"
 }
 
+resource "minicloud_application_role" "forgejo_read" {
+  client_id   = minicloud_application.forgejo.client_id
+  role        = "read"
+  description = "Lecture des dépôts Forgejo"
+}
+
+resource "minicloud_application_role" "forgejo_write" {
+  client_id   = minicloud_application.forgejo.client_id
+  role        = "write"
+  description = "Écriture des dépôts Forgejo"
+}
+
 resource "minicloud_application_role" "forgejo_admin" {
   client_id   = minicloud_application.forgejo.client_id
   role        = "admin"
@@ -117,6 +257,18 @@ resource "minicloud_application_role_mapping" "admins_forgejo_admin" {
   role      = minicloud_application_role.forgejo_admin.role
 }
 
+resource "minicloud_application_role_mapping" "git_users_forgejo_write" {
+  client_id = minicloud_application.forgejo.client_id
+  group     = minicloud_group.git_users.name
+  role      = minicloud_application_role.forgejo_write.role
+}
+
+resource "minicloud_application_role" "drive_user" {
+  client_id   = minicloud_application.drive.client_id
+  role        = "user"
+  description = "Utilisateur Drive"
+}
+
 resource "minicloud_application_role" "drive_admin" {
   client_id   = minicloud_application.drive.client_id
   role        = "admin"
@@ -127,6 +279,12 @@ resource "minicloud_application_role_mapping" "admins_drive_admin" {
   client_id = minicloud_application.drive.client_id
   group     = minicloud_group.admins.name
   role      = minicloud_application_role.drive_admin.role
+}
+
+resource "minicloud_application_role_mapping" "drive_users_drive_user" {
+  client_id = minicloud_application.drive.client_id
+  group     = minicloud_group.drive_users.name
+  role      = minicloud_application_role.drive_user.role
 }
 
 # ---------------------------------------------------------------------------

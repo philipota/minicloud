@@ -592,4 +592,22 @@ func TestApplicationRoleAndMappingIdempotentConflict(t *testing.T) {
 	if diags := mapRes.CreateContext(ctx, mapData, meta); diags.HasError() || mapData.Id() != "minicloud-dbstudio:admins:admin" {
 		t.Fatalf("mapping conflict create id=%q diags=%v", mapData.Id(), diags)
 	}
+
+	// Non-409 errors must still fail creation for both resources.
+	errorMux := http.NewServeMux()
+	errorMux.HandleFunc("/api/v1/tenants/acme/applications/minicloud-dbstudio/roles", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 500, map[string]any{"error": map[string]any{"code": "internal_error", "message": "boom"}})
+	})
+	errorMux.HandleFunc("/api/v1/tenants/acme/applications/minicloud-dbstudio/roleMappings", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 403, map[string]any{"error": map[string]any{"code": "forbidden", "message": "denied"}})
+	})
+	errorMeta := &providerMeta{client: newClient(t, errorMux), tenant: "acme"}
+	errorRole := schema.TestResourceDataRaw(t, roleRes.Schema, map[string]any{"client_id": "minicloud-dbstudio", "role": "admin"})
+	if diags := roleRes.CreateContext(ctx, errorRole, errorMeta); !diags.HasError() || errorRole.Id() != "" {
+		t.Fatalf("role 500 create should fail: id=%q diags=%v", errorRole.Id(), diags)
+	}
+	errorMap := schema.TestResourceDataRaw(t, mapRes.Schema, map[string]any{"client_id": "minicloud-dbstudio", "group": "admins", "role": "admin"})
+	if diags := mapRes.CreateContext(ctx, errorMap, errorMeta); !diags.HasError() || errorMap.Id() != "" {
+		t.Fatalf("mapping 403 create should fail: id=%q diags=%v", errorMap.Id(), diags)
+	}
 }

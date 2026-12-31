@@ -33,7 +33,7 @@ Sorties : `api_endpoint`, `tenant`, `tenant_uid`, `owner_principal_uid`,
 | Domaine | Ressources OpenTofu |
 | --- | --- |
 | Organisation | `minicloud_subscription`, `minicloud_project`, `minicloud_resource_group.{data,apps}` |
-| Identité | `minicloud_user.admin`, `minicloud_group.{admins,users}`, `minicloud_group_member`, `minicloud_role`, `minicloud_role_assignment`, `minicloud_application.{forgejo,drive}` (`required_permission`), `minicloud_application_role`, `minicloud_application_role_mapping` |
+| Identité | `minicloud_user.admin`, `minicloud_group.{admins,users,chat_users,meet_users,drive_users,git_users,notify_users,vpn_users,dbstudio_users,broker_users}`, `minicloud_group_member`, `minicloud_role`, `minicloud_role_assignment`, `minicloud_application.{forgejo,drive}` (`required_permission`), `minicloud_application_role`, `minicloud_application_role_mapping` |
 | Secrets | `minicloud_resource.keyvault`, `minicloud_vault_secret` (admin Forgejo/Drive, OIDC, SQL, Messaging) |
 | Données | `minicloud_resource.sql` (`databases`/`users`), `minicloud_resource.s3` (`buckets`), zone DNS + `minicloud_dns_record.{cloud,git,drive,mqtt,broker,portal,vpn,root}` |
 | Applications | `minicloud_resource.forgejo` (admin + OIDC), `minicloud_resource.drive` (drive/admin/OIDC), `minicloud_resource.notify` + `minicloud_notify_channel`, `minicloud_resource.broker` (users/clients/addresses/queues/topics, MQTT sur `mqtt.<domain>`, console Artemis sur `broker.<domain>`), `minicloud_resource.vpn` (serveur + peers), `minicloud_resource.web` (fichiers statiques), `minicloud_resource.portal` (Container App + fichiers embarqués) |

@@ -603,11 +603,15 @@ L'exemple homelab est séparé en deux couches OpenTofu :
 | `portal` | `compute/container-app` | `apps` | Caddy, fichier `usr/share/caddy/index.html` |
 
 Identité déclarée : utilisateur `homelab-user`, groupes `admins`/`users`,
-rôle personnalisé `homelab-reader` sans permission `shared/*`, attributions
-`admins → owner` et `users → homelab-reader`, applications OIDC `forgejo` et
-`drive` avec `required_permission` (`shared/git/use`, `shared/drive/use`),
-rôles applicatifs `admin` de `forgejo` et `drive` mappés depuis le groupe
-`admins`.
+groupes de service `chat-users`, `meet-users`, `drive-users`, `git-users`,
+`notify-users`, `vpn-users`, `dbstudio-users` et `broker-users`, rôles
+personnalisés par service avec une permission `shared/*` chacun, rôle
+`homelab-reader` sans permission `shared/*` pour `users`, attributions
+`admins → owner` et groupes de service → leur rôle, applications OIDC
+`forgejo` et `drive` avec `required_permission` (`shared/git/use`,
+`shared/drive/use`), rôles applicatifs Forgejo `read`/`write`/`admin` et Drive
+`user`/`admin` avec mappings `admins → admin`, `git-users → write` et
+`drive-users → user`.
 
 DNS déclaré : `git`, `drive`, `mqtt`, `broker`, `vpn`, `db.homelab`, `cloud`,
 `portal`, `@` (TTL 300, valeur `var.public_ip`) — `mqtt.homelab` porte le
