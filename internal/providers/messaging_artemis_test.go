@@ -626,7 +626,14 @@ func TestExecMessagingAdminConsoleUserNeverPassesPasswordInArgv(t *testing.T) {
 	if rt.envs[0]["MESSAGING_PASSWORD"] != consolePassword || string(rt.stdins[0]) != consolePassword {
 		t.Fatalf("password not sent through env/stdin: env=%v stdin=%q", rt.envs[0], rt.stdins[0])
 	}
-	if !strings.Contains(strings.Join(rt.commands[0], " "), "ensure-console-user") {
+	joined := strings.Join(rt.commands[0], " ")
+	if !strings.Contains(joined, "artemis user") || !strings.Contains(joined, "minicloud-console-user") {
 		t.Fatalf("unexpected command: %v", rt.commands[0])
+	}
+	if err := admin.DisableConsoleUser(context.Background(), "mc-alice"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.commands) != 2 || !strings.Contains(strings.Join(rt.commands[1], " "), "remove") {
+		t.Fatalf("unexpected disable command: %v", rt.commands)
 	}
 }
