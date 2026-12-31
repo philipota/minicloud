@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/catalog"
@@ -648,6 +649,9 @@ type gitPrivacyFakeServer struct {
 	userPatches  []string
 	emailPatches int
 
+	requestCounts     map[string]int
+	transientFailures []int
+
 	failOn     string
 	failStatus int
 }
@@ -655,11 +659,12 @@ type gitPrivacyFakeServer struct {
 func newGitPrivacyFakeServer(t *testing.T, pass string) *gitPrivacyFakeServer {
 	t.Helper()
 	fake := &gitPrivacyFakeServer{
-		t:     t,
-		pass:  pass,
-		repos: map[string]*gitPrivacyFakeRepo{},
-		orgs:  map[string]*gitPrivacyFakeOrg{},
-		users: map[string]*gitPrivacyFakeUser{},
+		t:             t,
+		pass:          pass,
+		repos:         map[string]*gitPrivacyFakeRepo{},
+		orgs:          map[string]*gitPrivacyFakeOrg{},
+		users:         map[string]*gitPrivacyFakeUser{},
+		requestCounts: map[string]int{},
 	}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.handle))
 	t.Cleanup(fake.server.Close)
@@ -701,7 +706,41 @@ func sortedGitPrivacyKeys[T any](items map[string]*T) []string {
 	return keys
 }
 
+func (f *gitPrivacyFakeServer) requestCount(method, path string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requestCounts[method+" "+path]
+}
+
+func (f *gitPrivacyFakeServer) queueTransientFailures(statuses ...int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.transientFailures = append(f.transientFailures, statuses...)
+}
+
 func (f *gitPrivacyFakeServer) handle(w http.ResponseWriter, req *http.Request) {
+	key := req.Method + " " + req.URL.Path
+	f.mu.Lock()
+	f.requestCounts[key]++
+	if len(f.transientFailures) > 0 {
+		mode := f.transientFailures[0]
+		f.transientFailures = f.transientFailures[1:]
+		f.mu.Unlock()
+		if mode == 0 {
+			if hijacker, ok := w.(http.Hijacker); ok {
+				conn, _, err := hijacker.Hijack()
+				if err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			http.Error(w, "simulated EOF", http.StatusBadGateway)
+			return
+		}
+		writeGitPrivacyJSON(w, mode, map[string]any{"message": "starting"})
+		return
+	}
+	f.mu.Unlock()
 	user, pass, ok := req.BasicAuth()
 	if !ok || user != "root" || pass != f.pass {
 		writeGitPrivacyJSON(w, http.StatusUnauthorized, map[string]any{"message": "unauthorized " + f.pass})
@@ -828,6 +867,70 @@ func (f *gitPrivacyFakeServer) handle(w http.ResponseWriter, req *http.Request) 
 	default:
 		writeGitPrivacyJSON(w, http.StatusNotFound, map[string]any{"message": "unknown route"})
 	}
+}
+
+func useFastForgejoRetry(t *testing.T, attempts int) {
+	t.Helper()
+	oldAttempts := forgejoAPIRetryAttempts
+	oldInitial := forgejoAPIRetryInitialDelay
+	oldMax := forgejoAPIRetryMaxDelay
+	forgejoAPIRetryAttempts = attempts
+	forgejoAPIRetryInitialDelay = time.Millisecond
+	forgejoAPIRetryMaxDelay = 2 * time.Millisecond
+	t.Cleanup(func() {
+		forgejoAPIRetryAttempts = oldAttempts
+		forgejoAPIRetryInitialDelay = oldInitial
+		forgejoAPIRetryMaxDelay = oldMax
+	})
+}
+
+func newGitAdminPrivacyTestTarget(t *testing.T, password string) (*gitProvider, domain.Resource) {
+	t.Helper()
+	_, rsvc, sec, _, st := setupGitEnvironment(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+
+	vaultUID, _ := domain.NewUID()
+	adminRef := "secret://" + vaultUID + "/forgejo-admin-password"
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, adminRef, []byte(password)); err != nil {
+		t.Fatal(err)
+	}
+	vault := domain.Resource{
+		UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"),
+		Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+		SecretRefs: map[string]string{"forgejo-admin-password": adminRef},
+	}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+	prov, ok := rsvc.Provider("dev", "git")
+	if !ok {
+		t.Fatal("dev/git provider missing")
+	}
+	gitProv, ok := prov.(*gitProvider)
+	if !ok {
+		t.Fatalf("dev/git provider type=%T", prov)
+	}
+	uid, _ := domain.NewUID()
+	specRaw, _ := json.Marshal(map[string]any{
+		"storageGb": 10, "image": "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088", "vault": "secrets",
+		"host": "git.acme.example", "exposure": "public",
+		"admin": map[string]any{"username": "root", "email": "root@example.test", "passwordSecret": "forgejo-admin-password"},
+	})
+	r := domain.Resource{
+		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "dev", "git", "git"),
+		Name: "git", Provider: "dev", Type: "git", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small", Spec: specRaw,
+	}
+	return gitProv, r
 }
 
 func TestGitProviderReconcilesExistingForgejoEntitiesToPrivate(t *testing.T) {
@@ -986,6 +1089,7 @@ func TestGitProviderReconcilesExistingForgejoEntitiesToPrivate(t *testing.T) {
 
 	// Reconciliation errors fail closed and never expose credentials or the
 	// server response body (which intentionally echoes the admin password).
+	useFastForgejoRetry(t, 3)
 	fake.mu.Lock()
 	fake.failOn = "GET /api/v1/admin/orgs"
 	fake.failStatus = http.StatusInternalServerError
@@ -1001,6 +1105,120 @@ func TestGitProviderReconcilesExistingForgejoEntitiesToPrivate(t *testing.T) {
 	for _, forbidden := range []string{"admin-secret-1", "leak ", "Basic "} {
 		if strings.Contains(err.Error(), forbidden) {
 			t.Fatalf("privacy error leaked %q: %v", forbidden, err)
+		}
+	}
+}
+
+func TestGitProviderPrivacyAdminAPIReadinessRetries(t *testing.T) {
+	useFastForgejoRetry(t, 5)
+	prov, r := newGitAdminPrivacyTestTarget(t, "admin-secret-1")
+	ctx := context.Background()
+	fake := newGitPrivacyFakeServer(t, "admin-secret-1")
+	fake.users["root"] = &gitPrivacyFakeUser{Login: "root", Email: "root@example.test", Visibility: "private"}
+	prov.apiBase = func(r domain.Resource, outputs map[string]any) string { return fake.server.URL }
+
+	// First attempt hits a transport EOF, second a 502, third succeeds.
+	fake.queueTransientFailures(0, http.StatusBadGateway)
+	status, out, refs, err := prov.Apply(ctx, domain.Operation{UID: "op-git-retry-1"}, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("git privacy readiness retry status=%+v err=%v", status, err)
+	}
+	if got := fake.requestCount(http.MethodGet, "/api/v1/repos/search"); got != 3 {
+		t.Fatalf("GET repos/search requests=%d want 3", got)
+	}
+	fake.mu.Lock()
+	remaining := len(fake.transientFailures)
+	fake.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("transient failures remaining=%d want 0", remaining)
+	}
+	if _, ok := out["gitPrivacyReport"]; !ok {
+		t.Fatalf("git privacy report missing after retry: %v", out)
+	}
+	rawOut, _ := json.Marshal(out)
+	if strings.Contains(string(rawOut), "admin-secret-1") {
+		t.Fatalf("outputs leaked admin secret after retry: %s", rawOut)
+	}
+
+	// The existing admin email PATCH uses the same readiness retry: one 503
+	// then success updates the email exactly once.
+	var spec map[string]any
+	if err := json.Unmarshal(r.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	spec["admin"].(map[string]any)["email"] = "root2@example.test"
+	r.Spec, _ = json.Marshal(spec)
+	r.Outputs, r.SecretRefs = out, refs
+	fake.queueTransientFailures(http.StatusServiceUnavailable)
+	_, out2, _, err := prov.Apply(ctx, domain.Operation{UID: "op-git-retry-2"}, r)
+	if err != nil {
+		t.Fatalf("admin email retry apply: %v", err)
+	}
+	if fake.users["root"].Email != "root2@example.test" || fake.emailPatches != 1 {
+		t.Fatalf("admin email update state=%+v emailPatches=%d", *fake.users["root"], fake.emailPatches)
+	}
+	if got := fake.requestCount(http.MethodPatch, "/api/v1/admin/users/root"); got != 2 {
+		t.Fatalf("PATCH admin user requests=%d want 2", got)
+	}
+	rawOut2, _ := json.Marshal(out2)
+	if strings.Contains(string(rawOut2), "admin-secret-1") {
+		t.Fatalf("outputs leaked admin secret after email retry: %s", rawOut2)
+	}
+}
+
+func TestGitProviderPrivacyAdminAPI4xxFailsFast(t *testing.T) {
+	useFastForgejoRetry(t, 5)
+	prov, r := newGitAdminPrivacyTestTarget(t, "admin-secret-1")
+	fake := newGitPrivacyFakeServer(t, "admin-secret-1")
+	prov.apiBase = func(r domain.Resource, outputs map[string]any) string { return fake.server.URL }
+	fake.mu.Lock()
+	fake.failOn = "GET /api/v1/repos/search"
+	fake.failStatus = http.StatusUnauthorized
+	fake.mu.Unlock()
+
+	_, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-git-4xx"}, r)
+	if err == nil {
+		t.Fatal("expected permanent 4xx failure")
+	}
+	if got := fake.requestCount(http.MethodGet, "/api/v1/repos/search"); got != 1 {
+		t.Fatalf("GET repos/search requests=%d want 1 (4xx must not retry)", got)
+	}
+	if !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("4xx error missing status: %v", err)
+	}
+	for _, forbidden := range []string{"admin-secret-1", "leak "} {
+		if strings.Contains(err.Error(), forbidden) {
+			t.Fatalf("4xx error leaked %q: %v", forbidden, err)
+		}
+	}
+}
+
+func TestGitProviderPrivacyAdminAPIExhaustionSanitized(t *testing.T) {
+	useFastForgejoRetry(t, 3)
+	prov, r := newGitAdminPrivacyTestTarget(t, "admin-secret-1")
+	fake := newGitPrivacyFakeServer(t, "admin-secret-1")
+	prov.apiBase = func(r domain.Resource, outputs map[string]any) string { return fake.server.URL }
+	fake.mu.Lock()
+	fake.failOn = "GET /api/v1/repos/search"
+	fake.failStatus = http.StatusServiceUnavailable
+	fake.mu.Unlock()
+
+	status, out, refs, err := prov.Apply(context.Background(), domain.Operation{UID: "op-git-exhaust"}, r)
+	if err == nil {
+		t.Fatal("expected retry exhaustion failure")
+	}
+	if status.ProvisioningState != "" || out != nil || refs != nil {
+		t.Fatalf("exhaustion should fail closed: status=%+v out=%v refs=%v", status, out, refs)
+	}
+	if got := fake.requestCount(http.MethodGet, "/api/v1/repos/search"); got != 3 {
+		t.Fatalf("GET repos/search requests=%d want 3 attempts", got)
+	}
+	if !strings.Contains(err.Error(), "HTTP 503") {
+		t.Fatalf("exhaustion error missing status: %v", err)
+	}
+	for _, forbidden := range []string{"admin-secret-1", "leak ", "Basic "} {
+		if strings.Contains(err.Error(), forbidden) {
+			t.Fatalf("exhaustion error leaked %q: %v", forbidden, err)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -113,21 +114,33 @@ func updateForgejoUserEmailWithClient(ctx context.Context, baseURL, username, pa
 		return errors.New("URL API Forgejo indisponible")
 	}
 	payload, _ := json.Marshal(map[string]string{"email": email})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, strings.TrimRight(baseURL, "/")+"/api/v1/admin/users/"+url.PathEscape(username), bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth(username, password)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("API Forgejo PATCH utilisateur: HTTP %d", resp.StatusCode)
-	}
-	return nil
+	return retryForgejoAdminAPI(ctx, func() error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPatch, strings.TrimRight(baseURL, "/")+"/api/v1/admin/users/"+url.PathEscape(username), bytes.NewReader(payload))
+		if err != nil {
+			return forgejoPermanentError("API Forgejo PATCH utilisateur: requête invalide")
+		}
+		req.SetBasicAuth(username, password)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			// Do not wrap the underlying error or URL: BasicAuth carries the
+			// admin password and is never included in error messages.
+			if ctx.Err() != nil {
+				return forgejoPermanentError("API Forgejo PATCH utilisateur: requête échouée")
+			}
+			return forgejoRetryableError("API Forgejo PATCH utilisateur: requête échouée")
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+			if resp.StatusCode >= 500 {
+				return forgejoRetryableError("API Forgejo PATCH utilisateur: HTTP %d", resp.StatusCode)
+			}
+			return forgejoPermanentError("API Forgejo PATCH utilisateur: HTTP %d", resp.StatusCode)
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return nil
+	})
 }
 
 func authSourceID(listOut []byte, name string) string {

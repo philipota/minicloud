@@ -21,6 +21,79 @@ const (
 	forgejoPrivacyMaxPages  = 10000
 )
 
+// Forgejo may still be starting or restarting right after
+// simpleProvider.Apply ensures the unit. These bounds apply to each admin API
+// call: ~20s total with 200ms→500ms backoff, aligned with retryTransient.
+// They are package variables so tests can use fast retry schedules.
+var (
+	forgejoAPIRetryAttempts     = 45
+	forgejoAPIRetryInitialDelay = 200 * time.Millisecond
+	forgejoAPIRetryMaxDelay     = 500 * time.Millisecond
+)
+
+type forgejoAPIError struct {
+	message   string
+	retryable bool
+}
+
+func (e *forgejoAPIError) Error() string { return e.message }
+
+func forgejoPermanentError(format string, args ...any) error {
+	return &forgejoAPIError{message: fmt.Sprintf(format, args...), retryable: false}
+}
+
+func forgejoRetryableError(format string, args ...any) error {
+	return &forgejoAPIError{message: fmt.Sprintf(format, args...), retryable: true}
+}
+
+// retryForgejoAdminAPI retries only transient admin API errors (transport
+// errors, EOFs, 5xx). 4xx responses and local validation failures fail fast.
+// Exhaustion returns the last sanitized error and never includes credentials
+// or response bodies.
+func retryForgejoAdminAPI(ctx context.Context, fn func() error) error {
+	attempts := forgejoAPIRetryAttempts
+	if attempts < 1 {
+		attempts = 1
+	}
+	delay := forgejoAPIRetryInitialDelay
+	if delay <= 0 {
+		delay = time.Millisecond
+	}
+	maxDelay := forgejoAPIRetryMaxDelay
+	if maxDelay < delay {
+		maxDelay = delay
+	}
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		err := fn()
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		var apiErr *forgejoAPIError
+		if !errors.As(err, &apiErr) || !apiErr.retryable {
+			return err
+		}
+		if attempt == attempts || ctx.Err() != nil {
+			break
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return lastErr
+		case <-timer.C:
+		}
+		if delay < maxDelay {
+			delay += 100 * time.Millisecond
+			if delay > maxDelay {
+				delay = maxDelay
+			}
+		}
+	}
+	return lastErr
+}
+
 type forgejoPrivacyReport struct {
 	RepositoriesScanned  int
 	RepositoriesUpdated  int
@@ -62,11 +135,17 @@ func newForgejoPrivacyClient(baseURL, username, password string, client *http.Cl
 }
 
 func (c *forgejoPrivacyClient) doJSON(ctx context.Context, method, path string, body any, out any) error {
+	return retryForgejoAdminAPI(ctx, func() error {
+		return c.doJSONOnce(ctx, method, path, body, out)
+	})
+}
+
+func (c *forgejoPrivacyClient) doJSONOnce(ctx context.Context, method, path string, body any, out any) error {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return fmt.Errorf("API Forgejo %s %s: corps invalide", method, path)
+			return forgejoPermanentError("API Forgejo %s %s: corps invalide", method, path)
 		}
 		reader = bytes.NewReader(raw)
 	} else {
@@ -74,7 +153,7 @@ func (c *forgejoPrivacyClient) doJSON(ctx context.Context, method, path string, 
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
 	if err != nil {
-		return fmt.Errorf("API Forgejo %s %s: requête invalide", method, path)
+		return forgejoPermanentError("API Forgejo %s %s: requête invalide", method, path)
 	}
 	req.SetBasicAuth(c.user, c.pass)
 	req.Header.Set("Accept", "application/json")
@@ -83,16 +162,22 @@ func (c *forgejoPrivacyClient) doJSON(ctx context.Context, method, path string, 
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		// Never wrap the URL or request headers here: they carry the admin
-		// username/password for BasicAuth.
-		return fmt.Errorf("API Forgejo %s %s: requête échouée", method, path)
+		// Never wrap the URL, request headers or underlying error here: they
+		// may carry the admin username/password or connection details.
+		if ctx.Err() != nil {
+			return forgejoPermanentError("API Forgejo %s %s: requête échouée", method, path)
+		}
+		return forgejoRetryableError("API Forgejo %s %s: requête échouée", method, path)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 		// Do not return the response body: a failing server may echo request
 		// data or internal details. The status code is enough to diagnose.
-		return fmt.Errorf("API Forgejo %s %s: HTTP %d", method, path, resp.StatusCode)
+		if resp.StatusCode >= 500 {
+			return forgejoRetryableError("API Forgejo %s %s: HTTP %d", method, path, resp.StatusCode)
+		}
+		return forgejoPermanentError("API Forgejo %s %s: HTTP %d", method, path, resp.StatusCode)
 	}
 	if out == nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
@@ -100,10 +185,16 @@ func (c *forgejoPrivacyClient) doJSON(ctx context.Context, method, path string, 
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return fmt.Errorf("API Forgejo %s %s: lecture réponse échouée", method, path)
+		if ctx.Err() != nil {
+			return forgejoPermanentError("API Forgejo %s %s: lecture réponse échouée", method, path)
+		}
+		return forgejoRetryableError("API Forgejo %s %s: lecture réponse échouée", method, path)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("API Forgejo %s %s: réponse JSON invalide", method, path)
+		if ctx.Err() != nil {
+			return forgejoPermanentError("API Forgejo %s %s: réponse JSON invalide", method, path)
+		}
+		return forgejoRetryableError("API Forgejo %s %s: réponse JSON invalide", method, path)
 	}
 	return nil
 }
