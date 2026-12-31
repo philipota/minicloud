@@ -343,7 +343,97 @@ func TestLogicalBackupRoundTripPreservesUnifiedKeyVault(t *testing.T) {
 	if err != nil || string(internal) != "internal-secret-value" {
 		t.Fatalf("restored internal secret=%q err=%v", internal, err)
 	}
+	// The restored internal vault keeps its namespace binding, and refs keep
+	// resolving after post-restore put/rotate operations.
+	vaults, err := repo2.ListVaults(ctx, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundInternal := false
+	for _, v := range vaults {
+		if v.Namespace == "res-internal" && v.UID == internalVaultUID(tenant, "res-internal") && v.Name == "internal:res-internal" {
+			foundInternal = true
+		}
+	}
+	if !foundInternal {
+		t.Fatalf("restored internal vault lost namespace binding: %+v", vaults)
+	}
+	if _, err := repo2.PutSecretRef(ctx, tenant, "", "secret://res-internal/post-restore", []byte("new-after-restore")); err != nil {
+		t.Fatalf("post-restore put: %v", err)
+	}
+	if _, err := repo2.RotateSecretRef(ctx, tenant, "secret://res-internal/app-password", []byte("internal-rotated")); err != nil {
+		t.Fatalf("post-restore rotate: %v", err)
+	}
+	if got, err := repo2.RevealSecretRef(ctx, tenant, "secret://res-internal/app-password"); err != nil || string(got) != "internal-rotated" {
+		t.Fatalf("post-restore rotated reveal=%q err=%v", got, err)
+	}
+	if got, err := repo2.RevealSecretRef(ctx, tenant, "secret://res-internal/post-restore"); err != nil || string(got) != "new-after-restore" {
+		t.Fatalf("post-restore new reveal=%q err=%v", got, err)
+	}
 	if _, err := repo2.ListVaultSetVersions(ctx, tenant, setUID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("restored vault history unavailable: %v", err)
+	}
+}
+
+func TestMigrateSecretRefsRecordsResourceNameCollisionAndContinues(t *testing.T) {
+	repo, st, sec, _ := newTestRepo(t)
+	ctx := context.Background()
+	const tenant = "t1"
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: tenant, Name: tenant}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.CreateVaultSet(ctx, tenant, "actor", "CollideResource", map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	pu, _ := domain.NewUID()
+	gu, _ := domain.NewUID()
+	if err := st.CreateProject(ctx, domain.Project{UID: pu, TenantUID: tenant, Name: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: gu, ProjectUID: pu, Name: "data"}); err != nil {
+		t.Fatal(err)
+	}
+	res := domain.Resource{
+		UID: "res-collide-migrate", ID: domain.CanonicalResourceID(tenant, "prod", "data", "security", "keyvault", "CollideResource"),
+		Name: "CollideResource", Provider: "security", Type: "keyvault", APIVersion: "v1",
+		Tenant: tenant, TenantUID: tenant, Project: "prod", ProjectUID: pu,
+		ResourceGroup: "data", GroupUID: gu, Location: "local", Plan: "standard",
+	}
+	if err := st.CreateResource(ctx, res); err != nil {
+		t.Fatal(err)
+	}
+	// Another valid raw secret row proves migration continues after recording
+	// the resource/vault name collision conflict.
+	if _, err := sec.PutDirect(ctx, tenant, "other-resource", "secret://other-resource/token", []byte("other-value")); err != nil {
+		t.Fatal(err)
+	}
+	report, err := MigrateSecretRefsToKeyVault(ctx, repo)
+	if err != nil {
+		t.Fatalf("migration aborted on resource collision: %v", err)
+	}
+	found := false
+	for _, conflict := range report.Conflicts {
+		if conflict == "resource:res-collide-migrate" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing collision conflict in report: %+v", report)
+	}
+	persisted, err := repo.ListMigrationConflicts(ctx, tenant, "secret-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundPersisted := false
+	for _, conflict := range persisted {
+		if conflict.Identifier == "resource:res-collide-migrate" {
+			foundPersisted = true
+		}
+	}
+	if !foundPersisted {
+		t.Fatalf("collision conflict not persisted: %+v", persisted)
+	}
+	if got, err := repo.RevealSecretRef(ctx, tenant, "secret://other-resource/token"); err != nil || string(got) != "other-value" {
+		t.Fatalf("migration did not continue after conflict: %q err=%v", got, err)
 	}
 }

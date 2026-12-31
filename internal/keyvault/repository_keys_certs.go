@@ -220,6 +220,9 @@ func (r *DBRepository) PutKeyVersion(ctx context.Context, tenantUID, vaultUID, v
 		// than returning a key that silently cannot sign or verify.
 		return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "the requested key type is not supported")
 	}
+	if err := r.ensureVaultForWrite(ctx, tenantUID, vaultUID, vaultName, baseURL); err != nil {
+		return nil, mapKeyBackendError(err)
+	}
 
 	version := randomVersion()
 	now := r.nowUnix()
@@ -562,6 +565,9 @@ func (r *DBRepository) PutCertificateVersion(ctx context.Context, tenantUID, vau
 	}
 	if contentType == "" {
 		contentType = "application/x-x509-ca-cert"
+	}
+	if err := r.ensureVaultForWrite(ctx, tenantUID, vaultUID, vaultName, baseURL); err != nil {
+		return nil, mapCertificateBackendError(err)
 	}
 	version := randomVersion()
 	now := r.nowUnix()

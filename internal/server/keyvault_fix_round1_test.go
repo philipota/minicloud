@@ -83,6 +83,74 @@ func TestKeyVaultReadsAndInvalidOpsDoNotPersistVaultRows(t *testing.T) {
 	}
 }
 
+func TestKeyVaultWriteRejectsReservedAndCollidingVaultsWithoutOrphanSecrets(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	repo, err := e.srv.ensureKeyVaultRepo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := repo.ListVaults(ctx, e.ten.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Reserved internal: name must fail before any secret row is written.
+	st, raw, _ := keyVaultRawRequest(t, e, http.MethodPut, "/api/v1/keyvault/internal:reserved/secrets/foo?api-version=7.4", e.ownerToken, map[string]any{"value": "reserved-secret-value"}, nil)
+	if st != http.StatusBadRequest || strings.Contains(string(raw), "reserved-secret-value") {
+		t.Fatalf("reserved vault write=%d body=%s", st, raw)
+	}
+	after, err := repo.ListVaults(ctx, e.ten.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("reserved write persisted vault row: before=%d after=%+v", len(before), after)
+	}
+
+	// Collision with an existing internal namespace must fail before writing.
+	if _, err := e.sec.Put(ctx, e.ten.UID, "", "secret://svc-collision/token", []byte("existing-secret")); err != nil {
+		t.Fatal(err)
+	}
+	withInternal, err := repo.ListVaults(ctx, e.ten.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodPut, "/api/v1/keyvault/svc-collision/secrets/bar?api-version=7.4", e.ownerToken, map[string]any{"value": "colliding-secret-value"}, nil)
+	if st != http.StatusConflict || strings.Contains(string(raw), "colliding-secret-value") {
+		t.Fatalf("colliding vault write=%d body=%s", st, raw)
+	}
+	afterCollision, err := repo.ListVaults(ctx, e.ten.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterCollision) != len(withInternal) {
+		t.Fatalf("colliding write persisted vault row: before=%+v after=%+v", withInternal, afterCollision)
+	}
+
+	// No orphan secret metadata or encrypted rows were written for the failed
+	// reserved/colliding names.
+	rows, err := e.st.ListSecrets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if strings.HasSuffix(row.Ref, "/foo") || strings.HasSuffix(row.Ref, "/bar") {
+			t.Fatalf("orphan secret row persisted after rejected write: %s", row.Ref)
+		}
+	}
+	metas, err := e.st.ListKeyVaultSecrets(ctx, e.ten.UID, "internal:reserved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metas) != 0 {
+		t.Fatalf("orphan secret metadata persisted for reserved vault: %+v", metas)
+	}
+	if got, err := e.sec.Reveal(ctx, e.ten.UID, "secret://svc-collision/token"); err != nil || string(got) != "existing-secret" {
+		t.Fatalf("existing internal secret changed: %q err=%v", got, err)
+	}
+}
+
 func TestKeyVaultMigrationConflictsExposedAndAuditedSanitized(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

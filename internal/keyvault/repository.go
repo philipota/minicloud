@@ -346,6 +346,147 @@ func (r *DBRepository) EnsureVault(ctx context.Context, tenantUID, vault, baseUR
 	return vaultRecordFromStore(rec, baseURL), nil
 }
 
+func isVaultConflictError(err error) bool {
+	var ke *Error
+	return errors.As(err, &ke) && ke != nil && (ke.Code == ErrorCodeConflict || ke.Code == ErrorCodeBadParameter)
+}
+
+// EnsureResourceVault registers/updates a security/keyvault resource vault
+// using its canonical resource UID, even if the resource row is not visible in
+// the local store (for example provider unit tests or bootstrap ordering).
+func (r *DBRepository) EnsureResourceVault(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL string) (VaultRecord, error) {
+	if vaultUID == "" {
+		return VaultRecord{}, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "vault uid is required")
+	}
+	if vaultName != "" && isReservedInternalName(vaultName) {
+		return VaultRecord{}, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "vault name is reserved")
+	}
+	if existing, err := r.st.GetKeyVaultVault(ctx, tenantUID, vaultUID); err == nil {
+		if vaultName != "" && existing.Name != vaultName {
+			if other, oerr := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vaultName); oerr == nil && other.UID != vaultUID {
+				return VaultRecord{}, NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+			} else if oerr != nil && !errors.Is(oerr, store.ErrNotFound) {
+				return VaultRecord{}, oerr
+			}
+		}
+		if existing.Kind != VaultKindResource || (vaultName != "" && existing.Name != vaultName) || existing.Namespace != "" {
+			if vaultName != "" {
+				existing.Name = vaultName
+			}
+			existing.Kind = VaultKindResource
+			existing.Namespace = ""
+			existing.BaseURL = baseURL
+			if err := r.st.UpdateKeyVaultVault(ctx, existing, 0); err != nil {
+				if errors.Is(err, store.ErrConflict) {
+					return VaultRecord{}, NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+				}
+				return VaultRecord{}, err
+			}
+		}
+		return vaultRecordFromStore(existing, baseURL), nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return VaultRecord{}, err
+	}
+	if vaultName == "" {
+		vaultName = vaultUID
+	}
+	if existing, err := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vaultName); err == nil && existing.UID != vaultUID {
+		return VaultRecord{}, NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return VaultRecord{}, err
+	}
+	if internal, err := r.st.GetKeyVaultVaultByNamespace(ctx, tenantUID, vaultName); err == nil && internal.Kind == VaultKindInternal && internal.UID != vaultUID {
+		return VaultRecord{}, NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return VaultRecord{}, err
+	}
+	rec := store.KeyVaultVault{
+		UID: vaultUID, TenantUID: tenantUID, Name: vaultName, Kind: VaultKindResource,
+		Source: "security/keyvault", BaseURL: baseURL, Version: 1, KeyVersion: 1,
+		KeyFingerprint: vaultFingerprint(tenantUID, vaultUID, vaultName, 1),
+	}
+	if err := r.st.CreateKeyVaultVault(ctx, rec); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			if existing, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, vaultUID); gerr == nil {
+				return vaultRecordFromStore(existing, baseURL), nil
+			}
+			return VaultRecord{}, NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+		}
+		return VaultRecord{}, err
+	}
+	return vaultRecordFromStore(rec, baseURL), nil
+}
+
+// ensureVaultForWrite validates/creates the vault registry row before a
+// mutating operation writes secret/key/certificate data. It rejects reserved
+// names and name collisions without persisting any value rows.
+func (r *DBRepository) ensureVaultForWrite(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL string) error {
+	if vaultUID == "" {
+		return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "vault is required")
+	}
+	if existing, err := r.st.GetKeyVaultVault(ctx, tenantUID, vaultUID); err == nil {
+		if existing.Namespace == "" && isReservedInternalName(existing.Name) {
+			return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "vault name is reserved")
+		}
+		return nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if vaultName == "" {
+		vaultName = vaultUID
+	}
+	if res, err := r.findVaultResource(ctx, tenantUID, vaultName); err == nil {
+		if res.UID != vaultUID {
+			return NewError(http.StatusConflict, ErrorCodeConflict, "vault identity is in conflict")
+		}
+		if _, err := r.EnsureVault(ctx, tenantUID, vaultName, baseURL); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				return NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+			}
+			return err
+		}
+		return nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if isReservedInternalName(vaultName) {
+		return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "vault name is reserved")
+	}
+	if existing, err := r.st.GetKeyVaultVaultByName(ctx, tenantUID, vaultName); err == nil {
+		if existing.UID != vaultUID {
+			return NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+		}
+		return nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if internal, err := r.st.GetKeyVaultVaultByNamespace(ctx, tenantUID, vaultName); err == nil && internal.Kind == VaultKindInternal {
+		return NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	now := time.Unix(r.nowUnix(), 0).UTC()
+	row := store.KeyVaultVault{
+		UID: vaultUID, TenantUID: tenantUID, Name: vaultName, Kind: VaultKindInternal,
+		Source: "data-plane", BaseURL: baseURL, Version: 1, KeyVersion: 1,
+		KeyFingerprint: vaultFingerprint(tenantUID, vaultUID, vaultName, 1),
+		CreatedAt:      now, UpdatedAt: now,
+	}
+	if err := r.st.CreateKeyVaultVault(ctx, row); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			if existing, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, vaultUID); gerr == nil {
+				if existing.Namespace == "" && isReservedInternalName(existing.Name) {
+					return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "vault name is reserved")
+				}
+				return nil
+			}
+			return NewError(http.StatusConflict, ErrorCodeConflict, "vault name is in conflict")
+		}
+		return err
+	}
+	return nil
+}
+
 // ensureInternalVaultForNamespace resolves or creates the tenant-scoped
 // internal vault for a secret:// namespace, without shadowing an existing user
 // vault addressed by name.
@@ -663,6 +804,9 @@ func (r *DBRepository) PutSecretVersion(ctx context.Context, tenantUID, vaultUID
 	var nbf, exp *int64
 	if err := applyAttributes(&enabled, &nbf, &exp, params.Attributes); err != nil {
 		return nil, err
+	}
+	if err := r.ensureVaultForWrite(ctx, tenantUID, vaultUID, vaultName, baseURL); err != nil {
+		return nil, mapSecretBackendError(err)
 	}
 	now := r.nowUnix()
 	version := randomVersion()

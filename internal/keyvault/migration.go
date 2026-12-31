@@ -471,6 +471,10 @@ func MigrateSecretRefsToKeyVault(ctx context.Context, repo *DBRepository) (Secre
 	}
 	for _, res := range resources {
 		if _, err := repo.EnsureVault(ctx, res.TenantUID, res.Name, ""); err != nil {
+			if errors.Is(err, store.ErrConflict) || isVaultConflictError(err) {
+				addConflict(res.TenantUID, "resource:"+res.UID)
+				continue
+			}
 			return report, err
 		}
 	}

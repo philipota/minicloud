@@ -77,14 +77,6 @@ func (s *Server) handleKeyVault(w http.ResponseWriter, r *http.Request) {
 	if status == 0 {
 		status = http.StatusOK
 	}
-	// Only valid, authorized, successful mutations persist a vault registry
-	// row. Reads, 404s and unsupported methods never create rows.
-	if status >= http.StatusOK && status < http.StatusMultipleChoices &&
-		r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-		if repo, rerr := s.ensureKeyVaultRepo(); rerr == nil && repo != nil {
-			_, _ = repo.EnsureVault(r.Context(), p.TenantUID, vault, keyVaultBaseURL(s, r, vault))
-		}
-	}
 	result := "Succeeded"
 	if status >= http.StatusBadRequest {
 		result = "Failed"

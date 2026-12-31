@@ -458,7 +458,7 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 		}
 	}
 	for _, e := range b.KeyVaultVaults {
-		c := tx.KeyVaultVault.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetName(e.Name).SetKind(e.Kind).SetSource(e.Source).SetBaseURL(e.BaseURL).SetVersion(e.Version).SetKeyVersion(e.KeyVersion).SetKeyFingerprint(e.KeyFingerprint).SetCreatedBy(e.CreatedBy).SetUpdatedBy(e.UpdatedBy).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
+		c := tx.KeyVaultVault.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetName(e.Name).SetKind(e.Kind).SetSource(e.Source).SetNamespace(e.Namespace).SetBaseURL(e.BaseURL).SetVersion(e.Version).SetKeyVersion(e.KeyVersion).SetKeyFingerprint(e.KeyFingerprint).SetCreatedBy(e.CreatedBy).SetUpdatedBy(e.UpdatedBy).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
 		if _, err := c.Save(ctx); err != nil {
 			return err
 		}

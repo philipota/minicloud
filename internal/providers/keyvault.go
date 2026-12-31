@@ -53,7 +53,7 @@ func (p *keyVaultProvider) Apply(ctx context.Context, op domain.Operation, r dom
 		refs[k] = v
 	}
 	if p.repo != nil {
-		if _, err := p.repo.EnsureVault(ctx, r.TenantUID, r.Name, p.vaultBaseURL(r)); err != nil {
+		if _, err := p.repo.EnsureResourceVault(ctx, r.TenantUID, r.UID, r.Name, p.vaultBaseURL(r)); err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 	}
@@ -79,7 +79,7 @@ func (p *keyVaultProvider) ActionWithParams(ctx context.Context, op domain.Opera
 		if p.repo == nil {
 			return domain.ResourceStatus{}, nil, nil, errors.New("dépôt KeyVault indisponible")
 		}
-		if _, err := p.repo.EnsureVault(ctx, r.TenantUID, r.Name, p.vaultBaseURL(r)); err != nil {
+		if _, err := p.repo.EnsureResourceVault(ctx, r.TenantUID, r.UID, r.Name, p.vaultBaseURL(r)); err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 		if _, err := p.repo.PutSecretVersion(ctx, r.TenantUID, r.UID, r.Name, p.vaultBaseURL(r), name, keyvault.SecretSetParameters{Value: &value}); err != nil {
