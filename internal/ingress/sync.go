@@ -87,8 +87,17 @@ func RoutesFromStoreWithProfiles(ctx context.Context, st *store.Store) (map[stri
 						// duplicates at resource creation/update.
 						continue
 					}
+					// A messaging/broker public host serves the Artemis web console,
+					// not the MQTT acceptor: route its HTTP traffic to the console
+					// port published through the pod-local TLS sidecar.
+					target := port
+					if strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
+						if consolePort := outputPort(r.Outputs["consolePort"]); consolePort > 0 {
+							target = consolePort
+						}
+					}
 					routes[host] = RouteConfig{
-						Target:  outputTarget(r.Outputs, targetHost, port),
+						Target:  outputTarget(r.Outputs, targetHost, target),
 						Profile: resourceRouteProfile(spec.Edge, r.Provider, r.Type, r.Name),
 					}
 				}

@@ -12,6 +12,7 @@ test("service access labels use uniform public service names", () => {
     ["gotify", "MiniCloud Notify Gotify"],
     ["ntfy", "MiniCloud Notify Ntfy"],
     ["dbstudio", "MiniCloud Database Studio"],
+    ["broker", "MiniCloud Message Broker"],
   ];
   for (const [id, publicName] of expected) {
     assert.equal(SHARED_SERVICE_SHORT_LABELS[id], publicName);
@@ -30,8 +31,9 @@ test("shared service resources map to consistent service access entries", () => 
   assert.equal(sharedServiceForResource({ name: "drive", type: "drive", provider: "storage" }), "drive");
   assert.equal(sharedServiceForResource({ name: "eurooffice", type: "eurooffice", provider: "office", tags: { engine: "eurooffice" } }), "drive");
   assert.equal(sharedServiceForResource({ name: "git", type: "git", provider: "dev" }), "git");
+  assert.equal(sharedServiceForResource({ name: "broker", type: "broker", provider: "messaging" }), "broker");
   assert.equal(sharedServiceForResource({ name: "unrelated", type: "notify", provider: "notify" }), "");
-  assert.deepEqual(SHARED_SERVICE_ORDER, ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"]);
+  assert.deepEqual(SHARED_SERVICE_ORDER, ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio", "broker"]);
 });
 
 test("service access targets cover all shared services including ntfy SSO", () => {
@@ -72,6 +74,16 @@ test("MiniCloud Meet access routes to the meetings screen instead of the raw end
   assert.equal(target.label, "Ouvrir MiniCloud Meet");
   assert.notEqual(target.href, "https://meet.example.test/");
   assert.equal(target.href, undefined);
+});
+
+test("MiniCloud Message Broker access links to the resolved console endpoint", () => {
+  const target = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.acme.example.test"] }, {});
+  assert.equal(target.kind, "link");
+  assert.equal(target.href, "https://broker.acme.example.test");
+  assert.equal(target.label, "Ouvrir MiniCloud Message Broker");
+  const unavailable = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.{tenantUid}.{internalDomain}"] }, {});
+  assert.equal(unavailable.kind, "none");
+  assert.equal(unavailable.label, "MiniCloud Message Broker indisponible");
 });
 
 test("service links reject unresolved placeholders and use concrete Drive resources", () => {

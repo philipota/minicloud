@@ -1,4 +1,4 @@
-export const SHARED_SERVICE_ORDER = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];
+export const SHARED_SERVICE_ORDER = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio", "broker"];
 
 // Meet moderator links are issued by the server in URL-fragment form (`#jwt=`)
 // and never carry the JWT in the query string, so no service-access target may
@@ -59,6 +59,7 @@ export function sharedServiceForResource(resource: any): string {
   if (name === "meet" || tagService === "meet") return "meet";
   if (name === "vpn" || tagService === "vpn") return "vpn";
   if (name === "dbstudio" || tagService === "dbstudio") return "dbstudio";
+  if ((provider === "messaging" && (type === "broker" || type === "artemis")) || type === "broker" || name === "broker" || tagService === "broker") return "broker";
   return "";
 }
 

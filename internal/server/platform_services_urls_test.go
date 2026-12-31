@@ -122,6 +122,57 @@ func TestPlatformSharedServiceCustomEndpointShowsAlternatives(t *testing.T) {
 	assertCustomMeetEndpoints("list", platformServiceItem(t, list, "meet"))
 }
 
+func TestPlatformBrokerUnavailableWithoutResourceAndResolvedWithResource(t *testing.T) {
+	e := newEnv(t)
+	e.srv.cfg.PublicURL = "https://minicloud.ar-philipot.fr"
+	t.Setenv("MINICLOUD_INTERNAL_DOMAIN", "ar-philipot.fr")
+
+	st, body, _ := e.do("GET", "/api/v1/platform/services", e.readerToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("platform services=%d %v", st, body)
+	}
+	broker := platformServiceItem(t, body, "broker")
+	if broker["name"] != "MiniCloud Message Broker" || broker["shared"] != true || broker["alwaysOn"] != false {
+		t.Fatalf("broker metadata=%v", broker)
+	}
+	if caps := strings.Join(strings.Fields(mustJSON(broker["capabilities"])), ""); !strings.Contains(caps, "web-console") || !strings.Contains(caps, "mqtt5") {
+		t.Fatalf("broker capabilities=%v", broker["capabilities"])
+	}
+	// Without a messaging/broker resource the service stays unresolved: the
+	// advertised endpoint is still the tenant placeholder and no source is set.
+	if _, ok := broker["endpointSource"]; ok {
+		t.Fatalf("broker must not resolve without a resource: %v", broker)
+	}
+	if got := stringList(broker["endpoints"]); len(got) != 1 || !strings.Contains(got[0], "{tenantUid}") {
+		t.Fatalf("broker unresolved endpoints=%v", got)
+	}
+
+	ctx := t.Context()
+	projectUID, _ := domain.NewUID()
+	if err := e.st.CreateProject(ctx, domain.Project{UID: projectUID, TenantUID: e.ten.UID, Name: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	groupUID, _ := domain.NewUID()
+	if err := e.st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: groupUID, ProjectUID: projectUID, Name: "apps"}); err != nil {
+		t.Fatal(err)
+	}
+	res := domain.Resource{UID: "res-broker", ID: "acme/prod/apps/messaging/broker/broker", Name: "broker", Provider: "messaging", Type: "broker",
+		APIVersion: "v1", Tenant: "acme", TenantUID: e.ten.UID, Project: "prod", ProjectUID: projectUID, ResourceGroup: "apps", GroupUID: groupUID,
+		Plan: "small", Spec: []byte(`{"exposure":"public","host":"broker.acme.example.test"}`),
+		Status: domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}}
+	if err := e.st.CreateResource(ctx, res); err != nil {
+		t.Fatalf("create broker resource: %v", err)
+	}
+	st, body, _ = e.do("GET", "/api/v1/platform/services", e.readerToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("platform services=%d %v", st, body)
+	}
+	broker = platformServiceItem(t, body, "broker")
+	if broker["endpointSource"] != "resource" || stringList(broker["endpoints"])[0] != "https://broker.acme.example.test" {
+		t.Fatalf("broker endpoint=%v source=%v", broker["endpoints"], broker["endpointSource"])
+	}
+}
+
 func TestPlatformDedicatedDriveAndGitResourcesProvideEndpoints(t *testing.T) {
 	e := newEnv(t)
 	e.srv.cfg.PublicURL = "https://minicloud.ar-philipot.fr"

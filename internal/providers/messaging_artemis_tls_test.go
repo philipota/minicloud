@@ -69,12 +69,17 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 	ports := map[string]bool{}
 	for _, p := range svc.Ports {
 		if p.NoTLS {
-			t.Fatalf("plaintext MQTT port must not be published: %+v", svc.Ports)
+			t.Fatalf("plaintext Artemis port must not be published: %+v", svc.Ports)
 		}
 		ports[p.Name] = true
 	}
-	if !ports["mqtt"] || len(svc.Ports) != 1 {
+	if !ports["mqtt"] || !ports["console"] || len(svc.Ports) != 2 {
 		t.Fatalf("ports=%+v", svc.Ports)
+	}
+	for _, p := range svc.Ports {
+		if p.Name == "console" && p.ContainerPort != 8161 {
+			t.Fatalf("console port must be Artemis 8161: %+v", p)
+		}
 	}
 	files := map[string]string{}
 	for _, f := range svc.Files {
@@ -123,6 +128,12 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 	}
 	if outputs["mqttWebSocketTlsUrl"] != "wss://mqtt.example.test/mqtt" {
 		t.Fatalf("mqttWebSocketTlsUrl=%v outputs=%v", outputs["mqttWebSocketTlsUrl"], outputs)
+	}
+	if outputs["consolePort"] == nil {
+		t.Fatalf("console port missing: %v", outputs)
+	}
+	if outputs["consoleUrl"] != "https://mqtt.example.test/console" {
+		t.Fatalf("consoleUrl=%v outputs=%v", outputs["consoleUrl"], outputs)
 	}
 	if outputs["mqttPort"] == nil || outputs["mqttWsPort"] == nil || outputs["mqttStreamPort"] == nil {
 		t.Fatalf("mqtt ports missing: %v", outputs)

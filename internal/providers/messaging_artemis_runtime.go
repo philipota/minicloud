@@ -52,6 +52,7 @@ func configureArtemisRuntime(sp *simpleProvider) {
 	sp.portsFn = func(r domain.Resource) []cloudruntime.Port {
 		return []cloudruntime.Port{
 			{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"},
+			{Name: "console", ContainerPort: 8161, Protocol: "tcp"},
 		}
 	}
 	sp.portOutputFn = func(r domain.Resource, ports map[string]int) map[string]any {
@@ -64,10 +65,14 @@ func configureArtemisRuntime(sp *simpleProvider) {
 			// Kept for output compatibility: streams now target the internal TLS
 			// sidecar port, never a plaintext application port.
 			"mqttStreamPort": ports["mqtt"],
+			// Artemis web console (HTTP management) port, exposed through the
+			// pod-local TLS sidecar so it is only reachable over TLS.
+			"consolePort": ports["console"],
 		}
 		if host := strings.TrimSpace(spec.Host); host != "" {
 			out["mqttTlsUrl"] = "mqtts://" + host + ":8883"
 			out["mqttWebSocketTlsUrl"] = "wss://" + host + "/mqtt"
+			out["consoleUrl"] = "https://" + host + "/console"
 		}
 		return out
 	}

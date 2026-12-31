@@ -22,7 +22,7 @@ func TestPlatformSharedServicesIncludeChatMeetAndDrive(t *testing.T) {
 		item := raw.(map[string]any)
 		found[item["id"].(string)] = item
 	}
-	expected := map[string]string{"chat": "MiniCloud Chat", "meet": "MiniCloud Meet", "drive": "MiniCloud Drive", "vpn": "MiniCloud VPN"}
+	expected := map[string]string{"chat": "MiniCloud Chat", "meet": "MiniCloud Meet", "drive": "MiniCloud Drive", "vpn": "MiniCloud VPN", "broker": "MiniCloud Message Broker"}
 	for id, name := range expected {
 		item := found[id]
 		if item == nil {

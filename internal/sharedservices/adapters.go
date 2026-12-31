@@ -25,6 +25,7 @@ const (
 	ServiceGit    = "git"
 	ServiceGotify = "gotify"
 	ServiceNtfy   = "ntfy"
+	ServiceBroker = "broker"
 )
 
 var (
