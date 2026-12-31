@@ -16,7 +16,7 @@ explicite reste possible via les variables `api_*`.
   rôles/schémas `bridge` et stockage, clé de scellement et client OIDC générés
   automatiquement, configuration tenant `dbstudio` publiée par le provider ;
 - S3 (buckets, versioning) ;
-- DNS (zone + enregistrements `git`, `files`, `vpn`, `db.<tenant>`, `cloud`,
+- DNS (zone + enregistrements `git`, `drive`, `vpn`, `db.<tenant>`, `cloud`,
   `portal`, `@`) ;
 - Git/Forgejo (image/version, admin, OIDC), Drive, Notify + canal, Messaging
   (comptes, files, topics), VPN (serveur, peers), Web statique et Container App

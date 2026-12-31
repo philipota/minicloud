@@ -193,8 +193,8 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		}
 		uid, _ := domain.NewUID()
 		specRaw, _ := json.Marshal(map[string]any{
-			"storageGb": 10, "vault": "drive-secrets", "exposure": "public", "host": "files.acme.home.lab",
-			"drive": map[string]any{"name": "team-files", "quotaGb": 5},
+			"storageGb": 10, "vault": "drive-secrets", "exposure": "public", "host": "drive.acme.home.lab",
+			"drive": map[string]any{"name": "team-drive", "quotaGb": 5},
 			"admin": map[string]any{"username": "root", "email": "root@example.test", "passwordSecret": "drive-admin-password"},
 			"oidc": map[string]any{
 				"name": "minicloud", "issuer": "https://cloud.acme.home.lab/identity/" + tu + "/v1",
@@ -225,7 +225,7 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		if port <= 0 {
 			t.Fatalf("port de sortie drive absent: %v", outputs)
 		}
-		if outputs["driveManagedName"] != "team-files" || outputs["driveManagedAdminUser"] != "root" || outputs["driveManagedOIDCName"] != "minicloud" {
+		if outputs["driveManagedName"] != "team-drive" || outputs["driveManagedAdminUser"] != "root" || outputs["driveManagedOIDCName"] != "minicloud" {
 			t.Fatalf("métadonnées drive inattendues: %v", outputs)
 		}
 		container := integrationContainerName(t, rt, uid)

@@ -34,7 +34,7 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 	}
 	uid, _ := domain.NewUID()
 	spec := map[string]any{
-		"storageGb": 20, "vault": vault.Name, "host": "files.example.test",
+		"storageGb": 20, "vault": vault.Name, "host": "drive.example.test",
 		"drive": map[string]any{"name": "team-drive", "quotaGb": 15},
 		"admin": map[string]any{"username": "root", "email": "root@example.test", "passwordSecret": "drive-admin-password"},
 		"oidc":  map[string]any{"name": "minicloud", "issuer": "https://cloud.example.test/identity/acme/v1", "clientId": "portal", "clientSecretSecret": "drive-oidc-secret", "scopes": []string{"openid", "email"}},
@@ -60,7 +60,7 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 	}
 	last := rt.specs[len(rt.specs)-1]
 	wantEnv := map[string]string{
-		"SYNCIN_SERVER_PUBLICURL":                                     "https://files.example.test",
+		"SYNCIN_SERVER_PUBLICURL":                                     "https://drive.example.test",
 		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_ENABLED":        "true",
 		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_EXTERNALSERVER": "https://eurooffice.example.test",
 		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_VERIFYSSL":      "false",
@@ -123,12 +123,12 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 	if _, ok := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET"]; ok {
 		t.Fatalf("drive editor secret still injected after removal: %v", last.SecretEnv)
 	}
-	if got := last.Env["SYNCIN_SERVER_PUBLICURL"]; got != "https://files.example.test" {
+	if got := last.Env["SYNCIN_SERVER_PUBLICURL"]; got != "https://drive.example.test" {
 		t.Fatalf("drive public URL lost: %q", got)
 	}
 
 	// Editors work without OIDC/admin and default verifySSL to true.
-	editorsOnly, err := parseDriveSpec(json.RawMessage(`{"host":"files.example.test","editors":{"eurooffice":{"externalServer":"https://eurooffice.example.test","secretSecret":"eurooffice-jwt-secret"},"drawio":{"externalServer":"https://drawio.example.test"}}}`))
+	editorsOnly, err := parseDriveSpec(json.RawMessage(`{"host":"drive.example.test","editors":{"eurooffice":{"externalServer":"https://eurooffice.example.test","secretSecret":"eurooffice-jwt-secret"},"drawio":{"externalServer":"https://drawio.example.test"}}}`))
 	if err != nil {
 		t.Fatalf("parse editors-only spec: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestDriveProviderEuroOfficeEditorConfiguration(t *testing.T) {
 	}
 	uid, _ := domain.NewUID()
 	spec := map[string]any{
-		"storageGb": 20, "vault": vault.Name, "host": "files.example.test",
+		"storageGb": 20, "vault": vault.Name, "host": "drive.example.test",
 		"editors": map[string]any{
 			"eurooffice": map[string]any{
 				"externalServer": "https://eurooffice.example.test/",

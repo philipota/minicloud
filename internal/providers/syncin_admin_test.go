@@ -255,7 +255,7 @@ func TestSyncInAdminClientReconcilesUsersSpacesAndOIDC(t *testing.T) {
 		t.Fatalf("admins=%v err=%v", logins, err)
 	}
 
-	if err := client.ensureDrive(ctx, "team-files", 5, "root"); err != nil {
+	if err := client.ensureDrive(ctx, "team-drive", 5, "root"); err != nil {
 		t.Fatalf("ensureDrive create: %v", err)
 	}
 	if fake.createSpaces != 1 || len(fake.spaces) != 1 || fake.spaces[0]["storageQuota"] != float64(5*1024*1024*1024) {
@@ -265,16 +265,16 @@ func TestSyncInAdminClientReconcilesUsersSpacesAndOIDC(t *testing.T) {
 	if len(members) != 2 {
 		t.Fatalf("space members=%v", members)
 	}
-	if names, err := client.listDriveNames(ctx); err != nil || len(names) != 1 || names[0] != "team-files" {
+	if names, err := client.listDriveNames(ctx); err != nil || len(names) != 1 || names[0] != "team-drive" {
 		t.Fatalf("drives=%v err=%v", names, err)
 	}
-	if err := client.ensureDrive(ctx, "team-files", 5, "root"); err != nil {
+	if err := client.ensureDrive(ctx, "team-drive", 5, "root"); err != nil {
 		t.Fatalf("ensureDrive idempotent: %v", err)
 	}
 	if fake.createSpaces != 1 || fake.updateSpaces != 0 {
 		t.Fatalf("idempotent call changed state create=%d update=%d", fake.createSpaces, fake.updateSpaces)
 	}
-	if err := client.ensureDrive(ctx, "team-files", 10, "root"); err != nil {
+	if err := client.ensureDrive(ctx, "team-drive", 10, "root"); err != nil {
 		t.Fatalf("ensureDrive update: %v", err)
 	}
 	if fake.updateSpaces != 1 || fake.spaces[0]["storageQuota"] != float64(10*1024*1024*1024) {

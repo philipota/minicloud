@@ -107,6 +107,28 @@ func TestHomelabExampleDeclarativeHCL(t *testing.T) {
 		}
 	}
 
+	// Drive rename: the example must not advertise any files.<domain> host nor
+	// keep the legacy files name/DNS record, and the drive host/OIDC/DNS must
+	// point at drive.<domain>.
+	for name, content := range map[string]string{"bootstrap": bootstrap, "platform": platform} {
+		if strings.Contains(content, "files.") {
+			t.Fatalf("%s HCL still references a files.<domain> host", name)
+		}
+		if strings.Contains(content, `"files"`) {
+			t.Fatalf("%s HCL still references the legacy files name/DNS record", name)
+		}
+	}
+	for _, want := range []string{
+		`resource "minicloud_dns_record" "drive"`,
+		`redirect_uris = ["https://drive.${var.domain}/api/auth/oidc/callback"]`,
+		`"drive.${var.domain}"`,
+		`name = "drive", quotaGb = 20`,
+	} {
+		if !strings.Contains(platform, want) {
+			t.Fatalf("platform HCL missing drive rename marker %q", want)
+		}
+	}
+
 	vars, err := os.ReadFile("../examples/homelab/platform/variables.tf")
 	if err != nil {
 		t.Fatal(err)

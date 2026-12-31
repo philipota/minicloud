@@ -51,7 +51,7 @@ export function sharedServiceForResource(resource: any): string {
   const provider = String(resource.provider || "").trim().toLowerCase();
   const tags = resource.tags || {};
   const tagService = String(tags.service || tags.role || tags.engine || "").trim().toLowerCase();
-  if ((provider === "storage" && type === "drive") || type === "drive" || name === "files" || name === "eurooffice" || tagService === "drive" || tagService === "eurooffice") return "drive";
+  if ((provider === "storage" && type === "drive") || type === "drive" || name === "eurooffice" || tagService === "drive" || tagService === "eurooffice") return "drive";
   if (name === "ntfy" || tagService === "ntfy") return "ntfy";
   if (name === "gotify" || tagService === "gotify") return "gotify";
   if (type === "git" || name === "git" || name === "forgejo" || tagService === "git") return "git";

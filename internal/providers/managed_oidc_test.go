@@ -32,7 +32,7 @@ func TestDriveProviderManagedOIDCClient(t *testing.T) {
 	}
 	uid, _ := domain.NewUID()
 	spec := map[string]any{
-		"storageGb": 20, "vault": "secrets", "host": "files.example.test",
+		"storageGb": 20, "vault": "secrets", "host": "drive.example.test",
 		"drive": map[string]any{"name": "team-drive", "quotaGb": 15},
 		"oidc":  map[string]any{"name": "minicloud", "issuer": "https://cloud.example.test/identity/acme/v1", "managed": true, "scopes": []string{"openid", "email"}},
 	}

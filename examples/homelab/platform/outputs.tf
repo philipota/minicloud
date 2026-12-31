@@ -55,7 +55,7 @@ output "public_hostnames" {
   value = {
     cloud  = "cloud.${var.domain}"
     git    = "git.${var.domain}"
-    files  = "files.${var.domain}"
+    drive  = "drive.${var.domain}"
     vpn    = "vpn.${var.domain}"
     portal = "portal.${var.domain}"
     db     = "db.${data.minicloud_tenant.current.uid}.${var.domain}"
