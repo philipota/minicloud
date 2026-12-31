@@ -213,11 +213,12 @@ test("QR codes stay large and scannable with white quiet zone", () => {
   assert.ok(css.includes("grid-template-columns: minmax(280px, 380px) minmax(0, 1fr)"), "VPN config grid must not squeeze the QR code");
 });
 
-test("Chat panel exposes MiniCloud Chat SSO and omits backend Snikket portal wording", () => {
+test("Chat simple panel exposes the Snikket portal link and admin link", () => {
   const chat = read("./components/service-detail/ChatServicePanel.svelte");
   for (const marker of [
-    "serviceAccessLabel(\"chat\")",
     "/shared-services/chat/sso",
+    "Ouvrir le portail Snikket",
+    "Administration Snikket",
     "Connexion MiniCloud Identity (SSO) ou mot de passe applicatif pour les clients XMPP",
     "Portail MiniCloud Chat",
     "Connexion et applications",
@@ -227,7 +228,6 @@ test("Chat panel exposes MiniCloud Chat SSO and omits backend Snikket portal wor
     assert.ok(chat.includes(marker), `ChatServicePanel missing ${marker}`);
   }
   assert.ok(!chat.includes("Ouvrir MiniCloud Chat (SSO)"), "Chat primary button must use the uniform access label");
-  assert.ok(!chat.includes("Portail Snikket"), "Chat panel must not expose backend Snikket portal wording");
   assert.ok(!chat.includes("Accès Snikket et Android"), "Chat panel must not expose backend Snikket heading");
   assert.ok(chat.includes("Snikket Android"), "Mobile instructions may still name the Snikket Android client");
   for (const marker of [

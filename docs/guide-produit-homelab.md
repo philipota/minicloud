@@ -375,9 +375,12 @@ Les boutons d'ouverture des services utilisent partout le libellé uniforme
 `Ouvrir MiniCloud <service>` (`Ouvrir MiniCloud Chat`, `Ouvrir MiniCloud
 Meet`, `Ouvrir MiniCloud Drive`, `Ouvrir MiniCloud VPN`, `Ouvrir MiniCloud
 Git`, `Ouvrir MiniCloud Database Studio`, `Ouvrir MiniCloud Notify Gotify`,
-`Ouvrir MiniCloud Notify Ntfy`, `Ouvrir MiniCloud Message Broker`). Le bouton
-`Ouvrir MiniCloud Meet` ouvre l'écran des réunions
-`/platform/services?service=meet` et jamais la racine Jitsi brute.
+`Ouvrir MiniCloud Notify Ntfy`, `Ouvrir MiniCloud Message Broker`). Les boutons
+`Ouvrir MiniCloud Meet`, `Ouvrir MiniCloud Chat` et `Ouvrir MiniCloud Message
+Broker` ouvrent l'écran ou le panneau simple MiniCloud correspondant
+(`/platform/services?service=meet|chat|broker`) et jamais la racine externe
+brute ; les liens **Administration Snikket** et **Administration Artemis** des
+panneaux simples sont réservés aux admins.
 `dbstudio` est un service plateforme à part : il n'a ni registre de comptes
 partagés ni configuration `shared-services`, mais utilise
 `shared/dbstudio/use` + `databases/read` et déploie son propre conteneur

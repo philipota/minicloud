@@ -781,6 +781,32 @@ func TestPortalLoginSSOIssuesOneTimeLinkAndRejectsDisabledAccount(t *testing.T) 
 	}
 }
 
+func TestPortalAdminLoginUsesAdminRoleAndAdminLandingBridge(t *testing.T) {
+	fake, srv := newFakeSnikket(t)
+	fake.seedAdmin("minicloud-admin", "service-admin-secret")
+	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-invite/"}
+	backend := newTestBackend(t, fake, srv.URL, runner)
+	handler := backend.Handler()
+	const externalID = "t1:admin-sso@chat.minicloud"
+	payload := accountPayload(externalID)
+	payload["groups"] = []string{}
+	payload["roles"] = []string{"prosody:registered"}
+	if rec := chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", payload); rec.Code != http.StatusNoContent {
+		t.Fatalf("put=%d %s", rec.Code, rec.Body.String())
+	}
+	rec := chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/portal-login", "chat-control-token", map[string]any{"admin": true})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/minicloud-admin?code=sso-code-1") {
+		t.Fatalf("admin portal login=%d %s", rec.Code, rec.Body.String())
+	}
+	fake.mu.Lock()
+	if len(fake.ssoLinks) != 1 || fake.ssoLinks[0]["role"] != "prosody:admin" ||
+		!strings.HasSuffix(fmt.Sprint(fake.ssoLinks[0]["jid"]), "@chat.minicloud.ar-philipot.fr") {
+		fake.mu.Unlock()
+		t.Fatalf("admin sso links=%v", fake.ssoLinks)
+	}
+	fake.mu.Unlock()
+}
+
 func TestSnikketAdminBootstrapViaOfficialInviteFlow(t *testing.T) {
 	fake, srv := newFakeSnikket(t)
 	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-bootstrap/"}

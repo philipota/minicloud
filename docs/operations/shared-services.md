@@ -325,18 +325,23 @@ enregistre le handler `directory-sync-shared` :
     `application-password`) génère un mot de passe applicatif aléatoire, l'applique
     au compte Snikket et le renvoie une seule fois (`Cache-Control: no-store`)
     pour les clients XMPP sans OIDC ;
-  - `GET .../shared-services/chat/sso` ouvre le portail web via SSO court ;
+  - `GET .../shared-services/chat/sso` ouvre le portail web Snikket via SSO court
+    (bouton secondaire **Ouvrir le portail Snikket** dans le panneau simple) ;
   - `GET .../shared-services/chat/admin` (admin Chat uniquement, `403` sinon sans
     appel backend, audit `shared.chat.admin`, `no-store`/`no-referrer`) redirige
-    vers la connexion admin Snikket sans exposer le secret admin. Le portail
-    n'affiche le lien **Administration Snikket** que si le serveur le confirme
+    vers la passerelle `https://chat.<domaine>/minicloud-admin?code=…` qui
+    consomme le lien SSO à usage unique et ouvre directement `/admin/` avec le
+    rôle `prosody:admin`, sans exposer le secret admin. Le portail n'affiche le
+    lien **Administration Snikket** que si le serveur le confirme
     (`canAdmin`/`adminUrl` dans `/shared-services/access` et `chatAdmin` dans
     `/api/v1/me`).
-- Le panneau portail MiniCloud Chat expose l'état, le JID, les points de
-  connexion, le mot de passe via `SecretReveal`, la copie/QR (jamais de QR pour
-  le mot de passe), un guide « Comment l'utiliser / me connecter » (Snikket
-  Android, desktop XMPP, web) et le lien **Administration Snikket** réservé aux
-  admins.
+- Le bouton **Ouvrir MiniCloud Chat** ouvre le panneau simple MiniCloud
+  (`/platform/services?service=chat`), comme Meet et Message Broker. Le panneau
+  expose l'état, le JID, les points de connexion, le mot de passe via
+  `SecretReveal`, la copie/QR (jamais de QR pour le mot de passe), un guide
+  « Comment l'utiliser / me connecter » (Snikket Android, desktop XMPP, web),
+  le bouton **Ouvrir le portail Snikket** et le lien **Administration Snikket**
+  réservé aux admins.
 - JID canonique : l'identifiant externe opaque (`tenant:subject@chat.minicloud`)
   est distinct du JID XMPP `<localpart>-<hash>@chat.minicloud.ar-philipot.fr`
   (`internal/chatjid`), stable et isolé par tenant ; le suffixe hache le tenant
@@ -410,7 +415,10 @@ enregistre le handler `directory-sync-shared` :
   `5223`, TLS direct activé ; 5222/STARTTLS non exposé). Corvus termine le TLS
   public ACME sur 5223 puis ré-émet un TLS CA MiniCloud vérifié vers le listener
   natif Snikket via son bridge intra-pod. Le mode `tls_termination=corvus` est
-  requis pour ce stream.
+  requis pour ce stream. Comme cette double terminaison TLS rend le channel
+  binding `tls-exporter` incohérent (le client et Prosody ne voient pas la même
+  session TLS), Prosody n'annonce pas `SCRAM-SHA-1-PLUS` : les clients
+  choisissent `SCRAM-SHA-1` sur le flux TLS vérifié.
 - Limites : un seul nœud Prosody Snikket, pas de fédération S2S publique
   exposée, TURN Snikket désactivé, pas de HA.
 
@@ -698,16 +706,16 @@ provisionnement automatique de ressource ni de courtier :
   stockée si le backend échoue ; les erreurs provider/backend sont expurgées.
   Les jetons de service principal ne peuvent pas gérer de compte console
   personnel (`403`).
-- **Portail** : panneau simple **MiniCloud Message Broker** dans
-  `/platform/services?service=broker` : état du compte, nom d'utilisateur,
-  endpoints MQTT/WSS/AMQP publiés, résumé files/topics/adresses, copie/QR,
-  guide « Comment l'utiliser / me connecter » (clients MQTT Android/desktop,
-  `mosquitto_pub/sub`), révélation/rotation via `SecretReveal` et effacement au
-  changement de route/tenant/déconnexion. Le bouton **Administration Artemis**
-  (SSO court vers la console, page `sso.html` servie par le courtier) et le
-  lien **Ouvrir MiniCloud Message Broker** vers la console ne sont rendus et
-  autorisés que pour les admins ; un utilisateur `user` ne voit que l'interface
-  simple et ses instructions de connexion.
+- **Portail** : le bouton **Ouvrir MiniCloud Message Broker** ouvre comme Meet
+  et Chat le panneau simple MiniCloud dans `/platform/services?service=broker` :
+  état du compte, nom d'utilisateur, endpoints MQTT/WSS/AMQP publiés, résumé
+  files/topics/adresses, copie/QR, guide « Comment l'utiliser / me connecter »
+  (clients MQTT Android/desktop, `mosquitto_pub/sub`), révélation/rotation via
+  `SecretReveal` et effacement au changement de route/tenant/déconnexion. Le
+  bouton **Administration Artemis** (SSO court vers la console, page `sso.html`
+  servie par le courtier) est le seul lien vers la console Artemis et n'est
+  rendu et autorisé que pour les admins ; un utilisateur `user` ne voit que
+  l'interface simple et ses instructions de connexion.
 - **Runtime (gestion Artemis)** : les comptes console sont créés/réinitialisés et
   supprimés via l'API de gestion du courtier exposée en loopback dans le
   conteneur (Jolokia HTTP `127.0.0.1:8161`, opérations `addUser`/`removeUser`),

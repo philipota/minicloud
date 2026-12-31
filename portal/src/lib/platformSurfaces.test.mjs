@@ -298,7 +298,6 @@ test("Portal shared services and new surfaces are wired", () => {
     "meetingEditExpiryEdited",
     "buildMeetEditDraft",
     "updateSharedMeeting",
-    "Ouvrir MiniCloud Message Broker",
     "Console Artemis",
     "shared/broker/use",
     "brokerCredential",
@@ -307,7 +306,7 @@ test("Portal shared services and new surfaces are wired", () => {
     assert.ok(services.includes(marker), `PlatformServicesScreen.svelte missing ${marker}`);
   }
   assert.ok(services.includes('actions.clearPlatformSecrets') && services.includes('onMount'), "one-time secrets must be cleared on service change/unmount");
-  assert.ok(services.includes("serviceAdminAllowed") && services.includes("serviceAdminTarget"), "service surfaces must gate admin links with server-provided admin metadata");
+  assert.ok(services.includes("serviceAdminTarget"), "service surfaces must gate admin links with server-provided admin metadata");
   assert.ok(services.includes("Administration Artemis") && services.includes("Administration Snikket"), "admin links must be modeled for Artemis and Snikket");
   const chatPanel = readFileSync(new URL("./components/service-detail/ChatServicePanel.svelte", import.meta.url), "utf8");
   assert.ok(chatPanel.includes("adminTarget.kind === \"link\"") && chatPanel.includes("Administration Snikket"), "Chat admin link must be conditional");
@@ -326,7 +325,7 @@ test("Message Broker panel exposes one-time Artemis credentials and rotation via
     "rotateBrokerPassword",
     "clearBrokerCredential",
     "SecretReveal",
-    "Ouvrir MiniCloud Message Broker",
+    "Administration Artemis",
     "Rotationner le mot de passe",
     "shared/broker/use",
     "messaging/broker",

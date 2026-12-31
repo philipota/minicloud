@@ -485,7 +485,7 @@ func (b *Backend) putAccount(ctx context.Context, externalID string, req account
 	return b.saveStateLocked()
 }
 
-func (b *Backend) issuePortalLoginLink(ctx context.Context, externalID string) (string, error) {
+func (b *Backend) issuePortalLoginLink(ctx context.Context, externalID string, admin bool) (string, error) {
 	b.mu.Lock()
 	if !safeLine(externalID, 512) {
 		b.mu.Unlock()
@@ -510,10 +510,22 @@ func (b *Backend) issuePortalLoginLink(ctx context.Context, externalID string) (
 		return "", errForbidden("compte Chat désactivé")
 	}
 	role := "prosody:registered"
-	if user.Role == "prosody:admin" || account.IsAdmin {
+	if admin || user.Role == "prosody:admin" || account.IsAdmin {
 		role = "prosody:admin"
 	}
-	return b.snikket.portalLoginURL(ctx, jid, role)
+	link, err := b.snikket.portalLoginURL(ctx, jid, role)
+	if err != nil {
+		return "", err
+	}
+	if admin {
+		parsed, perr := url.Parse(link)
+		if perr != nil || parsed.Host == "" || parsed.Path != "/login_result" {
+			return "", errInvalid("lien SSO portail invalide")
+		}
+		parsed.Path = PlatformAdminLoginPath
+		return parsed.String(), nil
+	}
+	return link, nil
 }
 
 func (b *Backend) disableAccount(ctx context.Context, externalID string) error {
@@ -761,14 +773,18 @@ func (b *Backend) serveAccounts(w http.ResponseWriter, r *http.Request, path []s
 			methodNotAllowed(w)
 			return
 		}
+		admin := false
 		if r.ContentLength != 0 {
-			var payload map[string]any
+			var payload struct {
+				Admin bool `json:"admin"`
+			}
 			if err := decodeBody(r, &payload); err != nil {
 				writeError(w, http.StatusUnprocessableEntity, "requête JSON invalide")
 				return
 			}
+			admin = payload.Admin
 		}
-		link, err := b.issuePortalLoginLink(r.Context(), path[0])
+		link, err := b.issuePortalLoginLink(r.Context(), path[0], admin)
 		if err != nil {
 			writeBackendError(w, err)
 			return

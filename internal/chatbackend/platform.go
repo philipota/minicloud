@@ -82,6 +82,10 @@ const (
 	// MiniCloud Identity -> Snikket web portal login bridge.
 	PlatformPortalSSOModulePath = "/etc/prosody/modules/mod_minicloud_portal_sso.lua"
 	PlatformPortalSSOConfigPath = "/snikket/prosody/zz-minicloud-sso.cfg.lua"
+	// PlatformAdminLoginPath is the same-origin nginx bridge that redeems a
+	// one-time Snikket portal login link and then lands on /admin/.
+	PlatformAdminLoginPath = "/minicloud-admin"
+	platformAdminLoginFile = "/etc/nginx/minicloud-admin.html"
 
 	platformPortalInternalPort = 5765
 )
@@ -402,6 +406,13 @@ const SnikketProxyStartupConfig = `server {
 
     root /var/www/html;
 
+    location = /minicloud-admin {
+        root /etc/nginx;
+        try_files /minicloud-admin.html =404;
+        default_type text/html;
+        add_header Cache-Control "no-store" always;
+        add_header Referrer-Policy "no-referrer" always;
+    }
     location / {
         try_files $uri /static/$uri @portal;
     }
@@ -625,6 +636,66 @@ module:provides("http", {
 
 const platformPortalSSOConfig = `VirtualHost (ENV_SNIKKET_DOMAIN)
 modules_enabled:append { "minicloud_portal_sso" };
+-- Corvus terminates public TLS and re-originates a separate TLS leg to
+-- Prosody, so SCRAM channel binding (tls-exporter) can never match the
+-- client's outer TLS session. Do not advertise *-PLUS mechanisms; XMPP
+-- clients fall back to SCRAM-SHA-1 over their verified TLS stream.
+disable_sasl_mechanisms = { "PLAIN", "OAUTHBEARER", "SCRAM-SHA-1-PLUS" };
+`
+
+// platformChatAdminLoginPage redeems a one-time Snikket portal login link with
+// same-origin credential cookies, then opens the Snikket admin panel directly.
+// The authorization code is bound to the admin OAuth2 role by Prosody SSO.
+const platformChatAdminLoginPage = `<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="referrer" content="no-referrer">
+    <title>Administration Snikket</title>
+  </head>
+  <body>
+    <p>Connexion à l'administration Snikket en cours…</p>
+    <script>
+      (async function () {
+        var params = new URLSearchParams(window.location.search);
+        var code = params.get("code") || "";
+        window.history.replaceState(null, "", "/minicloud-admin");
+        if (!code) {
+          document.body.textContent = "Lien de connexion Administration Snikket invalide ou expiré. Rouvrez le service depuis le portail MiniCloud.";
+          return;
+        }
+        try {
+          var page = await fetch("/login_result?code=" + encodeURIComponent(code), {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store"
+          });
+          if (!page.ok) throw new Error("login_result");
+          var html = await page.text();
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var form = doc.querySelector("#login-link-form") || doc.querySelector("form[action='/login_result']");
+          if (!form) throw new Error("form");
+          var body = new URLSearchParams();
+          for (var i = 0; i < form.elements.length; i++) {
+            var el = form.elements[i];
+            if (el.name) body.append(el.name, el.value || "");
+          }
+          var posted = await fetch("/login_result", {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: body.toString()
+          });
+          if (!posted.ok) throw new Error("login");
+          window.location.replace("/admin/");
+        } catch (err) {
+          document.body.textContent = "Connexion à l'administration Snikket impossible. Rouvrez le service depuis le portail MiniCloud.";
+        }
+      })();
+    </script>
+  </body>
+</html>
 `
 
 // PlatformContainerSpec returns the hardened standard pod spec for the shared
@@ -793,6 +864,7 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey, ss
 				},
 				Files: []cloudruntime.FileMount{
 					{Path: "/etc/nginx/templates/startup", Content: SnikketProxyStartupConfig, Mode: 0o644},
+					{Path: platformAdminLoginFile, Content: platformChatAdminLoginPage, Mode: 0o644},
 				},
 				CPUMillicores: 100,
 				MemoryMB:      128,

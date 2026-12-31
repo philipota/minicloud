@@ -304,6 +304,17 @@ func (a *ChatAdapter) IssueCredential(ctx context.Context, account Account) (Cha
 // to the Snikket web portal for an existing account. The URL contains a
 // single-use authorization code and must only be used in a no-store redirect.
 func (a *ChatAdapter) PortalLoginURL(ctx context.Context, account Account) (string, error) {
+	return a.portalLoginURL(ctx, account, false)
+}
+
+// PortalAdminLoginURL asks the Chat backend for a short-lived admin login link
+// that lands on the Snikket administration panel instead of the account home.
+// The MiniCloud server authorizes the admin role before requesting it.
+func (a *ChatAdapter) PortalAdminLoginURL(ctx context.Context, account Account) (string, error) {
+	return a.portalLoginURL(ctx, account, true)
+}
+
+func (a *ChatAdapter) portalLoginURL(ctx context.Context, account Account, admin bool) (string, error) {
 	if err := validateAccount(ServiceChat, account); err != nil {
 		return "", err
 	}
@@ -315,13 +326,21 @@ func (a *ChatAdapter) PortalLoginURL(ctx context.Context, account Account) (stri
 	var out struct {
 		URL string `json:"url"`
 	}
-	if err := a.svc.doJSON(ctx, http.MethodPost, a.svc.accountPath(strings.TrimSpace(account.ExternalID))+"/portal-login", nil, &out); err != nil {
+	var payload any
+	if admin {
+		payload = map[string]any{"admin": true}
+	}
+	if err := a.svc.doJSON(ctx, http.MethodPost, a.svc.accountPath(strings.TrimSpace(account.ExternalID))+"/portal-login", payload, &out); err != nil {
 		return "", err
 	}
 	link := strings.TrimSpace(out.URL)
+	expectedPath := "/login_result"
+	if admin {
+		expectedPath = "/minicloud-admin"
+	}
 	parsed, perr := url.Parse(link)
 	if perr != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
-		parsed.User != nil || parsed.Fragment != "" || parsed.Path != "/login_result" ||
+		parsed.User != nil || parsed.Fragment != "" || parsed.Path != expectedPath ||
 		strings.TrimSpace(parsed.Query().Get("code")) == "" {
 		return "", errors.New("chat: lien SSO portail invalide")
 	}

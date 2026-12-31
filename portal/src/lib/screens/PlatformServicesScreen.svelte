@@ -4,7 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import StatusTag from "../components/StatusTag.svelte";
-  import { isResolvedEndpoint, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget, serviceAdminAllowed, serviceAdminTarget } from "../serviceAccess";
+  import { isResolvedEndpoint, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget, serviceAdminTarget } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -68,9 +68,6 @@
     return labels;
   }
   function serviceCardTarget(svc: any) {
-    if (svc.id === "broker" && !serviceAdminAllowed(app, "broker")) {
-      return { kind: "route" as const, route: "/platform/services?service=broker", label: "Gérer mon accès" };
-    }
     return serviceAccessTarget(svc, app);
   }
   function serviceName(id: string) {

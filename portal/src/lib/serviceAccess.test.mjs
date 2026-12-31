@@ -53,12 +53,20 @@ test("service access targets cover all shared services including ntfy SSO", () =
   assert.equal(vpn.kind, "route");
   assert.equal(vpn.route, "/vpn");
   assert.equal(vpn.label, serviceAccessLabel("vpn"));
-  for (const [id, href] of [["chat", "https://chat.example"], ["drive", "https://drive.example"], ["git", "https://git.example"]]) {
+  for (const [id, href] of [["drive", "https://drive.example"], ["git", "https://git.example"]]) {
     const target = serviceAccessTarget({ id, endpoints: [href] }, {});
     assert.equal(target.kind, "link");
     assert.equal(target.href, href);
     assert.equal(target.label, serviceAccessLabel(id));
   }
+  const chatTarget = serviceAccessTarget({ id: "chat", endpoints: ["https://chat.example"] }, {});
+  assert.equal(chatTarget.kind, "route");
+  assert.equal(chatTarget.route, "/platform/services?service=chat");
+  assert.equal(chatTarget.label, serviceAccessLabel("chat"));
+  const brokerTarget = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.example"] }, {});
+  assert.equal(brokerTarget.kind, "route");
+  assert.equal(brokerTarget.route, "/platform/services?service=broker");
+  assert.equal(brokerTarget.label, serviceAccessLabel("broker"));
   const db = serviceAccessTarget({ id: "dbstudio", endpoints: ["https://db.example"] }, { dbstudio: { effectiveUrl: "https://db.effective.example" } });
   assert.equal(db.href, "https://db.effective.example");
   assert.equal(db.label, serviceAccessLabel("dbstudio"));
@@ -94,18 +102,19 @@ test("MiniCloud Meet access routes to the meetings screen instead of the raw end
   assert.equal(target.href, undefined);
 });
 
-test("MiniCloud Message Broker access links to the resolved console endpoint", () => {
+test("MiniCloud Message Broker access opens the simple MiniCloud panel", () => {
   const target = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.acme.example.test"] }, {});
-  assert.equal(target.kind, "link");
-  assert.equal(target.href, "https://broker.acme.example.test");
+  assert.equal(target.kind, "route");
+  assert.equal(target.route, "/platform/services?service=broker");
+  assert.equal(target.href, undefined);
   assert.equal(target.label, "Ouvrir MiniCloud Message Broker");
-  const withTenant = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.acme.example.test"] }, { tenant: { name: "acme" } });
-  assert.equal(withTenant.kind, "link");
-  assert.equal(withTenant.href, "/api/v1/tenants/acme/shared-services/broker/sso");
+  const withTenant = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.acme.example.test"] }, { tenant: { name: "acme" }, me: { brokerAdmin: true } });
+  assert.equal(withTenant.kind, "route");
+  assert.equal(withTenant.route, "/platform/services?service=broker");
   assert.equal(withTenant.label, "Ouvrir MiniCloud Message Broker");
-  const unavailable = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.{tenantUid}.{internalDomain}"] }, {});
-  assert.equal(unavailable.kind, "none");
-  assert.equal(unavailable.label, "MiniCloud Message Broker indisponible");
+  const placeholder = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.{tenantUid}.{internalDomain}"] }, {});
+  assert.equal(placeholder.kind, "route");
+  assert.equal(placeholder.route, "/platform/services?service=broker");
 });
 
 test("service links reject unresolved placeholders and use concrete Drive resources", () => {
@@ -119,7 +128,9 @@ test("service links reject unresolved placeholders and use concrete Drive resour
   const drive = serviceAccessTarget({ id: "drive", endpoints: ["https://drive.minicloud.example.test"] }, {}, driveResource);
   assert.equal(drive.href, "https://drive.homelab.example.test");
   const chat = serviceAccessTarget({ id: "chat", endpoints: ["https://chat.minicloud.example.test"] }, { tenant: { name: "homelab" } });
-  assert.equal(chat.href, "/api/v1/tenants/homelab/shared-services/chat/sso");
+  assert.equal(chat.kind, "route");
+  assert.equal(chat.route, "/platform/services?service=chat");
+  assert.equal(chat.href, undefined);
   assert.equal(chat.label, "Ouvrir MiniCloud Chat");
 });
 
@@ -181,7 +192,9 @@ test("service admin links are gated by server-provided canAdmin/adminUrl metadat
   assert.equal(serviceAdminAllowed({ me: { brokerAdmin: true } }, "broker"), true);
   assert.equal(serviceAdminAllowed({ me: { chatAdmin: true } }, "chat"), true);
   assert.equal(serviceAdminAllowed({ me: { brokerAdmin: false } }, "broker"), false);
-  // serviceAccessTarget itself remains unchanged for existing callers/tests.
-  const legacy = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.acme.example.test"] }, { tenant: { name: "acme" } });
-  assert.equal(legacy.href, "/api/v1/tenants/acme/shared-services/broker/sso");
+  // The admin link stays the only Artemis console entry; Ouvrir opens the panel route.
+  const legacy = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.acme.example.test"] }, { tenant: { name: "acme" }, me: { brokerAdmin: true } });
+  assert.equal(legacy.kind, "route");
+  assert.equal(legacy.route, "/platform/services?service=broker");
+  assert.equal(serviceAdminTarget({ tenant: { name: "acme" }, sharedAccess: [{ serviceId: "broker", canAdmin: true, adminUrl: "/api/v1/tenants/acme/shared-services/broker/sso" }] }, "broker").href, "/api/v1/tenants/acme/shared-services/broker/sso");
 });

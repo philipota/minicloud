@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   BROKER_SERVICE_SECTION_ID,
+  CHAT_SERVICE_SECTION_ID,
   MEET_MEETINGS_SECTION_ID,
   navigateServiceTarget,
   normalizeRoutePath,
@@ -202,4 +203,29 @@ test("Broker access route focuses the broker service panel instead of a same-rou
   assert.ok(brokerPanel.includes('tabindex="-1"'), "broker panel must be programmatically focusable");
   assert.ok(brokerPanel.includes('role="region"'), "broker panel must be an accessible region");
   assert.ok(brokerPanel.includes(".broker-service-section:focus"), "broker panel must show a visible focus ring");
+});
+
+test("Chat access route focuses the chat simple panel", () => {
+  assert.equal(serviceSectionIdForRoute("/platform/services?service=chat"), CHAT_SERVICE_SECTION_ID);
+  const target = serviceAccessTarget({ id: "chat", endpoints: ["https://chat.example.test"] }, { tenant: { name: "acme" } });
+  assert.equal(target.kind, "route");
+  assert.equal(target.route, "/platform/services?service=chat");
+  assert.equal(target.label, "Ouvrir MiniCloud Chat");
+  const element = fakeMeetingsElement();
+  const doc = {
+    /** @param {string} id */
+    getElementById(id) { return id === CHAT_SERVICE_SECTION_ID ? element : null; },
+  };
+  const outcome = navigateServiceTarget({ navigate() { assert.fail("same-route chat action must not navigate"); } }, target, "/platform/services?service=chat", {
+    document: doc,
+    schedule: () => assert.fail("already mounted chat panel must be revealed immediately"),
+  });
+  assert.equal(outcome, "focused");
+  assert.deepEqual(element.scrolled, [{ behavior: "smooth", block: "start" }]);
+  assert.equal(element.focused.length, 1, "chat service panel receives focus");
+  const chatPanel = read("./components/service-detail/ChatServicePanel.svelte");
+  assert.ok(chatPanel.includes("id={CHAT_SERVICE_SECTION_ID}"));
+  assert.ok(chatPanel.includes('tabindex="-1"'));
+  assert.ok(chatPanel.includes('role="region"'));
+  assert.ok(chatPanel.includes(".chat-service-section:focus"));
 });

@@ -392,7 +392,12 @@ func (s *Server) handleSharedChatPortalLogin(w http.ResponseWriter, r *http.Requ
 		sharedChatUpstreamError(w, err)
 		return
 	}
-	link, err := adapter.PortalLoginURL(r.Context(), acc)
+	var link string
+	if adminOnly {
+		link, err = adapter.PortalAdminLoginURL(r.Context(), acc)
+	} else {
+		link, err = adapter.PortalLoginURL(r.Context(), acc)
+	}
 	if err != nil {
 		sharedChatUpstreamError(w, err)
 		return

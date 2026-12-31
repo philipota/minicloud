@@ -279,11 +279,12 @@ Documentation complète : [docs/](README.md)
   liste (`?includeExpired=true` réservé à `settings/manage`), purgées par un
   nettoyage idempotent (`POST .../meet/meetings/cleanup` et maintenance) et
   masquées côté portail dès `expiresAt`.
-- **MiniCloud Chat & Git privé** : Chat expose une interface simple (état,
-  JID, endpoints web/WebSocket/BOSH, mot de passe applicatif à usage unique,
-  copie/QR et guide clients) et un lien **Administration Snikket** autorisé
-  côté serveur uniquement pour `shared/chat/admin`, le rôle applicatif admin
-  Chat ou un admin tenant. Git/Forgejo est entièrement privé par défaut
+- **MiniCloud Chat & Git privé** : le bouton **Ouvrir MiniCloud Chat** ouvre
+  le panneau simple MiniCloud (état, JID, endpoints web/WebSocket/BOSH, mot de
+  passe applicatif à usage unique, copie/QR et guide clients), avec un lien
+  **Ouvrir le portail Snikket** pour le compte web et un lien **Administration
+  Snikket** (arrivée directe sur `/admin/`) autorisé côté serveur uniquement
+  pour `shared/chat/admin`, le rôle applicatif admin Chat ou un admin tenant. Git/Forgejo est entièrement privé par défaut
   (`REQUIRE_SIGNIN_VIEW=true`, `DEFAULT_PRIVATE=private`,
   `FORCE_PRIVATE=true`, visibilité privée des utilisateurs/organisations,
   création d'organisation restreinte) ; à chaque `Apply` avec `spec.admin`,
@@ -304,9 +305,11 @@ Documentation complète : [docs/](README.md)
   dans les listes, l'audit, les logs ou les erreurs. Les opérations par compte
   sont sérialisées et les erreurs backend sont expurgées. Le panneau simple
   expose les endpoints MQTT/WSS/AMQP publiés par la ressource, un résumé
-  files/topics/adresses, copie/QR et guide client ; le lien **Administration
-  Artemis** et le SSO console à ticket court sont réservés aux admins
-  (`shared/broker/admin`, rôle applicatif admin Broker ou `owner`). Les jetons
+  files/topics/adresses, copie/QR et guide client ; le bouton **Ouvrir
+  MiniCloud Message Broker** ouvre ce panneau simple pour tous, tandis que le
+  lien **Administration Artemis** et le SSO console à ticket court sont
+  réservés aux admins (`shared/broker/admin`, rôle applicatif admin Broker ou
+  `owner`). Les jetons
   de service principal n'ont pas accès à ces comptes personnels.
 - **MiniCloud Database Studio** (`shared/dbstudio/use` + `databases/read`) :
   service déployé par MiniCloud via la ressource managée `dbstudio/studio`

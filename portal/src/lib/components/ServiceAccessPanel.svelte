@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import StatusTag from "./StatusTag.svelte";
   import LoadingState from "./LoadingState.svelte";
-  import { SHARED_SERVICE_ORDER, SHARED_SERVICE_SHORT_LABELS, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget, serviceAdminAllowed, serviceAdminTarget } from "../serviceAccess";
+  import { SHARED_SERVICE_ORDER, SHARED_SERVICE_SHORT_LABELS, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget, serviceAdminTarget } from "../serviceAccess";
   let { ctrl, service = "", resource = undefined }: { ctrl: any; service?: string; resource?: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -26,9 +26,7 @@
           svc,
           access,
           allowed: serviceAccessAllowed(access),
-          target: svc.id === "broker" && !serviceAdminAllowed(app, "broker")
-            ? { kind: "route" as const, route: "/platform/services?service=broker", label: "Gérer mon accès" }
-            : serviceAccessTarget(svc, app, resource),
+          target: serviceAccessTarget(svc, app, resource),
           adminTarget: serviceAdminTarget(app, svc.id),
         };
       });

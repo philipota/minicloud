@@ -205,8 +205,11 @@ Précisions utiles :
   passe unique, `clientPort: 5223`, `directTls: true`, `portalUrl`, URLs
   BOSH/WebSocket) ; métadonnées persistantes via `GET .../chat/me`, mot de passe
   applicatif via `POST .../chat/application-password` (affiché une seule fois),
-  SSO via `GET .../chat/sso` et lien admin serveur via `GET .../chat/admin`
-  (`shared/chat/admin`, rôle app admin Chat ou admin tenant). Le mode embarqué déploie la stack Snikket dans un pod
+  SSO via `GET .../chat/sso` (bouton **Ouvrir le portail Snikket**) et lien admin
+  serveur via `GET .../chat/admin` (`shared/chat/admin`, rôle app admin Chat ou
+  admin tenant), qui passe par la passerelle `/minicloud-admin` puis ouvre
+  directement `/admin/`. Le bouton **Ouvrir MiniCloud Chat** ouvre le panneau
+  simple `/platform/services?service=chat`. Le mode embarqué déploie la stack Snikket dans un pod
   `minicloud-sidecar chat-backend` avec web sur `127.0.0.1:18092`, API TLS sur
   `127.0.0.1:18094`, c2s direct TLS sur `127.0.0.1:18093` et stream public
   Corvus 5223/TLS direct + SRV XEP-0368 et hôtes `groups.chat`/`share.chat`.
@@ -249,7 +252,8 @@ Précisions utiles :
   publiés (MQTT/WSS/AMQP) et un résumé files/topics/adresses ; le SSO console
   (`GET .../broker/sso`), la liste `accounts` et le lien **Administration
   Artemis** sont réservés aux admins (`shared/broker/admin`, rôle app admin
-  Broker ou `owner`). Sans ressource exploitable : `/me` renvoie
+  Broker ou `owner`) ; **Ouvrir MiniCloud Message Broker** ouvre pour tous le
+  panneau simple `/platform/services?service=broker`. Sans ressource exploitable : `/me` renvoie
   `available: false`/`Unavailable`, révélation/rotation `503` et aucun compte
   n'est créé. Le champ `spec.consoleHost` (distinct de `host`, contrôlé à
   l'admission et globalement unique) expose la console (`broker.<domain>)` ;
