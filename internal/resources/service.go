@@ -80,6 +80,7 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 	if err != nil {
 		return fmt.Errorf("consoleHost invalide: %w", err)
 	}
+	public := strings.EqualFold(strings.TrimSpace(spec.Exposure), "public")
 	if consoleHost != "" {
 		isBroker := strings.EqualFold(strings.TrimSpace(desired.Provider), "messaging") &&
 			(strings.EqualFold(strings.TrimSpace(desired.Type), "broker") ||
@@ -87,6 +88,9 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 				strings.EqualFold(strings.TrimSpace(desired.Type), "artemis"))
 		if !isBroker {
 			return errors.New("consoleHost réservé aux ressources messaging/broker")
+		}
+		if !public {
+			return errors.New("consoleHost requiert exposure public")
 		}
 		if consoleHost == host {
 			return errors.New("consoleHost doit être distinct de host")
@@ -98,7 +102,6 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 	internalDomain := s.edgeInternalDomain
 	allowPlatformOverlap := s.edgeAllowPlatformDomainOverlap
 	s.edgePolicyMu.RUnlock()
-	public := strings.EqualFold(strings.TrimSpace(spec.Exposure), "public")
 	if edgeEnabled && public && host == "" {
 		return errors.New("hôte requis pour une ressource publique")
 	}

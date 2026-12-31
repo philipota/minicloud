@@ -219,6 +219,10 @@ func platformResourceEndpoint(serviceID string, resources []domain.Resource) str
 			return ""
 		}
 		spec := architectureSpecMap(res)
+		exposure, _ := spec["exposure"].(string)
+		if !strings.EqualFold(strings.TrimSpace(exposure), "public") {
+			return ""
+		}
 		host := ""
 		if value, ok := spec["consoleHost"].(string); ok {
 			host = strings.TrimSpace(value)

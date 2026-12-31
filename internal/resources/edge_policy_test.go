@@ -183,6 +183,7 @@ func TestEdgePolicyValidatesBrokerConsoleHostAdmission(t *testing.T) {
 	}
 
 	check(`{"exposure":"public","host":"mqtt.acme.example","consoleHost":"broker.acme.example"}`, "")
+	check(`{"exposure":"private","host":"mqtt-private.acme.example","consoleHost":"broker-private.acme.example"}`, "exposure public")
 	check(`{"exposure":"public","host":"mqtt2.acme.example","consoleHost":"cloud.example.test"}`, "plateforme")
 	check(`{"exposure":"public","host":"mqtt3.acme.example","consoleHost":"broker.globex.example"}`, "domaine")
 	check(`{"exposure":"public","host":"mqtt4.acme.example","consoleHost":"mqtt4.acme.example"}`, "distinct")

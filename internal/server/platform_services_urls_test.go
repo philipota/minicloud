@@ -264,9 +264,14 @@ func TestSharedMeetJoinURLUsesPlatformDomainAndCustomEndpoint(t *testing.T) {
 
 func TestPlatformBrokerResourceEndpointRequiresUsableConsoleHostResource(t *testing.T) {
 	ok := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}
-	withConsole := domain.Resource{Provider: "messaging", Type: "broker", Status: ok, Spec: []byte(`{"host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`)}
+	withConsole := domain.Resource{Provider: "messaging", Type: "broker", Status: ok, Spec: []byte(`{"exposure":"public","host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`)}
 	if got := platformResourceEndpoint("broker", []domain.Resource{withConsole}); got != "https://broker.acme.example.test" {
 		t.Fatalf("broker consoleHost endpoint=%q", got)
+	}
+	privateConsole := withConsole
+	privateConsole.Spec = []byte(`{"exposure":"private","host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`)
+	if got := platformResourceEndpoint("broker", []domain.Resource{privateConsole}); got != "" {
+		t.Fatalf("private broker consoleHost must not resolve an endpoint: %q", got)
 	}
 	withoutConsole := domain.Resource{Provider: "messaging", Type: "broker", Status: ok, Spec: []byte(`{"host":"broker.acme.example.test"}`)}
 	if got := platformResourceEndpoint("broker", []domain.Resource{withoutConsole}); got != "" {
