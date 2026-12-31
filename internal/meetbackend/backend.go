@@ -40,7 +40,10 @@ const (
 	reservationDurationSeconds = 10 * 365 * 24 * 60 * 60
 )
 
-var meetingRoomRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$`)
+var (
+	meetingRoomRE    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$`)
+	lobbyRequestIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+)
 
 // Config configures the Meet backend HTTP service.
 type Config struct {
@@ -91,13 +94,47 @@ type stateData struct {
 	Revoked  map[string]time.Time  `json:"revokedRooms"`
 }
 
+// LobbyRequest is one guest waiting in the Prosody persistent lobby of a room.
+// It contains no credentials; ID is the opaque lobby occupant resource.
+type LobbyRequest struct {
+	ID          string    `json:"id"`
+	RequestID   string    `json:"requestId"`
+	Name        string    `json:"name,omitempty"`
+	Nick        string    `json:"nick,omitempty"`
+	RequestedAt time.Time `json:"requestedAt"`
+}
+
+// lobbyReport is the Prosody-synchronised view of one waiting guest.
+type lobbyReport struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	Nick string `json:"nick,omitempty"`
+}
+
+type lobbySyncRequest struct {
+	Rooms map[string][]lobbyReport `json:"rooms"`
+}
+
+type lobbyAction struct {
+	RequestID string `json:"requestId"`
+	Action    string `json:"action"`
+}
+
+type lobbySyncResponse struct {
+	Actions map[string][]lobbyAction `json:"actions"`
+}
+
 // Backend owns the persisted account/room state. All mutations are serialised
-// by mu.
+// by mu. Lobby moderation state is ephemeral and synchronised by Prosody.
 type Backend struct {
 	cfg   Config
 	mu    sync.Mutex
 	state stateData
 	now   func() time.Time
+
+	lobbyRequests map[string]map[string]LobbyRequest
+	lobbyResolved map[string]map[string]bool
+	lobbyActions  map[string]map[string]string
 }
 
 // New validates cfg, creates the data directory and loads (or initialises) the
@@ -140,7 +177,13 @@ func New(cfg Config) (*Backend, error) {
 			return nil, fmt.Errorf("meetbackend: répertoire état: %w", err)
 		}
 	}
-	b := &Backend{cfg: cfg, now: func() time.Time { return now().UTC() }}
+	b := &Backend{
+		cfg:           cfg,
+		now:           func() time.Time { return now().UTC() },
+		lobbyRequests: map[string]map[string]LobbyRequest{},
+		lobbyResolved: map[string]map[string]bool{},
+		lobbyActions:  map[string]map[string]string{},
+	}
 	if err := b.loadState(); err != nil {
 		return nil, err
 	}
@@ -445,12 +488,19 @@ func (b *Backend) putPolicy(room string, req policyRequest) (RoomPolicy, error) 
 	return policy, nil
 }
 
+func (b *Backend) clearLobbyRoomLocked(room string) {
+	delete(b.lobbyRequests, room)
+	delete(b.lobbyResolved, room)
+	delete(b.lobbyActions, room)
+}
+
 func (b *Backend) revokeRoom(room string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !meetingRoomRE.MatchString(room) {
 		return errInvalid("nom de salle invalide")
 	}
+	b.clearLobbyRoomLocked(room)
 	if b.state.Revoked == nil {
 		b.state.Revoked = map[string]time.Time{}
 	}
@@ -578,12 +628,158 @@ func (b *Backend) checkRooms(rooms []string) roomsCheckResponse {
 				ExpiresAt:        policy.ExpiresAt,
 				ExpiresAtEpoch:   policy.ExpiresAt.Unix(),
 			}
+		default:
+			b.clearLobbyRoomLocked(room)
 		}
 	}
 	sort.Strings(out.Revoked)
 	sort.Strings(out.Expired)
 	sort.Strings(out.Missing)
 	return out
+}
+
+func sanitizeLobbyText(value string) string {
+	value = strings.TrimSpace(value)
+	if !safeLine(value, 255) {
+		return ""
+	}
+	return value
+}
+
+// syncLobby replaces the authoritative waiting list with the latest Prosody
+// observation and returns queued moderation actions to apply. Resolved
+// requests stay hidden until the guest disappears from the reported lobby.
+func (b *Backend) syncLobby(req lobbySyncRequest) lobbySyncResponse {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := lobbySyncResponse{Actions: map[string][]lobbyAction{}}
+	newRequests := map[string]map[string]LobbyRequest{}
+	newResolved := map[string]map[string]bool{}
+	now := b.now()
+	for rawRoom, reports := range req.Rooms {
+		room := strings.TrimSpace(rawRoom)
+		if !meetingRoomRE.MatchString(room) {
+			continue
+		}
+		if _, status := b.roomStateLocked(room); status != roomActive {
+			continue
+		}
+		reported := map[string]bool{}
+		requests := map[string]LobbyRequest{}
+		resolved := map[string]bool{}
+		for _, report := range reports {
+			id := strings.TrimSpace(report.ID)
+			if !lobbyRequestIDRE.MatchString(id) || reported[id] {
+				continue
+			}
+			reported[id] = true
+			if b.lobbyResolved[room][id] {
+				resolved[id] = true
+				continue
+			}
+			existing, ok := b.lobbyRequests[room][id]
+			if !ok {
+				existing = LobbyRequest{ID: id, RequestID: id, RequestedAt: now}
+			}
+			existing.ID = id
+			existing.RequestID = id
+			existing.Name = sanitizeLobbyText(report.Name)
+			existing.Nick = sanitizeLobbyText(report.Nick)
+			if existing.Name == "" && existing.Nick == "" {
+				existing.Nick = id
+			}
+			requests[id] = existing
+		}
+		if queued := b.lobbyActions[room]; len(queued) > 0 {
+			ids := make([]string, 0, len(queued))
+			for id := range queued {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			for _, id := range ids {
+				if !reported[id] {
+					continue
+				}
+				if _, present := b.lobbyRequests[room][id]; !present && !b.lobbyResolved[room][id] {
+					continue
+				}
+				out.Actions[room] = append(out.Actions[room], lobbyAction{RequestID: id, Action: queued[id]})
+			}
+		}
+		if len(requests) > 0 {
+			newRequests[room] = requests
+		}
+		if len(resolved) > 0 {
+			newResolved[room] = resolved
+		}
+	}
+	b.lobbyRequests = newRequests
+	b.lobbyResolved = newResolved
+	b.lobbyActions = map[string]map[string]string{}
+	return out
+}
+
+func (b *Backend) activeRoomOrErrorLocked(room string) error {
+	if !meetingRoomRE.MatchString(room) {
+		return errNotFound("salle introuvable")
+	}
+	_, status := b.roomStateLocked(room)
+	switch status {
+	case roomRevoked:
+		return errForbidden("salle révoquée")
+	case roomExpired:
+		return errForbidden("salle expirée")
+	case roomMissing:
+		return errNotFound("salle introuvable")
+	default:
+		return nil
+	}
+}
+
+func (b *Backend) listLobby(room string) ([]LobbyRequest, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.activeRoomOrErrorLocked(room); err != nil {
+		return nil, err
+	}
+	requests := make([]LobbyRequest, 0, len(b.lobbyRequests[room]))
+	for _, req := range b.lobbyRequests[room] {
+		requests = append(requests, req)
+	}
+	sort.Slice(requests, func(i, j int) bool {
+		if !requests[i].RequestedAt.Equal(requests[j].RequestedAt) {
+			return requests[i].RequestedAt.Before(requests[j].RequestedAt)
+		}
+		return requests[i].ID < requests[j].ID
+	})
+	return requests, nil
+}
+
+func (b *Backend) queueLobbyAction(room, requestID, action string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.activeRoomOrErrorLocked(room); err != nil {
+		return err
+	}
+	if !lobbyRequestIDRE.MatchString(requestID) {
+		return errNotFound("demande de lobby introuvable")
+	}
+	if action != "approve" && action != "deny" {
+		return errInvalid("action de lobby invalide")
+	}
+	if _, ok := b.lobbyRequests[room][requestID]; !ok {
+		return errNotFound("demande de lobby introuvable")
+	}
+	if b.lobbyActions[room] == nil {
+		b.lobbyActions[room] = map[string]string{}
+	}
+	if b.lobbyResolved[room] == nil {
+		b.lobbyResolved[room] = map[string]bool{}
+	}
+	b.lobbyActions[room][requestID] = action
+	b.lobbyResolved[room][requestID] = true
+	delete(b.lobbyRequests[room], requestID)
+	return nil
 }
 
 type apiError struct {
@@ -701,6 +897,27 @@ func (b *Backend) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"room": path[1], "revoked": true})
+	case len(path) == 3 && path[0] == "rooms" && path[2] == "lobby":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w)
+			return
+		}
+		requests, err := b.listLobby(path[1])
+		if err != nil {
+			writeBackendError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"room": path[1], "requests": requests})
+	case len(path) == 5 && path[0] == "rooms" && path[2] == "lobby" && (path[4] == "approve" || path[4] == "deny"):
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w)
+			return
+		}
+		if err := b.queueLobbyAction(path[1], path[3], path[4]); err != nil {
+			writeBackendError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"room": path[1], "requestId": path[3], "action": path[4]})
 	default:
 		writeError(w, http.StatusNotFound, "route introuvable")
 	}
@@ -866,6 +1083,29 @@ func (b *Backend) serveInternal(w http.ResponseWriter, r *http.Request, path []s
 			return
 		}
 		writeJSON(w, http.StatusOK, b.checkRooms(req.Rooms))
+	case len(path) == 2 && path[0] == "lobby" && path[1] == "sync":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w)
+			return
+		}
+		var req lobbySyncRequest
+		if err := decodeBody(r, &req); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "requête JSON invalide")
+			return
+		}
+		if len(req.Rooms) > 1000 {
+			writeError(w, http.StatusUnprocessableEntity, "trop de salles")
+			return
+		}
+		total := 0
+		for _, reports := range req.Rooms {
+			total += len(reports)
+		}
+		if total > 10000 {
+			writeError(w, http.StatusUnprocessableEntity, "trop de demandes de lobby")
+			return
+		}
+		writeJSON(w, http.StatusOK, b.syncLobby(req))
 	default:
 		writeError(w, http.StatusNotFound, "route introuvable")
 	}

@@ -11,19 +11,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/sharedservices"
 )
 
 type testMeetService struct {
-	mu       sync.Mutex
-	policies map[string]map[string]any
-	revoked  []string
-	fail     bool
+	mu               sync.Mutex
+	policies         map[string]map[string]any
+	revoked          []string
+	fail             bool
+	lobbyRequests    map[string][]sharedservices.MeetingLobbyRequest
+	lobbyActions     []string
+	lobbyUnsupported bool
 }
 
 func newTestMeetService(t *testing.T) (*testMeetService, *httptest.Server) {
 	t.Helper()
-	f := &testMeetService{policies: map[string]map[string]any{}}
+	f := &testMeetService{policies: map[string]map[string]any{}, lobbyRequests: map[string][]sharedservices.MeetingLobbyRequest{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -49,10 +53,65 @@ func newTestMeetService(t *testing.T) (*testMeetService, *httptest.Server) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/v1/rooms/") && strings.Contains(r.URL.Path, "/lobby") {
+			if f.lobbyUnsupported {
+				http.NotFound(w, r)
+				return
+			}
+			rest := strings.TrimPrefix(r.URL.Path, "/api/v1/rooms/")
+			parts := strings.Split(rest, "/")
+			if len(parts) == 2 && parts[1] == "lobby" && r.Method == http.MethodGet {
+				requests := f.lobbyRequests[parts[0]]
+				if requests == nil {
+					requests = []sharedservices.MeetingLobbyRequest{}
+				}
+				writeTestJSON(w, http.StatusOK, map[string]any{"room": parts[0], "requests": requests})
+				return
+			}
+			if len(parts) == 4 && parts[1] == "lobby" && (parts[3] == "approve" || parts[3] == "deny") && r.Method == http.MethodPost {
+				room, requestID, action := parts[0], parts[2], parts[3]
+				current := f.lobbyRequests[room]
+				found := false
+				remaining := make([]sharedservices.MeetingLobbyRequest, 0, len(current))
+				for _, item := range current {
+					if item.ID == requestID {
+						found = true
+						continue
+					}
+					remaining = append(remaining, item)
+				}
+				if !found {
+					writeTestJSON(w, http.StatusNotFound, map[string]string{"error": "demande de lobby introuvable"})
+					return
+				}
+				f.lobbyRequests[room] = remaining
+				f.lobbyActions = append(f.lobbyActions, action+":"+room+":"+requestID)
+				writeTestJSON(w, http.StatusOK, map[string]any{"room": room, "requestId": requestID, "action": action})
+				return
+			}
+		}
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(srv.Close)
 	return f, srv
+}
+
+func writeTestJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func (f *testMeetService) seedLobby(room string, requests ...sharedservices.MeetingLobbyRequest) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lobbyRequests[room] = append([]sharedservices.MeetingLobbyRequest(nil), requests...)
+}
+
+func (f *testMeetService) actions() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.lobbyActions...)
 }
 
 func (f *testMeetService) policy(room string) map[string]any {
@@ -565,6 +624,259 @@ func TestSharedMeetDefaultMaxParticipantsIsHundred(t *testing.T) {
 	}
 	if policy := backend.policy(body["room"].(string)); policy["maxParticipants"].(float64) != 100 {
 		t.Fatalf("backend default policy=%v", policy)
+	}
+}
+
+func TestSharedMeetLobbyOwnerPermissionsActionsAndAudit(t *testing.T) {
+	e := newEnv(t)
+	backend, backendSrv := newTestMeetService(t)
+	adapter, now := newTestMeetAdapter(t, backendSrv.URL)
+	e.srv.SetSharedMeetAdapter(adapter)
+	e.srv.RegisterSharedMeetRoutes()
+
+	meetingPath := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	st, created, _ := e.do("POST", meetingPath, e.ownerToken, map[string]any{
+		"title": "Lobby moderation", "lobby": true, "password": "lobby-room-password", "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	room := created["room"].(string)
+	jwt, _ := created["moderatorJwt"].(string)
+	lobbyPath := meetingPath + "/" + uid + "/lobby"
+	backend.seedLobby(room,
+		sharedservices.MeetingLobbyRequest{ID: "guest-1", Name: "Guest One", Nick: "guest-1", RequestedAt: now},
+		sharedservices.MeetingLobbyRequest{ID: "guest-2", Name: "Guest Two", Nick: "guest-2", RequestedAt: now.Add(time.Second)},
+	)
+
+	// Unauthenticated and non-owner users cannot list or act on the lobby.
+	if st, _, _ := e.do("GET", lobbyPath, "", nil, nil); st != 401 {
+		t.Fatalf("unauthenticated lobby list=%d", st)
+	}
+	for _, token := range []string{e.readerToken} {
+		if st, _, _ := e.do("GET", lobbyPath, token, nil, nil); st != 403 {
+			t.Fatalf("reader lobby list=%d", st)
+		}
+		if st, _, _ := e.do("POST", lobbyPath+"/guest-1/approve", token, nil, nil); st != 403 {
+			t.Fatalf("reader lobby approve=%d", st)
+		}
+		if st, _, _ := e.do("POST", lobbyPath+"/guest-1/deny", token, nil, nil); st != 403 {
+			t.Fatalf("reader lobby deny=%d", st)
+		}
+	}
+	st, member, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Lobby Member", "email": "lobby.member@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create member=%d %v", st, member)
+	}
+	if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "meet-lobby-only", "permissions": []string{"shared/meet/create"},
+	}, nil); st != 201 {
+		t.Fatalf("create role=%d %v", st, body)
+	}
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": member["uid"].(string), "role": "meet-lobby-only", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil); st != 201 {
+		t.Fatalf("assign role=%d %v", st, body)
+	}
+	memberToken, _, err := e.srv.deps.Tokens.Generate(context.Background(), member["uid"].(string), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("GET", lobbyPath, memberToken, nil, nil); st != 403 {
+		t.Fatalf("member lobby list=%d", st)
+	}
+	if st, _, _ := e.do("POST", lobbyPath+"/guest-1/approve", memberToken, nil, nil); st != 403 {
+		t.Fatalf("member lobby approve=%d", st)
+	}
+	if len(backend.actions()) != 0 {
+		t.Fatalf("unauthorized lobby action reached backend: %v", backend.actions())
+	}
+
+	st, lobby, _ := e.do("GET", lobbyPath, e.ownerToken, nil, nil)
+	if st != 200 || lobby["available"] != true || lobby["lobbyModeration"] != true ||
+		lobby["capability"] != sharedservices.MeetingCapabilityLobbyModeration || lobby["room"] != room {
+		t.Fatalf("owner lobby list=%d %v", st, lobby)
+	}
+	requests, _ := lobby["requests"].([]any)
+	if len(requests) != 2 || requests[0].(map[string]any)["id"] != "guest-1" || requests[1].(map[string]any)["name"] != "Guest Two" {
+		t.Fatalf("owner lobby requests=%v", lobby["requests"])
+	}
+	if strings.Contains(mustJSON(lobby), "lobby-room-password") || (jwt != "" && strings.Contains(mustJSON(lobby), jwt)) {
+		t.Fatalf("lobby list leaked secret: %v", lobby)
+	}
+	st, approved, _ := e.do("POST", lobbyPath+"/guest-1/approve", e.ownerToken, nil, nil)
+	if st != 200 || approved["status"] != "Succeeded" || approved["action"] != "approve" || approved["requestId"] != "guest-1" {
+		t.Fatalf("owner approve=%d %v", st, approved)
+	}
+	st, denied, _ := e.do("POST", lobbyPath+"/guest-2/deny", e.ownerToken, nil, nil)
+	if st != 200 || denied["status"] != "Succeeded" || denied["action"] != "deny" {
+		t.Fatalf("owner deny=%d %v", st, denied)
+	}
+	if st, _, _ := e.do("POST", lobbyPath+"/guest-missing/approve", e.ownerToken, nil, nil); st != 404 {
+		t.Fatalf("missing lobby request approve=%d", st)
+	}
+	if actions := backend.actions(); len(actions) != 2 || actions[0] != "approve:"+room+":guest-1" || actions[1] != "deny:"+room+":guest-2" {
+		t.Fatalf("backend lobby actions=%v", actions)
+	}
+	rawAudit := auditRaw(t, e)
+	for _, marker := range []string{"shared.meet.lobby.approve", "shared.meet.lobby.deny"} {
+		if !strings.Contains(rawAudit, marker) {
+			t.Fatalf("lobby audit missing %s: %s", marker, rawAudit)
+		}
+	}
+	for _, forbidden := range []string{"lobby-room-password", "meet-jwt-secret-value", jwt} {
+		if forbidden != "" && strings.Contains(rawAudit, forbidden) {
+			t.Fatalf("lobby audit leaked %q: %s", forbidden, rawAudit)
+		}
+	}
+}
+
+func TestSharedMeetLobbyUnavailableFallbackAndAuthorization(t *testing.T) {
+	e := newEnv(t)
+	backend, backendSrv := newTestMeetService(t)
+	backend.lobbyUnsupported = true
+	adapter, _ := newTestMeetAdapter(t, backendSrv.URL)
+	e.srv.SetSharedMeetAdapter(adapter)
+	e.srv.RegisterSharedMeetRoutes()
+	meetingPath := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	st, created, _ := e.do("POST", meetingPath, e.ownerToken, map[string]any{
+		"title": "External Meet", "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create=%d %v", st, created)
+	}
+	lobbyPath := meetingPath + "/" + created["uid"].(string) + "/lobby"
+	st, lobby, _ := e.do("GET", lobbyPath, e.ownerToken, nil, nil)
+	if st != 200 || lobby["available"] != false || lobby["lobbyModeration"] != false ||
+		lobby["capability"] != sharedservices.MeetingCapabilityLobbyModeration {
+		t.Fatalf("unavailable lobby=%d %v", st, lobby)
+	}
+	if requests, ok := lobby["requests"].([]any); !ok || len(requests) != 0 {
+		t.Fatalf("unavailable lobby requests=%v", lobby["requests"])
+	}
+	if st, _, _ := e.do("GET", lobbyPath, e.readerToken, nil, nil); st != 403 {
+		t.Fatalf("non-owner unavailable lobby list=%d", st)
+	}
+	if st, body, _ := e.do("POST", lobbyPath+"/guest-1/approve", e.ownerToken, nil, nil); st != 503 {
+		t.Fatalf("unavailable approve=%d %v", st, body)
+	}
+	if st, body, _ := e.do("POST", lobbyPath+"/guest-1/deny", e.ownerToken, nil, nil); st != 503 {
+		t.Fatalf("unavailable deny=%d %v", st, body)
+	}
+	// Without any configured adapter the same honest unavailable state is returned.
+	e.srv.SetSharedMeetAdapter(nil)
+	st, legacyCreated, _ := e.do("POST", meetingPath, e.ownerToken, map[string]any{
+		"title": "Legacy Meet", "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("legacy create=%d %v", st, legacyCreated)
+	}
+	legacyLobby := meetingPath + "/" + legacyCreated["uid"].(string) + "/lobby"
+	st, lobby, _ = e.do("GET", legacyLobby, e.ownerToken, nil, nil)
+	if st != 200 || lobby["available"] != false {
+		t.Fatalf("legacy lobby=%d %v", st, lobby)
+	}
+	if st, _, _ := e.do("POST", legacyLobby+"/guest-1/deny", e.ownerToken, nil, nil); st != 503 {
+		t.Fatalf("legacy deny=%d", st)
+	}
+}
+
+func TestSharedMeetExpiredMeetingsFilterIncludeExpiredAndCleanup(t *testing.T) {
+	e := newEnv(t)
+	srv := e.srv
+	srv.RegisterSharedMeetRoutes()
+	st, me, _ := e.do("GET", "/api/v1/me", e.ownerToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("me=%d %v", st, me)
+	}
+	ownerUID := me["uid"].(string)
+	now := time.Now().UTC()
+	expiredUID, _ := domain.NewUID()
+	activeUID, _ := domain.NewUID()
+	expiredMeeting := domain.SharedMeeting{
+		UID: expiredUID, TenantUID: e.ten.UID, OwnerPrincipalUID: ownerUID,
+		Room: "mc-expired-room", Title: "Expired", Lobby: true,
+		ExpiresAt: now.Add(-time.Minute), CreatedAt: now.Add(-2 * time.Hour),
+	}
+	if _, err := e.st.CreateSharedMeeting(context.Background(), expiredMeeting); err != nil {
+		t.Fatal(err)
+	}
+	activeMeeting := domain.SharedMeeting{
+		UID: activeUID, TenantUID: e.ten.UID, OwnerPrincipalUID: ownerUID,
+		Room: "mc-active-room", Title: "Active", Lobby: true,
+		ExpiresAt: now.Add(time.Hour), CreatedAt: now,
+	}
+	if _, err := e.st.CreateSharedMeeting(context.Background(), activeMeeting); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.saveSharedMeetingMetadata(context.Background(), e.ten.UID, expiredUID, sharedMeetMetadata{
+		Title: "Expired", Lobby: true, ExpiresAt: expiredMeeting.ExpiresAt, HasPassword: true, PasswordHash: "hash",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv.storeSharedMeetingPassword(context.Background(), e.ten.UID, expiredUID, "expired-room-password")
+
+	path := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	st, list, _ := e.do("GET", path, e.ownerToken, nil, nil)
+	if st != 200 || len(list["items"].([]any)) != 1 || list["items"].([]any)[0].(map[string]any)["uid"] != activeUID {
+		t.Fatalf("default list=%d %v", st, list)
+	}
+	// The reader keeps settings/read but cannot request expired meetings.
+	st, readerList, _ := e.do("GET", path, e.readerToken, nil, nil)
+	if st != 200 || len(readerList["items"].([]any)) != 1 {
+		t.Fatalf("reader default list=%d %v", st, readerList)
+	}
+	if st, _, _ := e.do("GET", path+"?includeExpired=true", e.readerToken, nil, nil); st != 403 {
+		t.Fatalf("reader includeExpired=%d", st)
+	}
+	st, adminList, _ := e.do("GET", path+"?includeExpired=true", e.ownerToken, nil, nil)
+	if st != 200 || len(adminList["items"].([]any)) != 2 {
+		t.Fatalf("includeExpired list=%d %v", st, adminList)
+	}
+	// Lobby moderation refuses expired meetings even for the owner.
+	if st, _, _ := e.do("GET", path+"/"+expiredUID+"/lobby", e.ownerToken, nil, nil); st != 404 {
+		t.Fatalf("expired lobby=%d", st)
+	}
+	cleaned, err := srv.CleanupExpiredSharedMeetings(context.Background(), e.ten.UID, now)
+	if err != nil || cleaned != 1 {
+		t.Fatalf("cleanup=%d err=%v", cleaned, err)
+	}
+	cleaned, err = srv.CleanupExpiredSharedMeetings(context.Background(), e.ten.UID, now)
+	if err != nil || cleaned != 0 {
+		t.Fatalf("idempotent cleanup=%d err=%v", cleaned, err)
+	}
+	items, err := e.st.ListSharedMeetings(context.Background(), e.ten.UID)
+	if err != nil || len(items) != 1 || items[0].UID != activeUID {
+		t.Fatalf("store after cleanup=%v err=%v", items, err)
+	}
+	if _, err := e.sec.Reveal(context.Background(), e.ten.UID, sharedMeetingMetadataRef(expiredUID)); err == nil {
+		t.Fatal("expired meeting metadata secret was not purged")
+	}
+	if _, err := e.sec.Reveal(context.Background(), e.ten.UID, sharedMeetingPasswordRef(expiredUID)); err == nil {
+		t.Fatal("expired meeting password secret was not purged")
+	}
+	// Cleanup HTTP endpoint is admin-only and idempotent.
+	secondExpiredUID, _ := domain.NewUID()
+	if _, err := e.st.CreateSharedMeeting(context.Background(), domain.SharedMeeting{
+		UID: secondExpiredUID, TenantUID: e.ten.UID, OwnerPrincipalUID: ownerUID,
+		Room: "mc-expired-two", Title: "Expired Two", Lobby: false,
+		ExpiresAt: now.Add(-time.Minute), CreatedAt: now.Add(-time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("POST", path+"/cleanup", e.readerToken, nil, nil); st != 403 {
+		t.Fatalf("reader cleanup=%d", st)
+	}
+	st, cleanupBody, _ := e.do("POST", path+"/cleanup", e.ownerToken, nil, nil)
+	if st != 200 || cleanupBody["cleaned"].(float64) != 1 {
+		t.Fatalf("cleanup endpoint=%d %v", st, cleanupBody)
+	}
+	st, cleanupBody, _ = e.do("POST", path+"/cleanup", e.ownerToken, nil, nil)
+	if st != 200 || cleanupBody["cleaned"].(float64) != 0 {
+		t.Fatalf("second cleanup endpoint=%d %v", st, cleanupBody)
 	}
 }
 

@@ -16,6 +16,22 @@ local captured = {
 local room_by_jid = {}
 local pending_http = nil
 
+local function new_stanza(name, attrs)
+    local stanza = { name = name, attr = attrs or {}, tags = {} }
+    function stanza:tag(child_name, child_attrs)
+        local child = new_stanza(child_name, child_attrs)
+        child.parent = self
+        table.insert(self.tags, child)
+        return child
+    end
+    function stanza:up() return self.parent end
+    function stanza:text(value)
+        self.text_value = value
+        return self
+    end
+    return stanza
+end
+
 local function assert_eq(got, want, label)
     if got ~= want then
         error(string.format("%s: got %s, want %s", label, tostring(got), tostring(want)), 2)
@@ -57,20 +73,78 @@ local function fire_hook(name, event)
     return nil
 end
 
-local function create_room(name)
+local function create_room(name, domain)
     local room = {
-        jid = name .. "@muc.meet.jitsi",
+        jid = name .. "@" .. (domain or "muc.meet.jitsi"),
         _data = {},
         password = "",
         members_only = false,
         affiliations = {},
+        occupants = {},
+        routed = {},
+        kicked = {},
     }
     function room:get_password() return self.password or "" end
     function room:set_password(value) self.password = value or "" end
     function room:set_members_only(value) self.members_only = value and true or false end
     function room:get_members_only() return self.members_only end
+    function room:get_affiliation(jid) return self.affiliations[jid] or "none" end
     function room:set_affiliation(owner_only, bare_jid, affiliation)
         self.affiliations[bare_jid] = affiliation
+    end
+    function room:add_occupant(nick, bare_jid, display_name, role)
+        local presence = {
+            display_name = display_name,
+            get_child_text = function(_, child_name, _)
+                if child_name == "nick" then return display_name end
+                return nil
+            end,
+        }
+        local occ = {
+            nick = nick,
+            bare_jid = bare_jid,
+            role = role or "participant",
+            presence = presence,
+        }
+        function occ:get_presence() return self.presence end
+        self.occupants[self.jid .. "/" .. nick] = occ
+        return occ
+    end
+    function room:each_occupant()
+        local keys = {}
+        for key in pairs(self.occupants) do table.insert(keys, key) end
+        table.sort(keys)
+        local index = 0
+        return function()
+            index = index + 1
+            local key = keys[index]
+            if key then return key, self.occupants[key] end
+        end
+    end
+    function room:get_occupant_by_nick(occupant_jid) return self.occupants[occupant_jid] end
+    function room:get_occupant_by_real_jid(bare_jid)
+        for _, occ in pairs(self.occupants) do
+            if occ.bare_jid == bare_jid then return occ end
+        end
+        return nil
+    end
+    function room:set_role(actor, occupant_jid, role, reason)
+        if role == nil then
+            local occ = self.occupants[occupant_jid]
+            self.occupants[occupant_jid] = nil
+            self.kicked[occupant_jid] = { reason = reason, occupant = occ }
+            return true
+        end
+        local occ = self.occupants[occupant_jid]
+        if occ then occ.role = role end
+        return true
+    end
+    function room:kick(occupant_jid, reason)
+        return self:set_role(true, occupant_jid, nil, reason)
+    end
+    function room:route_stanza(stanza)
+        table.insert(self.routed, stanza)
+        return true
     end
     function room:destroy(_, reason)
         self.destroyed = reason or true
@@ -96,6 +170,20 @@ local function start_check()
         assert_eq(interval, 2, "check interval")
     end
     return pending_http
+end
+
+local function start_lobby_sync()
+    assert_true(captured.lobby_fn ~= nil, "lobby sync timer registered")
+    captured.timers = {}
+    pending_http = nil
+    local interval = captured.lobby_fn()
+    assert_eq(interval, 1, "lobby sync interval")
+    return pending_http
+end
+
+local function finish_lobby_sync(request, body, code)
+    captured.timers = {}
+    request.cb(body or "", code)
 end
 
 local function finish_check(request, body, code)
@@ -145,6 +233,7 @@ end
 
 package.preload["util.stanza"] = function()
     return {
+        message = function(attrs) return new_stanza("message", attrs) end,
         error_reply = function(stanza, typ, condition, text)
             return { error = true, stanza = stanza, kind = typ, condition = condition, text = text }
         end,
@@ -163,6 +252,9 @@ package.preload["util.timer"] = function()
     return {
         add_task = function(delay, fn)
             table.insert(captured.timers, { delay = delay, fn = fn })
+            if delay == 1 then
+                captured.lobby_fn = fn
+            end
             if not captured.check_fn and delay == 2 then
                 captured.check_fn = fn
             end
@@ -186,6 +278,7 @@ local module_options = {
     main_muc = "muc.meet.jitsi",
     minicloud_meet_internal_url = "http://127.0.0.1:18090/internal/jitsi",
     minicloud_meet_check_interval = 2,
+    minicloud_meet_lobby_interval = 1,
 }
 module_options["minicloud_meet_internal_" .. "token"] = "internal-test-token"
 
@@ -437,5 +530,126 @@ fake_now = 7201
 req = start_check()
 finish_check(req, "upstream error", 500)
 assert_true(room_rfc.destroyed ~= nil, "RFC3339 expiry enforced on backend failure")
+
+-- Scenario 7: native lobby moderation through persistent_lobby state.
+local lobby_main = open_room("mc-lobby-room")
+local lobby_room = create_room("mc-lobby-room", "lobby.meet.jitsi")
+room_by_jid[lobby_room.jid] = lobby_room
+lobby_main._data.lobbyroom = lobby_room.jid
+lobby_main:set_members_only(true)
+
+-- The owner joins directly as moderator: no lobby acceptance required.
+local owner_session = with_auth_token({
+    jitsi_meet_context_user = { moderator = true },
+    sent = {},
+}, "signed-owner-token")
+owner_session.send = function(stanza) table.insert(owner_session.sent, stanza) end
+local owner_occupant = { bare_jid = "owner@meet.jitsi", role = "participant" }
+local owner_join = fire_hook("muc-occupant-pre-join", {
+    room = lobby_main,
+    occupant = owner_occupant,
+    origin = owner_session,
+    stanza = { id = "owner-join" },
+    is_first_session = true,
+})
+assert_eq(owner_join, nil, "owner pre-join not blocked by lobby")
+assert_eq(lobby_main.affiliations["owner@meet.jitsi"], "owner", "owner affiliation granted")
+assert_eq(owner_occupant.role, "moderator", "owner moderator role")
+assert_eq(#owner_session.sent, 0, "owner receives no lobby error")
+
+-- Guest joins main room with a signed non-moderator token: never self-promoted.
+local lobby_guest_session = with_auth_token({
+    jitsi_meet_context_user = { moderator = false },
+    sent = {},
+}, "signed-guest-token")
+lobby_guest_session.send = function(stanza) table.insert(lobby_guest_session.sent, stanza) end
+local lobby_guest_main_occ = { bare_jid = "guest1@meet.jitsi", role = "participant" }
+fire_hook("muc-occupant-pre-join", {
+    room = lobby_main,
+    occupant = lobby_guest_main_occ,
+    origin = lobby_guest_session,
+    stanza = { id = "guest-main-attempt" },
+    is_first_session = true,
+})
+assert_eq(lobby_main.affiliations["guest1@meet.jitsi"], nil, "guest cannot self-admit")
+assert_eq(lobby_guest_main_occ.role, "participant", "guest role remains participant")
+
+-- The moderator lobby session and a waiting guest are present in the lobby MUC.
+lobby_room:add_occupant("owner-lobby-id", "owner@meet.jitsi", "Owner", "participant")
+lobby_room:add_occupant("guest-lobby-1", "guest1@meet.jitsi", "Guest One", "participant")
+
+local lobby_req = start_lobby_sync()
+assert_eq(lobby_req.url, "http://127.0.0.1:18090/internal/jitsi/lobby/sync", "lobby sync URL")
+assert_eq(lobby_req.options.headers["Authorization"], "Bearer internal-test-token", "lobby sync internal token")
+local report_payload = captured.last_encode
+assert_true(type(report_payload) == "table" and type(report_payload.rooms) == "table", "lobby report encoded")
+local reported = report_payload.rooms["mc-lobby-room"]
+assert_true(type(reported) == "table", "lobby room reported")
+assert_eq(#reported, 1, "only waiting guest reported")
+assert_eq(reported[1].id, "guest-lobby-1", "guest request id")
+assert_eq(reported[1].name, "Guest One", "guest display name")
+assert_true(reported[1].id ~= "owner-lobby-id", "owner never appears in own lobby list")
+captured.next_decode = { actions = {} }
+finish_lobby_sync(lobby_req, "{}", 200)
+assert_eq(lobby_main.affiliations["guest1@meet.jitsi"], nil, "pending guest is not a member yet")
+
+-- Approve: real XMPP lobby state changes (member affiliation + mediated invite).
+lobby_req = start_lobby_sync()
+captured.next_decode = {
+    actions = { ["mc-lobby-room"] = { { requestId = "guest-lobby-1", action = "approve" } } },
+}
+finish_lobby_sync(lobby_req, "{}", 200)
+assert_eq(lobby_main.affiliations["guest1@meet.jitsi"], "member", "approved guest becomes member")
+assert_true(lobby_main.affiliations["guest1@meet.jitsi"] ~= "owner", "approved guest is never owner")
+assert_eq(lobby_main.affiliations["owner@meet.jitsi"], "owner", "owner affiliation unchanged by approval")
+assert_eq(#lobby_main.routed, 1, "approval sends mediated invite")
+local invite_message = lobby_main.routed[1]
+assert_eq(invite_message.name, "message", "invite is a message stanza")
+assert_eq(invite_message.attr.from, lobby_main.jid, "invite comes from main room")
+assert_eq(invite_message.attr.to, "guest1@meet.jitsi", "invite targets approved guest")
+assert_eq(invite_message.tags[1].name, "x", "invite muc#user payload")
+assert_eq(invite_message.tags[1].tags[1].name, "invite", "mediated invite element")
+assert_eq(invite_message.tags[1].tags[1].attr.from, lobby_main.jid, "invite actor is main room")
+-- The approved client joins the main room and leaves the lobby.
+lobby_room.occupants[lobby_room.jid .. "/guest-lobby-1"] = nil
+
+-- Deny: guest is kicked from the lobby and never becomes a member.
+lobby_room:add_occupant("guest-lobby-2", "guest2@meet.jitsi", "Guest Two", "participant")
+lobby_req = start_lobby_sync()
+reported = captured.last_encode.rooms["mc-lobby-room"]
+assert_eq(#reported, 1, "second guest reported")
+assert_eq(reported[1].id, "guest-lobby-2", "second guest request id")
+captured.next_decode = {
+    actions = { ["mc-lobby-room"] = { { requestId = "guest-lobby-2", action = "deny" } } },
+}
+finish_lobby_sync(lobby_req, "{}", 200)
+assert_true(lobby_room.kicked[lobby_room.jid .. "/guest-lobby-2"] ~= nil, "denied guest kicked from lobby")
+assert_eq(lobby_main.affiliations["guest2@meet.jitsi"], nil, "denied guest not a member")
+assert_eq(#lobby_main.routed, 1, "denial sends no invite")
+lobby_room.occupants[lobby_room.jid .. "/guest-lobby-2"] = nil
+
+-- Actions targeting the owner/moderator are ignored and never kick or demote them.
+lobby_req = start_lobby_sync()
+captured.next_decode = {
+    actions = {
+        ["mc-lobby-room"] = {
+            { requestId = "owner-lobby-id", action = "deny" },
+            { requestId = "owner-lobby-id", action = "approve" },
+        },
+    },
+}
+finish_lobby_sync(lobby_req, "{}", 200)
+assert_true(lobby_room.occupants[lobby_room.jid .. "/owner-lobby-id"] ~= nil, "owner lobby occupant not kicked")
+assert_eq(lobby_main.affiliations["owner@meet.jitsi"], "owner", "owner never demoted")
+assert_eq(#lobby_main.routed, 1, "no invite routed to owner")
+
+-- Destroying the main room clears the reported lobby list on the next sync.
+lobby_main:destroy(nil, "done")
+lobby_req = start_lobby_sync()
+assert_true(lobby_req ~= nil, "empty lobby report still sent once to clear backend state")
+assert_true(captured.last_encode ~= nil and next(captured.last_encode.rooms) == nil, "lobby report cleared")
+captured.next_decode = { actions = {} }
+finish_lobby_sync(lobby_req, "{}", 200)
+assert_eq(start_lobby_sync(), nil, "idle lobby sync skipped")
 
 print("mod_minicloud_rooms_harness: OK")

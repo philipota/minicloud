@@ -46,12 +46,13 @@
     SecretRequestGuard,
   } from "./platformSurfaces";
   import { serviceAdminAllowed, serviceAdminTarget } from "./serviceAccess";
+  import { describeMeetLobbyError, filterActiveMeetings, isMeetingExpired, normalizeMeetLobbyResponse } from "./meetLobby";
 
   function initialAppState() {
     return {
       bearer: "", csrf: "", me: null, tenant: null,
       subscriptions: [], subscription: null, projects: [],
-      catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
+      catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, meetLobby: { uid: "", available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false, loading: false }, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
       notifySelf: {} as Record<string, any>, notifyTokenSecret: null, notifyAppPassword: null, notifyInbox: null, notifyInboxLoading: false, notifyInboxError: "",
       chatCredential: null, chatCredentialError: "", chatCredentialLoading: false,
       brokerMe: null, brokerMeLoading: false, brokerCredential: null, brokerCredentialError: "", brokerCredentialLoading: false,
@@ -1028,6 +1029,7 @@
         await api.del(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
         if (app.selectedMeeting?.uid === uid) app.selectedMeeting = null;
         if (app.createdMeeting?.uid === uid) app.createdMeeting = null;
+        if (app.meetLobby?.uid === uid) actions.clearMeetLobby();
         invalidateCache(`/api/v1/tenants/${t}/shared-services`);
         app.notice = `Réunion ${uid} révoquée`;
         await actions.refreshSharedServices();
@@ -1038,6 +1040,109 @@
     clearCreatedMeeting() {
       secretRequestGuard.invalidate();
       app.createdMeeting = null;
+    },
+    clearMeetLobby() {
+      app.meetLobby = { uid: "", available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false, loading: false };
+    },
+    async loadMeetLobby(uid: string, options: any = {}) {
+      if (!app.tenant || !uid) return null;
+      const previous = app.meetLobby;
+      const same = previous?.uid === uid;
+      app.meetLobby = {
+        ...(same ? previous : { uid, available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false }),
+        uid,
+        loading: true,
+        error: "",
+      };
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}/lobby`);
+        if (app.meetLobby?.uid !== uid) return null;
+        app.meetLobby = { ...normalizeMeetLobbyResponse(out, uid), loading: false, error: "" };
+        return app.meetLobby;
+      } catch (e: any) {
+        if (app.meetLobby?.uid !== uid) return null;
+        app.meetLobby = {
+          ...(same ? previous : { uid, available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "lobby_moderation_unavailable" }),
+          uid,
+          loading: false,
+          loaded: true,
+          error: describeMeetLobbyError(e),
+        };
+        if (!options.silent) setError(e);
+        return null;
+      }
+    },
+    async approveMeetLobby(uid: string, requestId: string) {
+      if (!app.tenant || !uid || !requestId) return false;
+      clearError();
+      app.busy = true; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        await api.post(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}/lobby/${encodeURIComponent(requestId)}/approve`);
+        if (app.meetLobby?.uid === uid) {
+          app.meetLobby = {
+            ...app.meetLobby,
+            requests: (app.meetLobby.requests || []).filter((item: any) => item.id !== requestId),
+            error: "",
+          };
+        }
+        app.notice = "Invité admis dans la réunion";
+        await actions.loadMeetLobby(uid, { silent: true });
+        return true;
+      } catch (e: any) {
+        if (app.meetLobby?.uid === uid) {
+          app.meetLobby = { ...app.meetLobby, error: describeMeetLobbyError(e) };
+        } else { setError(e); }
+        return false;
+      } finally { app.busy = false; }
+    },
+    async denyMeetLobby(uid: string, requestId: string) {
+      if (!app.tenant || !uid || !requestId) return false;
+      clearError();
+      app.busy = true; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        await api.post(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}/lobby/${encodeURIComponent(requestId)}/deny`);
+        if (app.meetLobby?.uid === uid) {
+          app.meetLobby = {
+            ...app.meetLobby,
+            requests: (app.meetLobby.requests || []).filter((item: any) => item.id !== requestId),
+            error: "",
+          };
+        }
+        app.notice = "Invité refusé";
+        await actions.loadMeetLobby(uid, { silent: true });
+        return true;
+      } catch (e: any) {
+        if (app.meetLobby?.uid === uid) {
+          app.meetLobby = { ...app.meetLobby, error: describeMeetLobbyError(e) };
+        } else { setError(e); }
+        return false;
+      } finally { app.busy = false; }
+    },
+    expireMeetArtifacts(nowMs = Date.now()) {
+      let changed = false;
+      if (app.createdMeeting && isMeetingExpired(app.createdMeeting, nowMs)) {
+        secretRequestGuard.invalidate();
+        app.createdMeeting = null;
+        changed = true;
+      }
+      if (app.selectedMeeting && isMeetingExpired(app.selectedMeeting, nowMs)) {
+        app.selectedMeeting = null;
+        changed = true;
+      }
+      if (Array.isArray(app.sharedMeetings)) {
+        const active = filterActiveMeetings(app.sharedMeetings, nowMs);
+        if (active.length !== app.sharedMeetings.length) {
+          app.sharedMeetings = active;
+          changed = true;
+        }
+      }
+      if (app.meetLobby?.uid && (app.createdMeeting?.uid !== app.meetLobby.uid) && (app.selectedMeeting?.uid !== app.meetLobby.uid)) {
+        app.meetLobby = { uid: "", available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false, loading: false };
+      }
+      return changed;
     },
     confirmRevokeSharedMeeting(meeting: any) {
       const label = meeting?.title ? `${meeting.title} (${meeting.uid})` : meeting?.uid;

@@ -237,6 +237,161 @@ func TestBackendRoomPolicyInternalConferenceRevocationAndExpiryPersist(t *testin
 	}
 }
 
+func TestBackendNativeLobbySyncListApproveDenyAndExpiry(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}
+	backend, _ := newTestBackend(t, clock)
+	handler := backend.Handler()
+	putPolicy := func() {
+		t.Helper()
+		rec := doRequest(t, handler, http.MethodPut, "/api/v1/rooms/mc-lobby/policy", "meet-backend-secret", map[string]any{
+			"uid": "meeting-lobby", "room": "mc-lobby", "tenantUid": "tenant-1",
+			"ownerPrincipalUid": "user-1", "title": "Lobby call", "lobby": true,
+			"password": "room-password-secret", "requiresPassword": true, "moderator": true,
+			"maxParticipants": 10, "expiresAt": clock.Now().Add(30 * time.Minute),
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("put policy=%d %s", rec.Code, rec.Body.String())
+		}
+	}
+	putPolicy()
+	syncLobby := func(token string, rooms map[string]any) *httptest.ResponseRecorder {
+		t.Helper()
+		return doRequest(t, handler, http.MethodPost, "/internal/jitsi/lobby/sync", token, map[string]any{"rooms": rooms})
+	}
+	// Tokens are strictly separated between the contract and Prosody APIs.
+	if rec := syncLobby("meet-backend-secret", map[string]any{}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("sync with contract token=%d", rec.Code)
+	}
+	if rec := doRequest(t, handler, http.MethodGet, "/api/v1/rooms/mc-lobby/lobby", "meet-internal-secret", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("lobby list with internal token=%d", rec.Code)
+	}
+	reports := map[string]any{
+		"mc-lobby": []map[string]any{
+			{"id": "guest-b", "name": "Bob", "nick": "guest-b"},
+			{"id": "guest-a", "name": "Alice", "nick": "guest-a"},
+			{"id": "bad id!", "name": "Ignored"},
+			{"id": "guest-x", "name": "line\nbreak"},
+		},
+	}
+	rec := syncLobby("meet-internal-secret", reports)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync=%d %s", rec.Code, rec.Body.String())
+	}
+	var syncResp lobbySyncResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &syncResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(syncResp.Actions) != 0 {
+		t.Fatalf("unexpected actions=%+v", syncResp.Actions)
+	}
+	rec = doRequest(t, handler, http.MethodGet, "/api/v1/rooms/mc-lobby/lobby", "meet-backend-secret", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list lobby=%d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "room-password-secret") || strings.Contains(rec.Body.String(), "user-1") {
+		t.Fatalf("lobby list leaked secrets: %s", rec.Body.String())
+	}
+	var listed struct {
+		Room     string         `json:"room"`
+		Requests []LobbyRequest `json:"requests"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if listed.Room != "mc-lobby" || len(listed.Requests) != 3 {
+		t.Fatalf("listed=%+v", listed)
+	}
+	for i, want := range []string{"guest-a", "guest-b", "guest-x"} {
+		if listed.Requests[i].ID != want {
+			t.Fatalf("request order[%d]=%s want %s", i, listed.Requests[i].ID, want)
+		}
+		if listed.Requests[i].RequestedAt.IsZero() {
+			t.Fatalf("request %s missing requestedAt", want)
+		}
+	}
+	if listed.Requests[1].Name != "Bob" || listed.Requests[2].Name != "" {
+		t.Fatalf("request names=%+v", listed.Requests)
+	}
+	// Approve guest-a: it disappears from the list immediately, and the action
+	// is delivered exactly once to Prosody.
+	if rec := doRequest(t, handler, http.MethodPost, "/api/v1/rooms/mc-lobby/lobby/guest-a/approve", "meet-backend-secret", nil); rec.Code != http.StatusOK {
+		t.Fatalf("approve=%d %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, handler, http.MethodGet, "/api/v1/rooms/mc-lobby/lobby", "meet-backend-secret", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &listed)
+	if len(listed.Requests) != 2 {
+		t.Fatalf("approved request still listed: %+v", listed.Requests)
+	}
+	if rec := doRequest(t, handler, http.MethodPost, "/api/v1/rooms/mc-lobby/lobby/guest-a/approve", "meet-backend-secret", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("double approve=%d", rec.Code)
+	}
+	rec = syncLobby("meet-internal-secret", map[string]any{"mc-lobby": reports["mc-lobby"]})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync after approve=%d", rec.Code)
+	}
+	syncResp = lobbySyncResponse{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &syncResp)
+	if len(syncResp.Actions["mc-lobby"]) != 1 || syncResp.Actions["mc-lobby"][0].RequestID != "guest-a" || syncResp.Actions["mc-lobby"][0].Action != "approve" {
+		t.Fatalf("approve action=%+v", syncResp.Actions)
+	}
+	// While the guest is still reported, the resolved request stays hidden and
+	// the action is not replayed.
+	rec = syncLobby("meet-internal-secret", map[string]any{"mc-lobby": reports["mc-lobby"]})
+	syncResp = lobbySyncResponse{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &syncResp)
+	if len(syncResp.Actions["mc-lobby"]) != 0 {
+		t.Fatalf("approve replayed=%+v", syncResp.Actions)
+	}
+	// Guest-a leaves the lobby; deny guest-b.
+	afterApprove := []map[string]any{
+		{"id": "guest-b", "name": "Bob", "nick": "guest-b"},
+		{"id": "guest-x", "name": "line\nbreak"},
+	}
+	rec = syncLobby("meet-internal-secret", map[string]any{"mc-lobby": afterApprove})
+	syncResp = lobbySyncResponse{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &syncResp)
+	if len(syncResp.Actions["mc-lobby"]) != 0 {
+		t.Fatalf("stale actions=%+v", syncResp.Actions)
+	}
+	if rec := doRequest(t, handler, http.MethodPost, "/api/v1/rooms/mc-lobby/lobby/guest-b/deny", "meet-backend-secret", nil); rec.Code != http.StatusOK {
+		t.Fatalf("deny=%d %s", rec.Code, rec.Body.String())
+	}
+	rec = syncLobby("meet-internal-secret", map[string]any{"mc-lobby": afterApprove})
+	syncResp = lobbySyncResponse{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &syncResp)
+	if len(syncResp.Actions["mc-lobby"]) != 1 || syncResp.Actions["mc-lobby"][0].RequestID != "guest-b" || syncResp.Actions["mc-lobby"][0].Action != "deny" {
+		t.Fatalf("deny action=%+v", syncResp.Actions)
+	}
+	if rec := doRequest(t, handler, http.MethodPost, "/api/v1/rooms/mc-lobby/lobby/missing/deny", "meet-backend-secret", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing deny=%d", rec.Code)
+	}
+	// Empty sync clears stale lobby state.
+	rec = syncLobby("meet-internal-secret", map[string]any{"mc-lobby": []map[string]any{}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("empty sync=%d", rec.Code)
+	}
+	rec = doRequest(t, handler, http.MethodGet, "/api/v1/rooms/mc-lobby/lobby", "meet-backend-secret", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &listed)
+	if len(listed.Requests) != 0 {
+		t.Fatalf("lobby not cleared: %+v", listed.Requests)
+	}
+	// Unknown room is 404; revoked and expired rooms are 403 for lobby APIs.
+	if rec := doRequest(t, handler, http.MethodGet, "/api/v1/rooms/mc-unknown/lobby", "meet-backend-secret", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown lobby=%d", rec.Code)
+	}
+	clock.Advance(31 * time.Minute)
+	if rec := doRequest(t, handler, http.MethodGet, "/api/v1/rooms/mc-lobby/lobby", "meet-backend-secret", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("expired lobby=%d", rec.Code)
+	}
+	putPolicy()
+	if rec := doRequest(t, handler, http.MethodPost, "/api/v1/rooms/mc-lobby/revoke", "meet-backend-secret", nil); rec.Code != http.StatusOK {
+		t.Fatalf("revoke=%d", rec.Code)
+	}
+	if rec := doRequest(t, handler, http.MethodPost, "/api/v1/rooms/mc-lobby/lobby/guest-a/deny", "meet-backend-secret", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("revoked lobby=%d", rec.Code)
+	}
+}
+
 func TestRevokeRoomScrubsPasswordAndResponsesNoStore(t *testing.T) {
 	clock := &testClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}
 	backend, dir := newTestBackend(t, clock)
@@ -472,6 +627,35 @@ func TestMeetAdapterIntegrationAgainstBackendAndJWT(t *testing.T) {
 	rec := doFormRequest(t, backend.Handler(), http.MethodPost, "/internal/jitsi/conference", "meet-internal-secret", url.Values{"name": {"mc-room-1"}})
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"lobby":true`) || !strings.Contains(rec.Body.String(), `"max_occupants":15`) {
 		t.Fatalf("reservation=%d %s", rec.Code, rec.Body.String())
+	}
+	// Native lobby moderation round-trip: Prosody sync -> adapter list/approve
+	// -> next sync delivers the real action.
+	rec = doRequest(t, backend.Handler(), http.MethodPost, "/internal/jitsi/lobby/sync", "meet-internal-secret", map[string]any{
+		"rooms": map[string]any{
+			"mc-room-1": []map[string]any{{"id": "guest-1", "name": "Guest One", "nick": "guest-1"}},
+		},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("lobby sync=%d %s", rec.Code, rec.Body.String())
+	}
+	requests, err := adapter.ListLobby(context.Background(), "mc-room-1")
+	if err != nil || len(requests) != 1 || requests[0].ID != "guest-1" || requests[0].Name != "Guest One" {
+		t.Fatalf("adapter lobby list=%+v err=%v", requests, err)
+	}
+	if err := adapter.ApproveLobby(context.Background(), "mc-room-1", "guest-1"); err != nil {
+		t.Fatalf("adapter approve=%v", err)
+	}
+	rec = doRequest(t, backend.Handler(), http.MethodPost, "/internal/jitsi/lobby/sync", "meet-internal-secret", map[string]any{
+		"rooms": map[string]any{
+			"mc-room-1": []map[string]any{{"id": "guest-1", "name": "Guest One", "nick": "guest-1"}},
+		},
+	})
+	var lobbyActions lobbySyncResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &lobbyActions); err != nil {
+		t.Fatal(err)
+	}
+	if len(lobbyActions.Actions["mc-room-1"]) != 1 || lobbyActions.Actions["mc-room-1"][0].RequestID != "guest-1" || lobbyActions.Actions["mc-room-1"][0].Action != "approve" {
+		t.Fatalf("adapter lobby action=%+v", lobbyActions.Actions)
 	}
 	if err := adapter.RevokeMeeting(context.Background(), "mc-room-1"); err != nil {
 		t.Fatalf("revoke: %v", err)

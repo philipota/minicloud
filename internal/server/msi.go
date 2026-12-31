@@ -325,6 +325,7 @@ func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 			s.chownLeafStore()
 		}
 		_ = s.SyncManagedIdentityCertificates(ctx)
+		_, _ = s.CleanupExpiredSharedMeetings(ctx, "", time.Now().UTC())
 	}
 	run()
 	ticker := time.NewTicker(interval)
