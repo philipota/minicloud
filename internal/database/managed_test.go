@@ -54,7 +54,7 @@ func TestBuildManagedSpecAndDSN(t *testing.T) {
 		case "/etc/minicloud/pg/server.crt":
 			hasCert = strings.Contains(f.Content, "BEGIN CERTIFICATE")
 		case "/etc/minicloud/pg/server.key":
-			hasKey = strings.Contains(f.Content, "BEGIN PRIVATE KEY") && f.Secret && f.Mode == 0o600
+			hasKey = strings.Contains(f.Content, "BEGIN PRIVATE KEY") && !f.Secret && f.Mode == 0o600
 		case "/etc/minicloud/pg/pg_hba.conf":
 			hasHBA = strings.Contains(f.Content, "hostssl") && strings.Contains(f.Content, "hostnossl all all all reject")
 		}

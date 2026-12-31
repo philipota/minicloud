@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +25,7 @@ import (
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/resources"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/settings"
 	"github.com/philipota/minicloud/internal/sharedservices"
@@ -62,6 +62,10 @@ type Deps struct {
 	PKI            *pki.Manager
 	Jobs           *jobs.Scheduler
 	SharedServices *sharedservices.Runtime
+	// Runtime optionally exposes the container-restart capability so the
+	// rotation scheduler can restart a resource unit after a secret rotation is
+	// confirmed projected. Nil disables restart coordination (tests).
+	Runtime cloudruntime.Restarter
 }
 type routeMux struct {
 	*http.ServeMux
@@ -155,6 +159,25 @@ type Server struct {
 	humaSeen            map[string]bool
 	sharedNotifyLocksMu sync.Mutex
 	sharedNotifyLocks   map[string]*sharedNotifyStateLock
+	// dbstudioReconcileHook overrides the post-rotation reconcile/apply trigger
+	// for tests; nil uses the real resource-apply path.
+	dbstudioReconcileHook func(ctx context.Context, ten domain.Tenant, resources []domain.Resource)
+	// dbstudioOAuthSecretUpdateHook overrides persistence of the rotated OAuth
+	// hash for tests; nil uses the store directly.
+	dbstudioOAuthSecretUpdateHook func(ctx context.Context, tenantUID, clientID, hash string) error
+
+	// rotSched coordinates the single container restart after a secret rotation
+	// is confirmed projected. It is wired to the runtime's Restarter capability.
+	rotSched *RotationScheduler
+
+	// platformRedeployHook overrides the redeploy of an embedded platform pod
+	// after its secret://platform/* secret is rotated; nil is a no-op for tests
+	// and unembedded deployments.
+	platformRedeployHook func(ctx context.Context, serviceID string) error
+
+	// platformSecretRotateHook overrides the per-ref rotate during platform
+	// secret rotation for tests; nil uses s.deps.Secrets.Rotate directly.
+	platformSecretRotateHook func(ctx context.Context, ref string, value []byte) error
 }
 type ctxKey string
 
@@ -164,12 +187,10 @@ const webSessionKey ctxKey = "webSession"
 func New(cfg Config, deps Deps) (*Server, error) {
 	signingKey := deps.SigningKey
 	if signingKey == nil {
-		keyPath := "identity_signing_key.pem"
-		if strings.TrimSpace(cfg.StateDir) != "" {
-			keyPath = filepath.Join(cfg.StateDir, keyPath)
-		}
+		// Fallback without a store: generate an ephemeral in-memory key. Never
+		// write a persistent plaintext signing key to disk.
 		var err error
-		signingKey, err = auth.LoadOrCreateSigningKey(keyPath)
+		signingKey, err = auth.GenerateSigningKey()
 		if err != nil {
 			return nil, err
 		}
@@ -197,6 +218,14 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		cfg: cfg, deps: deps, mux: newRouteMux(), webSessions: webSessions,
 		idp: idp, pki: pkiMgr, assertionJTIs: map[string]time.Time{}, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(), humaSeen: map[string]bool{},
 	}
+	// The rotation scheduler issues the single container restart after a secret
+	// rotation is confirmed; it is wired to the runtime's Restarter capability
+	// so production restarts go through local.Driver.Restart.
+	var restartFn RestartFunc
+	if deps.Runtime != nil {
+		restartFn = deps.Runtime.Restart
+	}
+	s.rotSched = NewRotationScheduler(restartFn)
 	s.initHumaAPI()
 	s.routes()
 	if s.deps.Store != nil {
@@ -205,6 +234,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	if s.deps.Resources != nil {
 		_ = s.AttachMessagingArtemis()
 		s.deps.Resources.AddDeletionHook(s.cleanupDeletedResource)
+		s.deps.Resources.SetRotationConfirm(s.rotSched.ConfirmEnvRotation)
 	}
 	rt := deps.SharedServices
 	if rt == nil {
@@ -224,6 +254,13 @@ func New(cfg Config, deps Deps) (*Server, error) {
 }
 func (s *Server) Handler() http.Handler {
 	return s.cloudSDKRouting(s.security(s.sharedServiceHostRedirect(s.mux)))
+}
+
+// RotationScheduler returns the rotation scheduler that issues the single
+// container restart after a secret rotation is confirmed. It is wired to the
+// runtime's Restarter capability during construction.
+func (s *Server) RotationScheduler() *RotationScheduler {
+	return s.rotSched
 }
 
 // sharedServiceHostRedirect routes the shared-service vanity hosts. When a
@@ -298,11 +335,27 @@ func (s *Server) security(next http.Handler) http.Handler {
 		if strings.HasPrefix(s.cfg.PublicURL, "https://") {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+		if isNoStorePath(r.URL.Path) {
 			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isNoStorePath reports whether path is a dynamic API, auth or identity route
+// whose response must not be cached. Static assets, discovery documents and
+// JWKS are cacheable and excluded.
+func isNoStorePath(path string) bool {
+	if strings.HasPrefix(path, "/api/docs/assets/") || strings.HasPrefix(path, "/identity/assets/") {
+		return false
+	}
+	if strings.HasSuffix(path, "/.well-known/openid-configuration") || strings.HasSuffix(path, "/jwks") {
+		return false
+	}
+	return path == "/api" || strings.HasPrefix(path, "/api/") ||
+		strings.HasPrefix(path, "/auth/") || strings.HasPrefix(path, "/identity/")
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -321,9 +374,23 @@ func decodeJSON(r *http.Request, dst any) error {
 	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
 		return errors.New("application/json requis")
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	return decodeJSONRequest(r, dst)
+}
+
+const maxJSONBodyBytes = 64 << 10
+
+// errBodyTooLarge marks a request body that exceeds the decode size cap.
+var errBodyTooLarge = errors.New("corps de requête trop volumineux")
+
+// decodeJSONRequest decodes a JSON request body with a size cap, returning
+// errBodyTooLarge when the body exceeds the cap so callers can map it to 413.
+func decodeJSONRequest(r *http.Request, dst any) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBodyBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(body) > maxJSONBodyBytes {
+		return errBodyTooLarge
 	}
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.DisallowUnknownFields()
@@ -452,6 +519,7 @@ func (s *Server) routes() {
 			s.mux.HandleFunc(method+" "+prefix+"/{vault}/{rest...}", s.auth(s.handleKeyVault))
 		}
 	}
+	s.mux.HandleFunc("GET /api/v1/secrets/projection", s.auth(s.handleProjectionRead))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/transit/keys", s.auth(s.handleTransitList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/transit/keys", s.auth(s.handleTransitCreate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/transit/keys/{name}", s.auth(s.handleTransitGet))
@@ -463,6 +531,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPIYAML)
 	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
+	s.mux.HandleFunc("POST /api/v1/auth/token/revoke", s.handleAuthTokenRevoke)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
 	s.mux.HandleFunc("GET /api/v1/me", s.auth(s.handleMe))
 	s.mux.HandleFunc("GET /api/v1/me/security", s.auth(s.handleMeSecurity))
@@ -504,6 +573,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/accounts", s.auth(s.handleSharedServiceAccountsList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/me", s.auth(s.handleSharedNotifyMe))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/sso", s.auth(s.handleSharedNotifyNtfySSO))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/ntfy/sso/ticket", s.handleSharedNotifyNtfyTicket)
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/tokens", s.auth(s.handleSharedNotifyTokensList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/tokens", s.auth(s.handleSharedNotifyTokenCreate))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/shared-services/{service}/tokens/{id}", s.auth(s.handleSharedNotifyTokenDelete))
@@ -638,6 +708,7 @@ func addOpenAPIMethod(paths map[string]any, path, method string) {
 
 func openAPIExtraPaths() map[string][]string {
 	extra := map[string][]string{
+		"/api/v1/secrets/projection":                                 {http.MethodGet},
 		"/api/v1/keyvault/{vault}/secrets":                           {http.MethodGet},
 		"/api/v1/keyvault/{vault}/secrets/{name}":                    {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
 		"/api/v1/keyvault/{vault}/secrets/{name}/versions":           {http.MethodGet},

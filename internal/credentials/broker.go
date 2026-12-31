@@ -18,6 +18,11 @@ const (
 	PasswordBytes = 32
 	// MaxTTL bounds how long a short-lived database credential may live.
 	MaxTTL = 24 * time.Hour
+	// DefaultLeaseTTL is the TTL used by providers for credentialMode:"lease"
+	// application credentials when no shorter TTL is requested. It stays
+	// within the MaxTTL bound so a lease is always short-lived relative to a
+	// static, never-expiring password.
+	DefaultLeaseTTL = 24 * time.Hour
 )
 
 var (
@@ -118,6 +123,27 @@ func (b *Broker) Issue(ctx context.Context, tenantUID, resourceUID, username str
 		return IssuedCredential{}, err
 	}
 	return IssuedCredential{Lease: lease, Password: password}, nil
+}
+
+// ActiveLease returns the active, non-expired lease for a resource and
+// username, or (domain.CredentialLease{}, false, nil) when none is active.
+// Providers use it to reuse an in-flight short-lived credential across
+// reconciles instead of issuing a new password each time.
+func (b *Broker) ActiveLease(ctx context.Context, resourceUID, username string) (domain.CredentialLease, bool, error) {
+	if b == nil || b.store == nil {
+		return domain.CredentialLease{}, false, errors.New("credentials: broker not configured")
+	}
+	leases, err := b.store.ListCredentialLeases(ctx, resourceUID)
+	if err != nil {
+		return domain.CredentialLease{}, false, err
+	}
+	now := b.clock()
+	for _, lease := range leases {
+		if lease.Username == username && lease.Status == domain.CredentialLeaseStatusActive && lease.ExpiresAt.After(now) {
+			return lease, true, nil
+		}
+	}
+	return domain.CredentialLease{}, false, nil
 }
 
 // Revoke marks a lease as revoked and deletes its encrypted secret. It is

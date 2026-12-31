@@ -261,7 +261,7 @@ func writeSharedNotifyError(w http.ResponseWriter, err error) {
 	case errors.As(err, &upstream):
 		writeErr(w, http.StatusBadGateway, "upstream_error", "service de notifications momentanément indisponible", nil)
 	default:
-		writeErr(w, http.StatusUnprocessableEntity, "validation_error", err.Error(), nil)
+		writeErr(w, http.StatusUnprocessableEntity, "validation_error", sanitizePublicError(err), nil)
 	}
 }
 
@@ -377,6 +377,20 @@ func (s *Server) handleSharedNotifyMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+const (
+	sharedNotifyTicketKind = "ntfy-sso-ticket"
+	sharedNotifyTicketTTL  = 60 * time.Second
+)
+
+// sharedNotifyTicketPayload is the DB-backed single-use SSO ticket payload. It
+// never carries the web token itself, only a reference to the encrypted notify
+// state where the token lives, so nothing secret is stored in plaintext.
+type sharedNotifyTicketPayload struct {
+	TenantUID    string `json:"tenantUid"`
+	PrincipalUID string `json:"principalUid"`
+	NtfyTokenRef string `json:"ntfyTokenRef"`
+}
+
 func (s *Server) handleSharedNotifyNtfySSO(w http.ResponseWriter, r *http.Request) {
 	req, ok := s.sharedNotifyRequestContext(w, r)
 	if !ok {
@@ -394,44 +408,127 @@ func (s *Server) handleSharedNotifyNtfySSO(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	account := sharedservices.AccountFromDomain(req.Account)
-	if strings.TrimSpace(state.WebToken) == "" {
-		if err := s.ensureSharedNotifyPassword(r.Context(), req, &state, false); err != nil {
-			writeSharedNotifyError(w, err)
-			return
-		}
-		externalID, secret, err := req.Personal.CreatePersonalToken(r.Context(), account, state.Password, "MiniCloud Web SSO")
-		if err != nil && sharedNotifyUpstreamStatus(err) == http.StatusUnauthorized {
-			if resetErr := s.ensureSharedNotifyPassword(r.Context(), req, &state, true); resetErr != nil {
-				writeSharedNotifyError(w, resetErr)
-				return
+	// Revoke any previously issued web token so a legacy `#token=` link stops
+	// working as soon as the user signs in again, then mint a fresh one.
+	if strings.TrimSpace(state.WebToken) != "" {
+		if err := s.ensureSharedNotifyPassword(r.Context(), req, &state, false); err == nil {
+			externalID := strings.TrimSpace(state.WebTokenExternalID)
+			if externalID == "" {
+				externalID = state.WebToken
 			}
-			externalID, secret, err = req.Personal.CreatePersonalToken(r.Context(), account, state.Password, "MiniCloud Web SSO")
-		}
-		if err != nil {
-			writeSharedNotifyError(w, err)
-			return
-		}
-		state.WebToken = secret
-		state.WebTokenExternalID = externalID
-		if err := s.saveSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID, state); err != nil {
 			_ = req.Personal.RevokePersonalToken(r.Context(), account, externalID, state.Password)
-			writeErr(w, http.StatusInternalServerError, "internal_error", "enregistrement du jeton web impossible", nil)
+		}
+		state.WebToken = ""
+		state.WebTokenExternalID = ""
+	}
+	if err := s.ensureSharedNotifyPassword(r.Context(), req, &state, false); err != nil {
+		writeSharedNotifyError(w, err)
+		return
+	}
+	externalID, secret, err := req.Personal.CreatePersonalToken(r.Context(), account, state.Password, "MiniCloud Web SSO")
+	if err != nil && sharedNotifyUpstreamStatus(err) == http.StatusUnauthorized {
+		if resetErr := s.ensureSharedNotifyPassword(r.Context(), req, &state, true); resetErr != nil {
+			writeSharedNotifyError(w, resetErr)
 			return
 		}
+		externalID, secret, err = req.Personal.CreatePersonalToken(r.Context(), account, state.Password, "MiniCloud Web SSO")
+	}
+	if err != nil {
+		writeSharedNotifyError(w, err)
+		return
+	}
+	state.WebToken = secret
+	state.WebTokenExternalID = externalID
+	if err := s.saveSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID, state); err != nil {
+		_ = req.Personal.RevokePersonalToken(r.Context(), account, externalID, state.Password)
+		writeErr(w, http.StatusInternalServerError, "internal_error", "enregistrement du jeton web impossible", nil)
+		return
 	}
 	base := strings.TrimRight(s.sharedNotifyEndpoint(r.Context(), req), "/")
 	if base == "" {
 		writeErr(w, http.StatusServiceUnavailable, "shared_service_unavailable", "endpoint ntfy indisponible", nil)
 		return
 	}
+	ticketID, err := auth.NewRandomToken(32)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "génération du ticket SSO impossible", nil)
+		return
+	}
+	payload, err := json.Marshal(sharedNotifyTicketPayload{
+		TenantUID:    req.Tenant.UID,
+		PrincipalUID: req.Principal.UID,
+		NtfyTokenRef: sharedNotifyStateRef(req.Service, req.Tenant.UID, req.Principal.UID),
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "génération du ticket SSO impossible", nil)
+		return
+	}
+	if err := s.deps.Store.PutAuthFlow(r.Context(), sharedNotifyTicketKind, ticketID, payload, time.Now().UTC().Add(sharedNotifyTicketTTL)); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "enregistrement du ticket SSO impossible", nil)
+		return
+	}
 	topic := sharedservices.NtfyPersonalTopic(req.Tenant.UID, req.Principal.UID)
 	fragment := url.Values{
-		"user":  {req.Principal.UID},
-		"token": {state.WebToken},
-		"topic": {topic},
+		"user":   {req.Principal.UID},
+		"ticket": {ticketID},
+		"topic":  {topic},
 	}.Encode()
+	s.record(r, req.Principal, req.Tenant.UID, "", "shared.notify.ntfy.sso", ticketID, "notify_sso_ticket", "Succeeded", map[string]any{
+		"service": req.Service, "ticketId": ticketID,
+	})
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	http.Redirect(w, r, base+"/sso#"+fragment, http.StatusFound)
+}
+
+// handleSharedNotifyNtfyTicket redeems a single-use SSO ticket. It is the
+// credential itself (opaque, short-lived, one-shot), so the endpoint is
+// unauthenticated: the ticket is consumed atomically and reveals the hidden
+// web token exactly once to the MiniCloud-controlled ntfy bootstrap page.
+func (s *Server) handleSharedNotifyNtfyTicket(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	var body struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "validation_error", "JSON invalide", nil)
+		return
+	}
+	ticketID := strings.TrimSpace(body.Ticket)
+	if ticketID == "" || len(ticketID) > 256 {
+		writeErr(w, http.StatusUnprocessableEntity, "validation_error", "ticket invalide", nil)
+		return
+	}
+	rec, err := s.deps.Store.ConsumeAuthFlow(r.Context(), sharedNotifyTicketKind, ticketID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not_found", "ticket SSO expiré ou déjà utilisé", nil)
+		return
+	}
+	var payload sharedNotifyTicketPayload
+	if err := json.Unmarshal(rec.Payload, &payload); err != nil || payload.TenantUID == "" || payload.PrincipalUID == "" || payload.NtfyTokenRef == "" {
+		writeErr(w, http.StatusNotFound, "not_found", "ticket SSO invalide", nil)
+		return
+	}
+	if s.deps.Secrets == nil {
+		writeErr(w, http.StatusServiceUnavailable, "shared_service_unavailable", "coffre de secrets indisponible", nil)
+		return
+	}
+	plain, err := s.deps.Secrets.Reveal(r.Context(), payload.TenantUID, payload.NtfyTokenRef)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not_found", "jeton web révoqué ou indisponible", nil)
+		return
+	}
+	var state sharedNotifyAccountState
+	if err := json.Unmarshal(plain, &state); err != nil || strings.TrimSpace(state.WebToken) == "" {
+		writeErr(w, http.StatusNotFound, "not_found", "jeton web révoqué ou indisponible", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":  payload.PrincipalUID,
+		"topic": sharedservices.NtfyPersonalTopic(payload.TenantUID, payload.PrincipalUID),
+		"token": state.WebToken,
+	})
 }
 
 func (s *Server) handleSharedApplicationPassword(w http.ResponseWriter, r *http.Request) {

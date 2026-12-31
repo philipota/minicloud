@@ -19,6 +19,7 @@ import (
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/pki"
+	"github.com/philipota/minicloud/internal/projection"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -318,6 +319,25 @@ func runtimeFingerprint(spec cloudruntime.ServiceSpec, setupToken string) string
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// edgeTenantUID resolves a tenant UID for the platform-edge Corvus projection
+// identity. The Corvus bootstrap secrets are tenant-agnostic (stored under an
+// empty tenant scope), but a managed identity needs a real tenant for the token
+// endpoint route; the first tenant is sufficient. An empty UID (with no error)
+// means no tenant exists yet and the projection identity is deferred.
+func (m *Manager) edgeTenantUID(ctx context.Context) (string, error) {
+	if m == nil || m.cfg.Store == nil {
+		return "", nil
+	}
+	tenants, err := m.cfg.Store.ListTenants(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(tenants) == 0 {
+		return "", nil
+	}
+	return tenants[0].UID, nil
+}
+
 func (m *Manager) loadRuntimeSetting(ctx context.Context) (runtimeSetting, bool, error) {
 	raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeRuntime)
 	if errors.Is(err, store.ErrNotFound) {
@@ -435,6 +455,27 @@ func (m *Manager) EnsureRuntime(ctx context.Context) (RuntimeState, error) {
 		MQTTTLSPort: m.cfg.MQTTTLSPort, XMPPClientPort: xmppClientPort, TURNClientPort: turnClientPort, TLSProvider: m.cfg.TLSProvider,
 		MQTTBridge: bridge, XMPPBridge: xmppBridge,
 	})
+	if len(spec.SecretBindings) > 0 && m.cfg.Store != nil {
+		tenantUID, terr := m.edgeTenantUID(ctx)
+		if terr != nil {
+			return state, terr
+		}
+		if tenantUID != "" {
+			proj, perr := projection.EnsureIdentity(ctx, projection.Config{
+				Store:        m.cfg.Store,
+				StateDir:     m.cfg.StateDir,
+				PublicURL:    m.cfg.PublicURL,
+				TenantUID:    tenantUID,
+				ResourceUID:  CorvusResourceUID,
+				ResourceName: "MiniCloud Edge Corvus",
+				AllowedRefs:  []string{SecretRefCorvusSetupToken},
+			})
+			if perr != nil {
+				return state, fmt.Errorf("edge: identité de projection Corvus: %w", perr)
+			}
+			spec.SecretProjection = &proj
+		}
+	}
 	fingerprint := runtimeFingerprint(spec, setupToken)
 	existing, hasExisting, err := m.loadRuntimeSetting(ctx)
 	if err != nil {

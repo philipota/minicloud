@@ -71,6 +71,7 @@ func (s *Server) RegisterSharedServicesAdminRoutes() {
 	s.mux.HandleFunc("GET /api/v1/platform/services/{service}", s.auth(s.handlePlatformServiceGet))
 	s.mux.HandleFunc("PUT /api/v1/platform/services/{service}", s.auth(s.handlePlatformServicePut))
 	s.mux.HandleFunc("POST /api/v1/platform/services/{service}/resync", s.auth(s.handlePlatformServiceResync))
+	s.mux.HandleFunc("POST /api/v1/platform/services/{service}/rotate-secret", s.auth(s.handlePlatformServiceRotateSecret))
 	state.routesRegistered = true
 }
 

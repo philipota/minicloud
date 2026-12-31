@@ -89,8 +89,8 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 	if spec.MountSidecarBinary != PlatformSidecarBinaryPath || len(spec.Command) != 2 || spec.Command[1] != "chat-backend" {
 		t.Fatalf("sidecar binary mount/command=%+v", spec)
 	}
-	if spec.DisableIdentitySidecar || spec.NativeTLS {
-		t.Fatalf("MSI sidecar and TLS sidecar must stay enabled: %+v", spec)
+	if !spec.DisableIdentitySidecar || spec.NativeTLS {
+		t.Fatalf("dormant MSI sidecar must be disabled while the TLS sidecar stays enabled: %+v", spec)
 	}
 	if spec.SecretEnv["CHAT_BACKEND_TOKEN"] != "backend-token" || spec.SecretEnv["CHAT_ADMIN_PASSWORD"] != "admin-secret" || spec.SecretEnv["CHAT_SSO_TOKEN"] != "sso-token" {
 		t.Fatalf("secret env=%v", spec.SecretEnv)

@@ -10,6 +10,7 @@ import (
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/keyvault"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/resources"
@@ -291,8 +292,20 @@ func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
 	if last.Env["APP_ENV"] != "prod" || last.SecretEnv["DB_PASSWORD"] != "db-secret-value" {
 		t.Fatalf("env=%v secrets=%v", last.Env, last.SecretEnv)
 	}
-	if len(last.Files) != 1 || last.Files[0].Path != "/etc/app/cert.pem" || !last.Files[0].Secret || last.Files[0].Content != "CERT-PEM-VALUE" || last.Files[0].Mode != 384 {
-		t.Fatalf("files=%+v", last.Files)
+	// The path secret is projected as a SecretBinding, never copied as a file
+	// mount or resolved into the spec.
+	if len(last.Files) != 0 {
+		t.Fatalf("path secret must not become a file mount: files=%+v", last.Files)
+	}
+	if len(last.SecretBindings) != 1 {
+		t.Fatalf("bindings=%+v want exactly 1", last.SecretBindings)
+	}
+	b := last.SecretBindings[0]
+	if b.Name != "cert" || b.Ref != "secret://vault/cert" || b.Path != "etc/app/cert.pem" || b.Mode != 384 {
+		t.Fatalf("binding=%+v", b)
+	}
+	if rawOut, _ := json.Marshal(last); strings.Contains(string(rawOut), "CERT-PEM-VALUE") {
+		t.Fatalf("path secret value leaked into runtime spec: %s", rawOut)
 	}
 	if rawOut, _ := json.Marshal(outputs); strings.Contains(string(rawOut), "db-secret-value") || strings.Contains(string(rawOut), "CERT-PEM-VALUE") {
 		t.Fatalf("secret leaked in outputs: %s", rawOut)
@@ -424,13 +437,16 @@ func TestSimpleServiceSecretInjection(t *testing.T) {
 		t.Fatalf("secret env=%v", last.SecretEnv)
 	}
 	foundFile := false
-	for _, f := range last.Files {
-		if f.Path == "/etc/db/cert.pem" {
-			foundFile = f.Secret && f.Content == "CERT-DATA" && f.Mode == 384
+	for _, b := range last.SecretBindings {
+		if b.Name == "cert" && b.Path == "etc/db/cert.pem" && b.Mode == 384 && strings.HasPrefix(b.Ref, "secret://") {
+			foundFile = true
 		}
 	}
 	if !foundFile {
-		t.Fatalf("secret file missing: %+v", last.Files)
+		t.Fatalf("secret file binding missing: %+v", last.SecretBindings)
+	}
+	if len(last.Files) != 0 {
+		t.Fatalf("path secret must not become a file mount: %+v", last.Files)
 	}
 	rawOut, _ := json.Marshal(out)
 	if strings.Contains(string(rawOut), "top-secret") || strings.Contains(string(rawOut), "CERT-DATA") {
@@ -596,13 +612,13 @@ func TestSimpleProviderDeploymentMetadataIsReadable(t *testing.T) {
 }
 
 func TestKeyVaultPutSecretRecoversOrphanSecretRow(t *testing.T) {
-	_, _, sec, _, _ := setup(t)
+	_, _, sec, _, st := setup(t)
 	ctx := context.Background()
 	ref := "secret://vault-1/orphan"
 	if _, err := sec.Put(ctx, "t1", "vault-1", ref, []byte("old-value")); err != nil {
 		t.Fatal(err)
 	}
-	prov := &keyVaultProvider{sec: sec}
+	prov := &keyVaultProvider{sec: sec, repo: keyvault.NewDBRepository(st, sec)}
 	r := domain.Resource{UID: "vault-1", Name: "secrets", TenantUID: "t1"}
 	_, _, refs, err := prov.ActionWithParams(ctx, domain.Operation{UID: "op"}, r, "put-secret", map[string]any{"name": "orphan", "value": "new-value"})
 	if err != nil {

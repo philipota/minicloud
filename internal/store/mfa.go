@@ -19,7 +19,7 @@ func principalMFAFromEnt(e *ent.PrincipalMFA) domain.PrincipalMFA {
 	return domain.PrincipalMFA{
 		PrincipalUID: e.PrincipalUID, TotpRef: e.TotpRef, Confirmed: e.Confirmed,
 		RecoveryHashes: hashes, RecoveryCodesRemaining: len(hashes),
-		LastUsedStep: e.LastUsedStep, Revision: e.Revision, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
+		LastUsedStep: e.LastUsedStep, Revision: e.Revision, ExpiresAt: e.ExpiresAt, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 }
 
@@ -65,12 +65,14 @@ func (s *Store) SavePrincipalMFA(ctx context.Context, m domain.PrincipalMFA) err
 		_, err = s.client.PrincipalMFA.Create().
 			SetPrincipalUID(m.PrincipalUID).SetTotpRef(m.TotpRef).SetConfirmed(m.Confirmed).
 			SetRecoveryHashes(hashes).SetLastUsedStep(m.LastUsedStep).SetRevision(1).
+			SetExpiresAt(m.ExpiresAt).
 			SetCreatedAt(m.CreatedAt).SetUpdatedAt(m.UpdatedAt).Save(ctx)
 		return mapConstraint(err)
 	}
 	_, err = existing.Update().
 		SetTotpRef(m.TotpRef).SetConfirmed(m.Confirmed).SetRecoveryHashes(hashes).
 		SetLastUsedStep(m.LastUsedStep).SetRevision(existing.Revision + 1).
+		SetExpiresAt(m.ExpiresAt).
 		SetUpdatedAt(m.UpdatedAt).Save(ctx)
 	return err
 }
@@ -90,6 +92,7 @@ func (s *Store) UpdatePrincipalMFAIfRevision(ctx context.Context, m domain.Princ
 		principalmfa.PrincipalUIDEQ(m.PrincipalUID), principalmfa.RevisionEQ(expectedRevision),
 	).SetTotpRef(m.TotpRef).SetConfirmed(m.Confirmed).SetRecoveryHashes(hashes).
 		SetLastUsedStep(m.LastUsedStep).SetRevision(expectedRevision + 1).
+		SetExpiresAt(m.ExpiresAt).
 		SetUpdatedAt(now).Save(ctx)
 	if err != nil {
 		return err

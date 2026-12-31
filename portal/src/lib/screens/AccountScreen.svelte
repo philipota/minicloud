@@ -3,6 +3,7 @@
   import PageHeader from "../components/PageHeader.svelte";
   import LoadingState from "../components/LoadingState.svelte";
   import StatusTag from "../components/StatusTag.svelte";
+  import SecretReveal from "../components/SecretReveal.svelte";
   import { passkeysSupported, prepareCreationOptions, credentialToJSON } from "../webauthn";
   import { totpQrSvg } from "../totp";
   let { ctrl }: { ctrl: any } = $props();
@@ -90,11 +91,20 @@
   async function disableMFA() {
     localError = ""; mfaBusy = true;
     try {
-      await ctrl.api.post("/api/v1/me/mfa/totp/disable", { ["password"]: mfaDisableSecret });
+      const secret = (mfaDisableSecret || "").trim();
+      const body = isMfaCode(secret) ? { code: secret } : { password: secret };
+      await ctrl.api.post("/api/v1/me/mfa/totp/disable", body);
       mfaDisableSecret = "";
       await actions.logout("MFA désactivée. Reconnectez-vous.");
     } catch (e: any) { localError = e?.message || String(e); }
     finally { mfaBusy = false; }
+  }
+
+  function isMfaCode(value: string): boolean {
+    const v = (value || "").trim();
+    // A 6-digit TOTP code or a hyphenated recovery code is sent as `code`,
+    // anything else (a password) is sent as `password`.
+    return /^\d{6}$/.test(v) || /^[A-Za-z2-7]{4}-[A-Za-z2-7]{4}-[A-Za-z2-7]{4}-[A-Za-z2-7]{4}$/.test(v);
   }
 
   async function regenerateRecovery() {
@@ -142,11 +152,6 @@
       await load();
     } catch (e: any) { localError = e?.message || String(e); }
   }
-
-  async function copyText(text: string, label: string) {
-    try { await navigator.clipboard.writeText(text); app.notice = `${label} copié`; }
-    catch { localError = "Copie impossible"; }
-  }
 </script>
 
 <PageHeader eyebrow="Compte" title="Sécurité du compte" description="Mot de passe, authentification à deux facteurs et passkeys WebAuthn." />
@@ -174,8 +179,7 @@
         {#if recoveryCodes.length}
           <div class="alert alert-ok" role="status">
             <strong>Codes de secours à usage unique à conserver maintenant (affichés une seule fois) :</strong>
-            <pre class="mono pre-wrap mt-1">{recoveryCodes.join("\n")}</pre>
-            <div class="row"><button class="btn btn-sm" onclick={() => copyText(recoveryCodes.join("\n"), "Codes de secours")}>Copier les codes de secours</button></div>
+            <SecretReveal value={recoveryCodes.join("\n")} label="Codes de secours à usage unique" onhide={() => { recoveryCodes = []; }} />
           </div>
         {/if}
         {#if setup}
@@ -188,8 +192,8 @@
               <p class="small muted">QR code indisponible : utilisez le secret ou l'URI otpauth ci-dessous.</p>
             {/if}
           </div>
-          <div class="field"><label for="mfa-secret">Secret TOTP</label><div class="row"><input id="mfa-secret" class="input mono" readonly value={setup.secret} /><button class="btn btn-sm" onclick={() => copyText(setup.secret, "Secret TOTP")}>Copier</button></div></div>
-          <div class="field"><label for="mfa-uri">URI otpauth</label><div class="row"><input id="mfa-uri" class="input mono" readonly value={setup.otpauthUri} /><button class="btn btn-sm" onclick={() => copyText(setup.otpauthUri, "URI otpauth")}>Copier</button></div></div>
+          <div class="field"><label for="mfa-secret">Secret TOTP</label><div class="row"><input id="mfa-secret" class="input mono" readonly value={setup.secret} /><button class="btn btn-sm" onclick={() => actions.copy(setup.secret, "Secret TOTP", true)}>Copier</button></div></div>
+          <div class="field"><label for="mfa-uri">URI otpauth</label><div class="row"><input id="mfa-uri" class="input mono" readonly value={setup.otpauthUri} /><button class="btn btn-sm" onclick={() => actions.copy(setup.otpauthUri, "URI otpauth", true)}>Copier</button></div></div>
           <div class="field"><label for="mfa-confirm-code">Code de vérification</label><input id="mfa-confirm-code" class="input mono" inputmode="numeric" autocomplete="one-time-code" bind:value={totpCode} /></div>
           <div class="row"><button class="btn btn-primary" onclick={confirmMFA} disabled={mfaBusy || totpCode.trim().length < 6}>Activer la MFA</button><button class="btn" onclick={() => { setup = null; totpCode = ""; }}>Annuler</button></div>
         {:else if mfa?.enabled}
@@ -198,7 +202,7 @@
           <div class="field"><label for="mfa-regenerate-code">Code TOTP ou code de récupération actuel</label><input id="mfa-regenerate-code" class="input mono" autocomplete="one-time-code" bind:value={regenerateCode} /></div>
           <div class="row"><button class="btn" onclick={regenerateRecovery} disabled={mfaBusy || !regenerateCode.trim()}>Régénérer les codes</button></div>
           <h3>Désactiver la MFA</h3>
-          <div class="field"><label for="mfa-disable-password">Mot de passe actuel (ou code TOTP)</label><input id="mfa-disable-password" class="input" type="password" autocomplete="current-password" bind:value={mfaDisableSecret} /></div>
+          <div class="field"><label for="mfa-disable-password">Mot de passe actuel, code TOTP ou code de récupération</label><input id="mfa-disable-password" class="input" type="password" autocomplete="current-password" bind:value={mfaDisableSecret} /></div>
           <div class="row"><button class="btn btn-danger" onclick={disableMFA} disabled={mfaBusy || !mfaDisableSecret}>Désactiver la MFA</button></div>
         {:else}
           <p class="small muted">Aucune MFA configurée. Ajoutez une application TOTP pour renforcer la connexion.</p>

@@ -33,6 +33,10 @@ type bucketDecl struct {
 
 type s3Spec struct {
 	Buckets []bucketDecl `json:"buckets"`
+	// CredentialMode is the optional credential policy. Only "static" (default)
+	// is reconciled by this provider; "lease" maps to the S3/MSI token gateway
+	// (short-lived) and is rejected here to avoid a long-lived app password.
+	CredentialMode string `json:"credentialMode,omitempty"`
 }
 
 type bucketAdmin interface {
@@ -84,6 +88,9 @@ func parseS3Spec(raw json.RawMessage) (s3Spec, error) {
 		if err := json.Unmarshal(raw, &spec); err != nil {
 			return spec, fmt.Errorf("spec S3 invalide: %w", err)
 		}
+	}
+	if err := validateStaticCredentialMode(spec.CredentialMode); err != nil {
+		return spec, fmt.Errorf("spec S3: %w", err)
 	}
 	seen := map[string]bool{}
 	for _, bucket := range spec.Buckets {

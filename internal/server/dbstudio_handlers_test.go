@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 )
 
@@ -51,6 +53,93 @@ func setupDBStudioFixture(t *testing.T, e *testEnv) domain.Resource {
 		t.Fatal(err)
 	}
 	return res
+}
+
+func newDBStudioStudioFixture(t *testing.T, e *testEnv) (string, string) {
+	t.Helper()
+	ctx := context.Background()
+	pu, _ := domain.NewUID()
+	proj := domain.Project{UID: pu, TenantUID: e.ten.UID, Name: "homelab"}
+	if err := e.st.CreateProject(ctx, proj); err != nil {
+		t.Fatal(err)
+	}
+	gu, _ := domain.NewUID()
+	grp := domain.ResourceGroup{UID: gu, ProjectUID: pu, Name: "data"}
+	if err := e.st.CreateResourceGroup(ctx, grp); err != nil {
+		t.Fatal(err)
+	}
+	ru, _ := domain.NewUID()
+	secretRef := "secret://" + ru + "/oidcClientSecret"
+	res := domain.Resource{
+		UID: ru, ID: domain.CanonicalResourceID(e.ten.Name, proj.Name, grp.Name, "dbstudio", "studio", "dbstudio"),
+		Name: "dbstudio", Provider: "dbstudio", Type: "studio", APIVersion: "v1",
+		Tenant: e.ten.Name, TenantUID: e.ten.UID, Project: proj.Name, ProjectUID: pu,
+		ResourceGroup: grp.Name, GroupUID: gu, Location: "local", Plan: "small",
+		Spec:       json.RawMessage(`{"governanceDatabase":"homelab"}`),
+		SecretRefs: map[string]string{"oidcClientSecret": secretRef},
+	}
+	if err := e.st.CreateResource(ctx, res); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sec.Put(ctx, e.ten.UID, ru, secretRef, []byte("old-oidc-secret")); err != nil {
+		t.Fatal(err)
+	}
+	return ru, secretRef
+}
+
+func TestDBStudioClientSecretRotationUpdatesHashAndSecretRef(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ru, secretRef := newDBStudioStudioFixture(t, e)
+	var reconciled []domain.Resource
+	e.srv.dbstudioReconcileHook = func(_ context.Context, _ domain.Tenant, resources []domain.Resource) {
+		reconciled = resources
+	}
+
+	st, rotated, _ := e.do("POST", "/api/v1/tenants/acme/dbstudio/client-secret", e.ownerToken, nil, nil)
+	if st != 200 || dbstudioString(rotated, "clientSecret") == "" || rotated["clientId"] != "minicloud-dbstudio" {
+		t.Fatalf("client secret rotation status=%d body=%v", st, rotated)
+	}
+	clientSecret := dbstudioString(rotated, "clientSecret")
+	got, err := e.sec.Reveal(ctx, e.ten.UID, secretRef)
+	if err != nil || string(got) != clientSecret {
+		t.Fatalf("secretRef not rotated: got=%q err=%v want=%q", got, err, clientSecret)
+	}
+	client, err := e.st.GetOAuthClient(ctx, e.ten.UID, "minicloud-dbstudio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !auth.VerifySecret(client.SecretHash, clientSecret) {
+		t.Fatalf("oauth client hash does not match rotated secret")
+	}
+	if len(reconciled) != 1 || reconciled[0].UID != ru {
+		t.Fatalf("reconcile/apply not triggered for studio resource: %+v", reconciled)
+	}
+}
+
+func TestDBStudioClientSecretRotationRollsBackOnHashFailure(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, secretRef := newDBStudioStudioFixture(t, e)
+	reconciled := 0
+	e.srv.dbstudioReconcileHook = func(_ context.Context, _ domain.Tenant, resources []domain.Resource) {
+		reconciled += len(resources)
+	}
+	e.srv.dbstudioOAuthSecretUpdateHook = func(context.Context, string, string, string) error {
+		return errors.New("injected hash update failure")
+	}
+
+	st, _, _ := e.do("POST", "/api/v1/tenants/acme/dbstudio/client-secret", e.ownerToken, nil, nil)
+	if st != 500 {
+		t.Fatalf("rotation with hash failure status=%d, want 500", st)
+	}
+	got, err := e.sec.Reveal(ctx, e.ten.UID, secretRef)
+	if err != nil || string(got) != "old-oidc-secret" {
+		t.Fatalf("secretRef not rolled back: got=%q err=%v want=old-oidc-secret", got, err)
+	}
+	if reconciled != 0 {
+		t.Fatalf("reconcile/apply must not run after hash failure, got %d calls", reconciled)
+	}
 }
 
 func TestDBStudioConfigSecretAndPermissions(t *testing.T) {

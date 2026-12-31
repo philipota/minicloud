@@ -16,6 +16,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/images"
+	"github.com/philipota/minicloud/internal/providers"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/version"
@@ -197,8 +198,9 @@ func ensurePlatformSecret(ctx context.Context, secrets PlatformSecretStore, ref 
 
 // PlatformContainerSpec returns the hardened standard pod spec for the shared
 // VPN backend. The app container runs the sidecar binary as its entrypoint,
-// the standard MSI sidecar is enabled, the TLS sidecar terminates internal-CA
-// TLS on the loopback API port, and UDP WireGuard is published directly.
+// the dormant MSI sidecar is disabled (no managed identity or file projection),
+// the TLS sidecar terminates internal-CA TLS on the loopback API port, and UDP
+// WireGuard is published directly.
 func PlatformContainerSpec(uid, token string, cfg PlatformConfig) cloudruntime.ServiceSpec {
 	image := strings.TrimSpace(cfg.Image)
 	if image == "" {
@@ -214,6 +216,10 @@ func PlatformContainerSpec(uid, token string, cfg PlatformConfig) cloudruntime.S
 		Image:              image,
 		Command:            []string{PlatformSidecarBinaryPath, "vpn-backend"},
 		MountSidecarBinary: PlatformSidecarBinaryPath,
+		// The embedded VPN pod is env-only (bearer token) and carries neither a
+		// managed identity nor file projection, so the pod-local MSI sidecar
+		// would be dormant; disable it.
+		DisableIdentitySidecar: true,
 		Env: map[string]string{
 			"VPN_BACKEND_LISTEN":      fmt.Sprintf("127.0.0.1:%d", PlatformBackendContainerPort),
 			"VPN_DATA_DIR":            "/data",
@@ -289,6 +295,9 @@ func (m *PlatformManager) Ensure(ctx context.Context) (PlatformResult, error) {
 		return PlatformResult{}, err
 	}
 	spec := PlatformContainerSpec(uid, token, m.cfg)
+	if err := providers.ValidatePlatformSecretEnv("vpn", platformSecretEnv(spec)); err != nil {
+		return PlatformResult{}, err
+	}
 	fingerprint := platformFingerprint(spec, token)
 	shortID := strings.ToLower(uid)
 	if len(shortID) >= 8 {
@@ -332,4 +341,20 @@ func (m *PlatformManager) PlatformResourceUID() string {
 		return ""
 	}
 	return state.ResourceUID
+}
+
+// platformSecretEnv gathers the union of env-only secret names across the main
+// container and every sidecar, so the platform allowlist can be enforced
+// without holding secret values.
+func platformSecretEnv(spec cloudruntime.ServiceSpec) map[string]string {
+	env := make(map[string]string)
+	for k := range spec.SecretEnv {
+		env[k] = ""
+	}
+	for _, sc := range spec.Sidecars {
+		for k := range sc.SecretEnv {
+			env[k] = ""
+		}
+	}
+	return env
 }

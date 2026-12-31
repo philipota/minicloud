@@ -115,16 +115,22 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 				strings.ContainsAny(path, "\r\n\x00") || strings.ContainsAny(path, ":,") {
 				return fmt.Errorf("%s invalide: %q", label, path)
 			}
+			if file.Secret {
+				return fmt.Errorf("%s secret %q: les secrets fichiers doivent être déclarés en SecretBinding (projection secret-sync)", label, path)
+			}
 		}
 		return nil
 	}
 	if err := validateFileMounts("chemin de fichier", spec.Files); err != nil {
 		return err
 	}
+	if err := validateSecretBindings(spec.SecretBindings); err != nil {
+		return err
+	}
 	seenBridges := map[string]bool{}
 	for _, bridge := range spec.TCPTLSBridges {
 		name := strings.TrimSpace(bridge.Name)
-		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" {
+		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" || name == "secret-sync" {
 			return fmt.Errorf("nom de bridge TLS invalide: %q", bridge.Name)
 		}
 		if seenBridges[name] {
@@ -147,7 +153,7 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	seenSidecars := map[string]bool{}
 	for _, sidecar := range spec.Sidecars {
 		name := strings.TrimSpace(sidecar.Name)
-		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" {
+		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" || name == "secret-sync" {
 			return fmt.Errorf("nom de sidecar invalide: %q", sidecar.Name)
 		}
 		if seenSidecars[name] {
@@ -189,6 +195,52 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 				return fmt.Errorf("fichier sidecar %s dupliqué: %q", name, path)
 			}
 			seenFiles[path] = true
+		}
+		if err := validateSecretBindings(sidecar.SecretBindings); err != nil {
+			return fmt.Errorf("sidecar %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// validateSecretBindings validates projected file-secret bindings. Paths are
+// relative to the projected volume and must not escape it; modes are restricted
+// to owner/group-only read permissions (0600/0640/0440).
+func validateSecretBindings(bindings []SecretBinding) error {
+	seen := map[string]bool{}
+	for _, b := range bindings {
+		name := strings.TrimSpace(b.Name)
+		if name == "" {
+			return fmt.Errorf("nom de binding secret requis")
+		}
+		if seen[name] {
+			return fmt.Errorf("binding secret dupliqué: %q", name)
+		}
+		seen[name] = true
+		if strings.ContainsAny(name, "\r\n\x00") {
+			return fmt.Errorf("nom de binding secret invalide: %q", name)
+		}
+		ref := strings.TrimSpace(b.Ref)
+		if ref == "" {
+			return fmt.Errorf("référence de binding secret requise pour %q", name)
+		}
+		if strings.ContainsAny(ref, "\r\n\x00") {
+			return fmt.Errorf("référence de binding secret invalide pour %q", name)
+		}
+		path := strings.TrimSpace(b.Path)
+		if path == "" {
+			return fmt.Errorf("chemin de binding secret requis pour %q", name)
+		}
+		if strings.HasPrefix(path, "/") || strings.Contains(path, "..") || strings.ContainsAny(path, "\r\n\x00:,") {
+			return fmt.Errorf("chemin de binding secret invalide pour %q: %q", name, b.Path)
+		}
+		if b.Mode != 0 && b.Mode != 0o600 && b.Mode != 0o640 && b.Mode != 0o440 && b.Mode != 0o400 {
+			return fmt.Errorf("mode de binding secret invalide pour %q: %#o", name, b.Mode)
+		}
+		switch b.ReloadMode {
+		case "", "file-reload", "container-restart":
+		default:
+			return fmt.Errorf("mode de rechargement de binding secret invalide pour %q: %q", name, b.ReloadMode)
 		}
 	}
 	return nil

@@ -17,6 +17,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/resources"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 type gitAdminSpec struct {
@@ -34,6 +35,9 @@ type gitOIDCSpec struct {
 	GroupClaim         string   `json:"groupClaim,omitempty"`
 	AdminGroup         string   `json:"adminGroup,omitempty"`
 	Enabled            *bool    `json:"enabled,omitempty"`
+	// Managed requests the identity-managed OIDC client (EnsureGitClient /
+	// EnsureDriveClient) instead of a static clientId/clientSecretSecret pair.
+	Managed *bool `json:"managed,omitempty"`
 }
 
 const (
@@ -61,6 +65,12 @@ func gitOIDCAdminGroup(oidc *gitOIDCSpec) string {
 
 func gitOIDCEnabled(oidc *gitOIDCSpec) bool {
 	return oidc != nil && (oidc.Enabled == nil || *oidc.Enabled)
+}
+
+// gitOIDCManaged reports whether the OIDC block requests the identity-managed
+// client helper rather than a static clientId/clientSecretSecret pair.
+func gitOIDCManaged(oidc *gitOIDCSpec) bool {
+	return oidc != nil && oidc.Managed != nil && *oidc.Managed
 }
 
 type gitSpec struct {
@@ -174,7 +184,11 @@ func parseGitSpec(raw json.RawMessage) (gitSpec, error) {
 		}
 	}
 	if spec.OIDC != nil {
-		if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" || strings.TrimSpace(spec.OIDC.ClientID) == "" || strings.TrimSpace(spec.OIDC.ClientSecretSecret) == "" {
+		if gitOIDCManaged(spec.OIDC) {
+			if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" {
+				return spec, errors.New("spec.oidc requiert name et issuer")
+			}
+		} else if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" || strings.TrimSpace(spec.OIDC.ClientID) == "" || strings.TrimSpace(spec.OIDC.ClientSecretSecret) == "" {
 			return spec, errors.New("spec.oidc requiert name, issuer, clientId et clientSecretSecret")
 		}
 	}
@@ -245,6 +259,7 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 		return p.simpleProvider.Apply(ctx, op, r)
 	}
 	var adminPassword, oidcSecret string
+	managedRefs := map[string]string{}
 	if spec.Admin != nil || oidcDesired {
 		vault, err := p.findVaultResource(ctx, r, spec.Vault)
 		if err != nil {
@@ -257,9 +272,25 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			}
 		}
 		if oidcDesired {
-			oidcSecret, err = p.revealVaultSecret(ctx, r, vault, spec.OIDC.ClientSecretSecret)
-			if err != nil {
-				return domain.ResourceStatus{}, nil, nil, err
+			if gitOIDCManaged(spec.OIDC) {
+				if p.st == nil {
+					return domain.ResourceStatus{}, nil, nil, errors.New("git: store indisponible pour l'OIDC géré")
+				}
+				if _, err := p.st.EnsureGitClient(ctx, r.TenantUID); err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+				if strings.TrimSpace(spec.OIDC.ClientID) == "" {
+					spec.OIDC.ClientID = store.GitManagedClientID
+				}
+				oidcSecret, err = ensureManagedOIDCClientSecret(ctx, p.simpleProvider, r, managedRefs, "gitOIDCClientSecret", spec.OIDC.ClientID)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+			} else {
+				oidcSecret, err = p.revealVaultSecret(ctx, r, vault, spec.OIDC.ClientSecretSecret)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
 			}
 		}
 	}
@@ -269,6 +300,9 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 	}
 	outputs := preserveGitMetadata(r, out)
 	refs = mergeRefs(r.SecretRefs, refs)
+	for k, v := range managedRefs {
+		refs[k] = v
+	}
 
 	if spec.Admin == nil {
 		if prevAdminUser != "" {
@@ -292,16 +326,18 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 		exists := outputHasLineToken(listOut, spec.Admin.Username)
 		newHash := sha256Hex(adminPassword)
 		if !exists {
-			cmd := []string{"forgejo", "admin", "user", "create", "--username", spec.Admin.Username, "--password", adminPassword, "--email", spec.Admin.Email, "--admin", "--must-change-password=false"}
-			if _, err := p.execInResource(ctx, r, cmd, nil, nil); err != nil {
+			// The admin password is read from stdin, never argv, so it never
+			// appears in a process argument list.
+			cmd := []string{"forgejo", "admin", "user", "create", "--username", spec.Admin.Username, "--email", spec.Admin.Email, "--admin", "--must-change-password=false"}
+			if _, err := p.execInResource(ctx, r, cmd, nil, []byte(adminPassword)); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user create: %w", err)
 			}
 		} else {
 			storedEmail, _ := r.Outputs["gitAdminEmail"].(string)
 			storedHash, _ := r.Outputs["gitAdminPasswordHash"].(string)
 			if storedHash != newHash {
-				cmd := []string{"forgejo", "admin", "user", "change-password", "--username", spec.Admin.Username, "--password", adminPassword}
-				if _, err := p.execInResource(ctx, r, cmd, nil, nil); err != nil {
+				cmd := []string{"forgejo", "admin", "user", "change-password", "--username", spec.Admin.Username}
+				if _, err := p.execInResource(ctx, r, cmd, nil, []byte(adminPassword)); err != nil {
 					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user change-password: %w", err)
 				}
 			}
@@ -373,6 +409,11 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 				cmd = append(cmd, "--scopes", scopes)
 			}
 			cmd = append(cmd, "--group-claim-name", groupClaim, "--admin-group", adminGroup)
+			// NOTE: unlike `forgejo admin user create`, the auth add-oauth/update-oauth
+			// subcommands read the OAuth client secret only from the --secret CLI flag;
+			// Forgejo has no stdin or environment fallback for it (Forgejo #15687/#15688).
+			// The secret therefore has to be passed on the command line here. Migrate to
+			// a secret file or API once Forgejo supports one.
 			if _, err := p.execInResource(ctx, r, cmd, nil, nil); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin auth %s: %w", subcmd, err)
 			}

@@ -643,13 +643,28 @@ func (b *DefaultKeyBackend) keyMaterial(ref KeyRef) ([]byte, error) {
 }
 
 func (b *DefaultKeyBackend) gcmEncrypt(ref KeyRef, alg string, plaintext []byte) ([]byte, error) {
-	expected, ok := gcmKeyBytes(alg)
-	if !ok {
-		return nil, ErrUnsupportedAlgorithm
-	}
 	material, err := b.keyMaterial(ref)
 	if err != nil {
 		return nil, err
+	}
+	return sealAESGCM(material, alg, plaintext)
+}
+
+func (b *DefaultKeyBackend) gcmDecrypt(ref KeyRef, alg string, ciphertext []byte) ([]byte, error) {
+	material, err := b.keyMaterial(ref)
+	if err != nil {
+		return nil, err
+	}
+	return openAESGCM(material, alg, ciphertext)
+}
+
+// sealAESGCM encrypts plaintext with AES-GCM using the supplied symmetric key
+// material, prepending the nonce to the ciphertext. It is shared by the default
+// in-memory backend and the repository-backed backend.
+func sealAESGCM(material []byte, alg string, plaintext []byte) ([]byte, error) {
+	expected, ok := gcmKeyBytes(alg)
+	if !ok {
+		return nil, ErrUnsupportedAlgorithm
 	}
 	if len(material) != expected {
 		return nil, ErrBadParameter
@@ -673,14 +688,11 @@ func (b *DefaultKeyBackend) gcmEncrypt(ref KeyRef, alg string, plaintext []byte)
 	return out, nil
 }
 
-func (b *DefaultKeyBackend) gcmDecrypt(ref KeyRef, alg string, ciphertext []byte) ([]byte, error) {
+// openAESGCM decrypts ciphertext produced by sealAESGCM.
+func openAESGCM(material []byte, alg string, ciphertext []byte) ([]byte, error) {
 	expected, ok := gcmKeyBytes(alg)
 	if !ok {
 		return nil, ErrUnsupportedAlgorithm
-	}
-	material, err := b.keyMaterial(ref)
-	if err != nil {
-		return nil, err
 	}
 	if len(material) != expected {
 		return nil, ErrBadParameter
@@ -1243,6 +1255,15 @@ type Config struct {
 	CertificateBackend CertificateBackend
 	NewVersion         func() string
 	NewRequestID       func() string
+
+	// SecretStore, when set, is the canonical repository backing secret
+	// operations. TenantUID/VaultUID/VaultName bind the service to a specific
+	// vault so secret metadata and values persist through the repository instead
+	// of the in-memory maps and SecretBackend.
+	SecretStore VaultStore
+	TenantUID   string
+	VaultUID    string
+	VaultName   string
 }
 
 // Service is an in-memory Cloud Key Vault compatible data plane. It is safe
@@ -1357,6 +1378,9 @@ func (s *Service) PutSecret(ctx context.Context, vaultURL, name string, params S
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.PutSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, params)
+	}
 	if params.Value == nil {
 		return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "value is required")
 	}
@@ -1431,6 +1455,9 @@ func (s *Service) GetSecret(ctx context.Context, vaultURL, name, version string)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.GetSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+	}
 	s.mu.RLock()
 	rec, verr := s.secretLocked(name, version)
 	if verr != nil {
@@ -1462,6 +1489,9 @@ func (s *Service) UpdateSecret(ctx context.Context, vaultURL, name, version stri
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.UpdateSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version, params)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1506,6 +1536,9 @@ func (s *Service) deleteSecret(ctx context.Context, vaultURL, name, version, ifM
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.DeleteSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
 	}
 	now := s.nowUnix()
 	s.mu.Lock()
@@ -1575,6 +1608,9 @@ func (s *Service) latestSecretRecordsLocked() []*secretRecord {
 func (s *Service) ListSecrets(ctx context.Context, vaultURL string) ([]SecretItem, error) {
 	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.ListSecrets(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	records := s.latestSecretRecordsLocked()
@@ -1591,6 +1627,9 @@ func (s *Service) ListSecretVersions(ctx context.Context, vaultURL, name string)
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.ListSecretVersions(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1654,6 +1693,9 @@ func (s *Service) CreateKey(ctx context.Context, vaultURL, name string, params K
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.PutKeyVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, params)
 	}
 	kty := normalizeKeyType(params.Kty)
 	if kty == "" {
@@ -1758,11 +1800,14 @@ func (s *Service) keyLocked(name, version string) (*keyRecord, *Error) {
 
 // GetKey returns a key version (latest when version is empty).
 func (s *Service) GetKey(ctx context.Context, vaultURL, name, version string) (*KeyBundle, error) {
-	_ = ctx
-	_ = vaultURL
+	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.GetKeyVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+	}
+	_ = ctx
 	s.mu.RLock()
 	rec, verr := s.keyLocked(name, version)
 	if verr != nil {
@@ -1776,11 +1821,14 @@ func (s *Service) GetKey(ctx context.Context, vaultURL, name, version string) (*
 
 // UpdateKey updates key metadata and attributes.
 func (s *Service) UpdateKey(ctx context.Context, vaultURL, name, version string, params KeyUpdateParameters) (*KeyBundle, error) {
-	_ = ctx
-	_ = vaultURL
+	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.UpdateKeyVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version, params)
+	}
+	_ = ctx
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, verr := s.keyLocked(name, version)
@@ -1821,10 +1869,22 @@ func (s *Service) DeleteKeyConditional(ctx context.Context, vaultURL, name, vers
 	return s.deleteKey(ctx, vaultURL, name, version, ifMatch)
 }
 
-func (s *Service) deleteKey(_ context.Context, vaultURL, name, version, ifMatch string) (*KeyBundle, error) {
+func (s *Service) deleteKey(ctx context.Context, vaultURL, name, version, ifMatch string) (*KeyBundle, error) {
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		if ifMatch != "" && ifMatch != "*" {
+			bundle, err := s.cfg.SecretStore.GetKeyVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+			if err != nil {
+				return nil, err
+			}
+			if cerr := checkIfMatch(ifMatch, versionOf(bundle.Key.Kid)); cerr != nil {
+				return nil, cerr
+			}
+		}
+		return s.cfg.SecretStore.DeleteKeyVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
 	}
 	now := s.nowUnix()
 	s.mu.Lock()
@@ -1884,8 +1944,11 @@ func (s *Service) latestKeyRecordsLocked() []*keyRecord {
 
 // ListKeys returns metadata for the latest version of every key.
 func (s *Service) ListKeys(ctx context.Context, vaultURL string) ([]KeyItem, error) {
+	vaultURL = normalizeVaultURL(vaultURL)
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.ListKeys(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL)
+	}
 	_ = ctx
-	_ = vaultURL
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	records := s.latestKeyRecordsLocked()
@@ -1898,11 +1961,14 @@ func (s *Service) ListKeys(ctx context.Context, vaultURL string) ([]KeyItem, err
 
 // ListKeyVersions returns metadata for all versions of a key.
 func (s *Service) ListKeyVersions(ctx context.Context, vaultURL, name string) ([]KeyItem, error) {
-	_ = ctx
-	_ = vaultURL
+	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.ListKeyVersions(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name)
+	}
+	_ = ctx
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if len(s.keys[name]) == 0 {
@@ -2033,6 +2099,56 @@ func mapKeyBackendError(err error) *Error {
 	}
 }
 
+// keyRecordFromBundle reconstructs a keyRecord from a KeyBundle so persisted
+// keys can be operated on by KeyOperation. name is the request name; the
+// resolved version is taken from the kid.
+func keyRecordFromBundle(name string, b *KeyBundle) *keyRecord {
+	if b == nil {
+		return nil
+	}
+	return &keyRecord{
+		name:       name,
+		version:    versionOf(b.Key.Kid),
+		kid:        b.Key.Kid,
+		kty:        b.Key.Kty,
+		crv:        b.Key.Crv,
+		ops:        cloneStringSlice(b.Key.KeyOps),
+		public:     KeyPublicMaterial{N: b.Key.N, E: b.Key.E, Crv: b.Key.Crv, X: b.Key.X, Y: b.Key.Y},
+		enabled:    b.Attributes.Enabled,
+		exportable: b.Attributes.Exportable,
+		created:    b.Attributes.Created,
+		updated:    b.Attributes.Updated,
+		nbf:        clonePtr(b.Attributes.Nbf),
+		exp:        clonePtr(b.Attributes.Exp),
+		tags:       cloneTags(b.Tags),
+	}
+}
+
+// resolveKey returns the requested key version from the canonical repository
+// when one is configured, otherwise from the in-memory store.
+func (s *Service) resolveKey(ctx context.Context, vaultURL, name, version string) (*keyRecord, *Error) {
+	if s.cfg.SecretStore != nil {
+		b, err := s.cfg.SecretStore.GetKeyVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+		if err != nil {
+			var ke *Error
+			if errors.As(err, &ke) && ke != nil {
+				return nil, ke
+			}
+			return nil, NewError(http.StatusInternalServerError, ErrorCodeInternalError, "key operation failed")
+		}
+		return keyRecordFromBundle(name, b), nil
+	}
+	s.mu.RLock()
+	rec, verr := s.keyLocked(name, version)
+	if verr != nil {
+		s.mu.RUnlock()
+		return nil, verr
+	}
+	rec = cloneKeyRecord(rec)
+	s.mu.RUnlock()
+	return rec, nil
+}
+
 // KeyOperation performs encrypt/decrypt/sign/verify/wrapkey/unwrapkey against
 // a key version (latest when version is empty). The returned value is either
 // *KeyOperationResult or *KeyVerifyResult.
@@ -2049,14 +2165,10 @@ func (s *Service) KeyOperation(ctx context.Context, vaultURL, name, version, ope
 	if alg == "" {
 		return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "alg is required")
 	}
-	s.mu.RLock()
-	rec, verr := s.keyLocked(name, version)
+	rec, verr := s.resolveKey(ctx, vaultURL, name, version)
 	if verr != nil {
-		s.mu.RUnlock()
 		return nil, verr
 	}
-	rec = cloneKeyRecord(rec)
-	s.mu.RUnlock()
 	if !rec.enabled {
 		return nil, NewError(http.StatusForbidden, ErrorCodeForbidden, "the key is disabled")
 	}
@@ -2224,6 +2336,9 @@ func (s *Service) CreateCertificate(ctx context.Context, vaultURL, name string, 
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.PutCertificateVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, params)
+	}
 	enabled := true
 	var nbf, exp *int64
 	if err := applyAttributes(&enabled, &nbf, &exp, params.Attributes); err != nil {
@@ -2346,11 +2461,14 @@ func (s *Service) certLocked(name, version string) (*certificateRecord, *Error) 
 // GetCertificate returns a certificate version (latest when version is empty).
 // The returned bundle contains only the public certificate.
 func (s *Service) GetCertificate(ctx context.Context, vaultURL, name, version string) (*CertificateBundle, error) {
-	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.GetCertificateVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+	}
+	_ = ctx
 	s.mu.RLock()
 	rec, verr := s.certLocked(name, version)
 	if verr != nil {
@@ -2364,11 +2482,25 @@ func (s *Service) GetCertificate(ctx context.Context, vaultURL, name, version st
 
 // GetCertificatePolicy returns the policy associated with a certificate.
 func (s *Service) GetCertificatePolicy(ctx context.Context, vaultURL, name, version string) (*CertificatePolicy, error) {
-	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		bundle, err := s.cfg.SecretStore.GetCertificateVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+		if err != nil {
+			return nil, err
+		}
+		policy := cloneCertificatePolicy(bundle.Policy)
+		if policy == nil {
+			policy = &CertificatePolicy{}
+		}
+		if policy.ID == "" {
+			policy.ID = bundle.ID + "/policy"
+		}
+		return policy, nil
+	}
+	_ = ctx
 	s.mu.RLock()
 	rec, verr := s.certLocked(name, version)
 	if verr != nil {
@@ -2388,11 +2520,14 @@ func (s *Service) GetCertificatePolicy(ctx context.Context, vaultURL, name, vers
 
 // UpdateCertificate updates certificate metadata and attributes.
 func (s *Service) UpdateCertificate(ctx context.Context, vaultURL, name, version string, params CertificateUpdateParameters) (*CertificateBundle, error) {
-	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.UpdateCertificateVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version, params)
+	}
+	_ = ctx
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, verr := s.certLocked(name, version)
@@ -2430,10 +2565,22 @@ func (s *Service) DeleteCertificateConditional(ctx context.Context, vaultURL, na
 	return s.deleteCertificate(ctx, vaultURL, name, version, ifMatch)
 }
 
-func (s *Service) deleteCertificate(_ context.Context, vaultURL, name, version, ifMatch string) (*CertificateBundle, error) {
+func (s *Service) deleteCertificate(ctx context.Context, vaultURL, name, version, ifMatch string) (*CertificateBundle, error) {
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		if ifMatch != "" && ifMatch != "*" {
+			bundle, err := s.cfg.SecretStore.GetCertificateVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+			if err != nil {
+				return nil, err
+			}
+			if cerr := checkIfMatch(ifMatch, versionOf(bundle.ID)); cerr != nil {
+				return nil, cerr
+			}
+		}
+		return s.cfg.SecretStore.DeleteCertificateVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
 	}
 	now := s.nowUnix()
 	s.mu.Lock()
@@ -2494,8 +2641,11 @@ func (s *Service) latestCertRecordsLocked() []*certificateRecord {
 // ListCertificates returns metadata for the latest version of every
 // certificate.
 func (s *Service) ListCertificates(ctx context.Context, vaultURL string) ([]CertificateItem, error) {
-	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.ListCertificates(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL)
+	}
+	_ = ctx
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	records := s.latestCertRecordsLocked()
@@ -2508,11 +2658,14 @@ func (s *Service) ListCertificates(ctx context.Context, vaultURL string) ([]Cert
 
 // ListCertificateVersions returns metadata for all versions of a certificate.
 func (s *Service) ListCertificateVersions(ctx context.Context, vaultURL, name string) ([]CertificateItem, error) {
-	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.ListCertificateVersions(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name)
+	}
+	_ = ctx
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if len(s.certs[name]) == 0 {

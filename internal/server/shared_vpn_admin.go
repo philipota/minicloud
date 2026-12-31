@@ -12,11 +12,11 @@ import (
 
 // sharedVPNPersistedConfig is encrypted at rest by the secrets service. It is
 // only ever revealed to the owner through the dedicated config response and
-// never appears in audit events or error messages.
+// never appears in audit events or error messages. The WireGuard config already
+// contains the private key, so no separate private-key field is persisted.
 type sharedVPNPersistedConfig struct {
-	Config     string                     `json:"config"`
-	PrivateKey string                     `json:"privateKey"`
-	Summary    sharedservices.PeerSummary `json:"summary"`
+	Config  string                     `json:"config"`
+	Summary sharedservices.PeerSummary `json:"summary"`
 }
 
 func sharedVPNSecretRef(owner sharedservices.VPNOwner, peerID string) string {
@@ -24,25 +24,16 @@ func sharedVPNSecretRef(owner sharedservices.VPNOwner, peerID string) string {
 	return "secret://shared-services/vpn/peers/" + url.PathEscape(owner.PrincipalUID) + "/" + hex.EncodeToString(sum[:16])
 }
 
-func (s *Server) cacheSharedVPNConfigContext(ctx context.Context, owner sharedservices.VPNOwner, access sharedservices.PeerAccess) {
-	state := s.sharedVPNState()
-	state.mu.Lock()
-	if state.configs == nil {
-		state.configs = map[string]sharedVPNCachedConfig{}
-	}
-	state.configs[sharedVPNConfigCacheKey(owner, access.ID)] = sharedVPNCachedConfig{
-		config:     access.WireGuardConfig(),
-		privateKey: access.ExposePrivateKey(),
-		summary:    access.PeerSummary,
-	}
-	state.mu.Unlock()
+// persistSharedVPNConfig stores the personal peer configuration in the encrypted
+// secret store so it can be re-revealed on demand. No plaintext copy is kept in
+// process memory.
+func (s *Server) persistSharedVPNConfig(ctx context.Context, owner sharedservices.VPNOwner, access sharedservices.PeerAccess) {
 	if s.deps.Secrets == nil {
 		return
 	}
 	payload, err := json.Marshal(sharedVPNPersistedConfig{
-		Config:     access.WireGuardConfig(),
-		PrivateKey: access.ExposePrivateKey(),
-		Summary:    access.PeerSummary,
+		Config:  access.WireGuardConfig(),
+		Summary: access.PeerSummary,
 	})
 	if err != nil {
 		return
@@ -50,49 +41,30 @@ func (s *Server) cacheSharedVPNConfigContext(ctx context.Context, owner sharedse
 	ref := sharedVPNSecretRef(owner, access.ID)
 	if _, err := s.deps.Secrets.Put(ctx, owner.TenantUID, owner.PrincipalUID, ref, payload); err != nil {
 		// A repeated peer ID (or a retried creation) replaces the persisted
-		// payload; failures keep the in-memory cache as a controlled fallback.
+		// payload.
 		_, _ = s.deps.Secrets.Rotate(ctx, owner.TenantUID, ref, payload)
 	}
 }
 
-func (s *Server) cachedSharedVPNConfigContext(ctx context.Context, owner sharedservices.VPNOwner, peerID string) (sharedVPNCachedConfig, bool) {
-	state := s.sharedVPNState()
-	state.mu.Lock()
-	value, ok := state.configs[sharedVPNConfigCacheKey(owner, peerID)]
-	state.mu.Unlock()
-	if ok {
-		return value, true
-	}
+// revealSharedVPNConfig decrypts the personal peer configuration on demand from
+// the secret store. It returns the canonical WireGuard config (which already
+// embeds the private key) and never keeps a plaintext copy in memory.
+func (s *Server) revealSharedVPNConfig(ctx context.Context, owner sharedservices.VPNOwner, peerID string) (string, bool) {
 	if s.deps.Secrets == nil {
-		return sharedVPNCachedConfig{}, false
+		return "", false
 	}
 	raw, err := s.deps.Secrets.Reveal(ctx, owner.TenantUID, sharedVPNSecretRef(owner, peerID))
 	if err != nil {
-		return sharedVPNCachedConfig{}, false
+		return "", false
 	}
 	var persisted sharedVPNPersistedConfig
-	if err := json.Unmarshal(raw, &persisted); err != nil || persisted.Config == "" || persisted.PrivateKey == "" {
-		return sharedVPNCachedConfig{}, false
+	if err := json.Unmarshal(raw, &persisted); err != nil || persisted.Config == "" {
+		return "", false
 	}
-	value = sharedVPNCachedConfig{
-		config:     persisted.Config,
-		privateKey: persisted.PrivateKey,
-		summary:    persisted.Summary,
-	}
-	state.mu.Lock()
-	if state.configs == nil {
-		state.configs = map[string]sharedVPNCachedConfig{}
-	}
-	state.configs[sharedVPNConfigCacheKey(owner, peerID)] = value
-	state.mu.Unlock()
-	return value, true
+	return persisted.Config, true
 }
 
-func (s *Server) deleteCachedSharedVPNConfigContext(ctx context.Context, owner sharedservices.VPNOwner, peerID string) {
-	state := s.sharedVPNState()
-	state.mu.Lock()
-	delete(state.configs, sharedVPNConfigCacheKey(owner, peerID))
-	state.mu.Unlock()
+func (s *Server) deletePersistedSharedVPNConfig(ctx context.Context, owner sharedservices.VPNOwner, peerID string) {
 	if s.deps.Secrets != nil {
 		_ = s.deps.Secrets.Delete(ctx, owner.TenantUID, sharedVPNSecretRef(owner, peerID))
 	}

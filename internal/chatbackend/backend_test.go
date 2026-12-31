@@ -853,3 +853,31 @@ func TestBackendValidationAndStateReload(t *testing.T) {
 		t.Fatal("expected cancelled ctx error")
 	}
 }
+
+func TestChatBackendJSONResponsesNoStorePragma(t *testing.T) {
+	fake, srv := newFakeSnikket(t)
+	fake.seedAdmin("minicloud-admin", "service-admin-secret")
+	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-invite/"}
+	backend := newTestBackend(t, fake, srv.URL, runner)
+	handler := backend.Handler()
+
+	rec := chatRequest(t, handler, http.MethodGet, "/api/v1/health", "chat-control-token", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health=%d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Pragma") != "no-cache" {
+		t.Fatalf("health headers cache=%q pragma=%q", rec.Header().Get("Cache-Control"), rec.Header().Get("Pragma"))
+	}
+
+	const externalID = "t1:alice@chat.minicloud"
+	if rec := chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", accountPayload(externalID)); rec.Code != http.StatusNoContent {
+		t.Fatalf("put=%d %s", rec.Code, rec.Body.String())
+	}
+	rec = chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/credential", "chat-control-token", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("credential=%d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Pragma") != "no-cache" {
+		t.Fatalf("credential headers cache=%q pragma=%q", rec.Header().Get("Cache-Control"), rec.Header().Get("Pragma"))
+	}
+}

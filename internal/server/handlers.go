@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +48,17 @@ func (s *Server) handleAuthToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600, "token_uid": tok.UID})
+}
+
+func (s *Server) handleAuthTokenRevoke(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Tokens == nil {
+		writeErr(w, http.StatusServiceUnavailable, "unavailable", "jetons indisponibles", nil)
+		return
+	}
+	if token := auth.BearerToken(r); token != "" {
+		_ = s.deps.Tokens.RevokeRaw(r.Context(), token)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +120,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.initialized = true
+		s.removeSetupTokenFile()
 		writeJSON(w, 201, map[string]any{"tenant": map[string]any{"uid": tu, "name": req.Tenant}, "subscription": sub, "ownerPrincipalUid": adminUID, "servicePrincipal": map[string]any{"clientId": clientID, "clientSecret": secret, "role": "owner"}})
 		return
 	}
@@ -160,7 +174,17 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	ra2, _ := domain.NewUID()
 	_ = s.deps.Store.CreateRoleAssignment(r.Context(), domain.RoleAssignment{UID: ra2, PrincipalUID: clientID, Role: "owner", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
 	s.initialized = true
+	s.removeSetupTokenFile()
 	writeJSON(w, 201, map[string]any{"tenant": map[string]any{"uid": tu, "name": req.Tenant}, "subscription": sub, "ownerPrincipalUid": u.UID, "servicePrincipal": map[string]any{"clientId": clientID, "clientSecret": secret, "role": "owner"}})
+}
+
+// removeSetupTokenFile removes the bootstrap setup token file after it has been
+// consumed, so the plaintext token never lingers on disk.
+func (s *Server) removeSetupTokenFile() {
+	if s == nil || strings.TrimSpace(s.cfg.StateDir) == "" {
+		return
+	}
+	_ = os.Remove(filepath.Join(s.cfg.StateDir, "setup.token"))
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -285,7 +309,7 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeErr(w, 422, "validation_error", err.Error(), nil)
+		writeErr(w, 422, "validation_error", sanitizePublicError(err), nil)
 		return
 	}
 	s.record(r, p, p.TenantUID, "", "settings.update", string(st.Section), "setting", "Succeeded", nil)

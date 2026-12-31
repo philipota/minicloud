@@ -29,6 +29,7 @@ import (
 	"github.com/philipota/minicloud/internal/providers"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/resources"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/runtime/backends"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/server"
@@ -244,23 +245,56 @@ func loadOrCreateMasterKey(stateDir string) ([]byte, error) {
 }
 
 func resolveDSN(stateDir, override, dsnFile string) (string, error) {
-	if strings.TrimSpace(override) != "" {
-		return strings.TrimSpace(override), nil
+	return resolveDSNWithResolver(stateDir, override, dsnFile, nil)
+}
+
+// resolveDSNWithResolver resolves the control-plane database DSN. The DSN may
+// be supplied directly, through `MINICLOUD_DATABASE_URL`, through a
+// `_FILE` path (`MINICLOUD_DATABASE_URL_FILE` or the dsnFile argument), or as
+// an explicit secret:// KeyVault reference resolved through resolve. A
+// secret:// value without a resolver fails closed. The resolved DSN is never
+// written to bootstrap.json and never included in errors beyond the reference
+// itself being omitted.
+func resolveDSNWithResolver(stateDir, override, dsnFile string, resolve func(string) (string, error)) (string, error) {
+	dsn := strings.TrimSpace(override)
+	if dsn == "" {
+		if env := strings.TrimSpace(os.Getenv("MINICLOUD_DATABASE_URL")); env != "" {
+			dsn = env
+		}
 	}
-	if env := strings.TrimSpace(os.Getenv("MINICLOUD_DATABASE_URL")); env != "" {
-		return env, nil
+	if dsn == "" {
+		if envFile := strings.TrimSpace(os.Getenv("MINICLOUD_DATABASE_URL_FILE")); envFile != "" {
+			raw, err := os.ReadFile(envFile)
+			if err != nil {
+				return "", err
+			}
+			dsn = strings.TrimSpace(string(raw))
+		}
 	}
-	path := strings.TrimSpace(dsnFile)
-	if path == "" {
-		path = database.DSNPath(stateDir)
-	} else if !filepath.IsAbs(path) {
-		path = filepath.Join(stateDir, path)
+	if dsn == "" {
+		path := strings.TrimSpace(dsnFile)
+		if path == "" {
+			path = database.DSNPath(stateDir)
+		} else if !filepath.IsAbs(path) {
+			path = filepath.Join(stateDir, path)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		dsn = strings.TrimSpace(string(raw))
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
+	if strings.HasPrefix(dsn, "secret://") {
+		if resolve == nil {
+			return "", errors.New("résolution KeyVault du DSN indisponible")
+		}
+		resolved, err := resolve(dsn)
+		if err != nil {
+			return "", err
+		}
+		dsn = strings.TrimSpace(resolved)
 	}
-	return strings.TrimSpace(string(raw)), nil
+	return dsn, nil
 }
 
 func openControlStore(ctx context.Context, stateDir, modeRaw, dsnOverride, dsnFile string) (*store.Store, database.ParsedMode, error) {
@@ -306,9 +340,13 @@ func openControlStore(ctx context.Context, stateDir, modeRaw, dsnOverride, dsnFi
 }
 
 func loadOrCreateSigningKey(ctx context.Context, st *store.Store, masterKey []byte, stateDir string) (*rsa.PrivateKey, error) {
+	path := filepath.Join(stateDir, "identity_signing_key.pem")
 	if st != nil {
 		cipher, nonce, err := st.GetControlKey(ctx, "identity-signing-key")
 		if err == nil {
+			// The signing key is already sealed in the database; remove any
+			// stale plaintext copy left over from a previous bootstrap.
+			_ = os.Remove(path)
 			raw, err := secrets.Open(masterKey, cipher, nonce)
 			if err != nil {
 				return nil, fmt.Errorf("clé de signature: %w", err)
@@ -319,7 +357,6 @@ func loadOrCreateSigningKey(ctx context.Context, st *store.Store, masterKey []by
 			return nil, err
 		}
 	}
-	path := filepath.Join(stateDir, "identity_signing_key.pem")
 	key, err := auth.LoadOrCreateSigningKey(path)
 	if err != nil {
 		return nil, err
@@ -340,7 +377,13 @@ func loadOrCreateSigningKey(ctx context.Context, st *store.Store, masterKey []by
 		if err != nil {
 			return nil, err
 		}
-		return auth.ParseSigningKeyPEM(raw)
+		key, err = auth.ParseSigningKeyPEM(raw)
+		if err != nil {
+			return nil, err
+		}
+		// The DB seal is confirmed; the plaintext bootstrap key is no longer
+		// needed and is removed from disk.
+		_ = os.Remove(path)
 	}
 	return key, nil
 }
@@ -578,6 +621,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
+	rsvc.SetSecretsService(secSvc)
 	if cfg.EdgeEnabled {
 		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL), cfg.InternalDomain)
 		rsvc.AllowPlatformDomainOverlap(cfg.AllowPlatformDomainOverlap)
@@ -633,7 +677,14 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("compte propriétaire des conteneurs: %w", ownerErr)
 	}
-	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, InternalDomain: cfg.InternalDomain, CAFile: os.Getenv("MINICLOUD_CA_FILE"), AppUID: owner.UID, AppGID: owner.GID}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, Jobs: sched, SharedServices: sharedRuntime, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey, PKI: pkiMgr})
+	// The local systemd/Podman driver restarts a resource unit after a secret
+	// rotation is confirmed projected; expose it as the Restarter capability so
+	// the server rotation scheduler can drive it.
+	var restarter cloudruntime.Restarter
+	if r, ok := rtDriver.(cloudruntime.Restarter); ok {
+		restarter = r
+	}
+	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, InternalDomain: cfg.InternalDomain, CAFile: os.Getenv("MINICLOUD_CA_FILE"), AppUID: owner.UID, AppGID: owner.GID}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, Jobs: sched, SharedServices: sharedRuntime, Runtime: restarter, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey, PKI: pkiMgr})
 }
 
 // OpenController builds the background auto-administration engine over the
@@ -666,6 +717,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
+	rsvc.SetSecretsService(secSvc)
 	if cfg.EdgeEnabled {
 		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL), cfg.InternalDomain)
 		rsvc.AllowPlatformDomainOverlap(cfg.AllowPlatformDomainOverlap)

@@ -40,7 +40,7 @@ func writeVaultError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrConflict):
 		writeErr(w, 409, "conflict", "coffre en conflit", nil)
 	case errors.Is(err, vault.ErrInvalid):
-		writeErr(w, 422, "validation_error", err.Error(), nil)
+		writeErr(w, 422, "validation_error", sanitizePublicError(err), nil)
 	case errors.Is(err, vault.ErrAuthentication):
 		writeErr(w, 409, "vault_authentication_failed", "authentification du coffre échouée", nil)
 	default:
@@ -163,7 +163,6 @@ func (s *Server) handleVaultReveal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.record(r, p, ten.UID, "", "vault.reveal", set.UID, "vault_set", "Succeeded", map[string]any{"name": set.Name, "entryCount": set.EntryCount, "keyVersion": set.KeyVersion, "version": set.Version})
-	setVaultETag(w, set.Version)
 	writeJSON(w, 200, set)
 }
 

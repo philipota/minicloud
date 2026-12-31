@@ -11,6 +11,7 @@ import (
 	"github.com/philipota/minicloud/internal/chatbackend"
 	"github.com/philipota/minicloud/internal/meetbackend"
 	"github.com/philipota/minicloud/internal/msi"
+	"github.com/philipota/minicloud/internal/secretsync"
 	"github.com/philipota/minicloud/internal/tlsbridge"
 	"github.com/philipota/minicloud/internal/tlssidecar"
 	"github.com/philipota/minicloud/internal/vpnbackend"
@@ -18,7 +19,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls|vpn-backend|meet-backend|chat-backend")
+		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls|vpn-backend|meet-backend|chat-backend|secret-sync")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -54,8 +55,13 @@ func main() {
 			log.Printf("minicloud-sidecar chat-backend: %v", err)
 			os.Exit(1)
 		}
+	case "secret-sync":
+		if err := secretsync.RunCommand(ctx, os.Args[2:]); err != nil {
+			log.Printf("minicloud-sidecar secret-sync: %v", err)
+			os.Exit(1)
+		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls|vpn-backend|meet-backend|chat-backend")
+		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls|vpn-backend|meet-backend|chat-backend|secret-sync")
 		os.Exit(2)
 	}
 }

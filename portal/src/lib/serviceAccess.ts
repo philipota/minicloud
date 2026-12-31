@@ -1,5 +1,9 @@
 export const SHARED_SERVICE_ORDER = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];
 
+// Meet moderator links are issued by the server in URL-fragment form (`#jwt=`)
+// and never carry the JWT in the query string, so no service-access target may
+// synthesize a query-string JWT URL.
+
 export const SHARED_SERVICE_SHORT_LABELS: Record<string, string> = {
   chat: "MiniCloud Chat",
   meet: "MiniCloud Meet",

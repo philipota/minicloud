@@ -43,6 +43,15 @@
     if (!selectedUser) return;
     actions.confirmResetUserMFA(selectedUser, () => { selectedUser = app.localUsers.find((u: any) => u.uid === selectedUser.uid) || selectedUser; });
   }
+  function closeCreate() {
+    createOpen = false;
+    newUser = { name: "", email: "", password: "", groups: "" };
+  }
+  function closeEdit() {
+    selectedUser = null;
+    editUser = { name: "", email: "", disabled: false };
+    resetPassword = "";
+  }
 </script>
 
 <ScreenHeader eyebrow="Identité & accès" title="Utilisateurs" description="Comptes locaux et fédérés de MiniCloud Identity." actionLabel={canManage ? "Créer un utilisateur" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
@@ -71,15 +80,15 @@
   {/if}
 </section>
 
-<Drawer open={createOpen} title="Créer un utilisateur" onclose={() => (createOpen = false)}>
+<Drawer open={createOpen} title="Créer un utilisateur" onclose={closeCreate}>
   <div class="field"><label for="user-name">Nom complet</label><input id="user-name" class="input" bind:value={newUser.name} /></div>
   <div class="field"><label for="user-email">Email</label><input id="user-email" class="input" type="email" bind:value={newUser.email} /></div>
   <div class="field"><label for="user-password">Mot de passe (8 caractères minimum)</label><input id="user-password" class="input" type="password" bind:value={newUser.password} autocomplete="new-password" /></div>
   <div class="field"><label for="user-groups">Groupes (séparés par des virgules)</label><input id="user-groups" class="input mono" bind:value={newUser.groups} placeholder="admins,devs" /></div>
-  <div class="row"><button class="btn btn-primary" onclick={create} disabled={app.busy || !newUser.name.trim() || !newUser.email.trim() || newUser.password.length < 8}>Créer l'utilisateur</button><button class="btn" onclick={() => (createOpen = false)}>Annuler</button></div>
+  <div class="row"><button class="btn btn-primary" onclick={create} disabled={app.busy || !newUser.name.trim() || !newUser.email.trim() || newUser.password.length < 8}>Créer l'utilisateur</button><button class="btn" onclick={closeCreate}>Annuler</button></div>
 </Drawer>
 
-<Drawer open={!!selectedUser} title={`Utilisateur · ${selectedUser?.name || ""}`} onclose={() => (selectedUser = null)}>
+<Drawer open={!!selectedUser} title={`Utilisateur · ${selectedUser?.name || ""}`} onclose={closeEdit}>
   {#if selectedUser}
     <div class="field"><label for="edit-user-name">Nom</label><input id="edit-user-name" class="input" bind:value={editUser.name} /></div>
     <div class="field"><label for="edit-user-email">Email</label><input id="edit-user-email" class="input" type="email" bind:value={editUser.email} /></div>

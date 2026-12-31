@@ -198,6 +198,34 @@ sélecteur non concordant renvoie une erreur propre sans exposer de secret.
 - Les tests de compatibilité sont des tests Go wire-level complétés par le test
   E2E CI avec le SDK MSAL Python réel.
 
+## Identité fédérée (Workload Identity)
+
+En plus du sidecar MSI, une identité **user-assigned** peut porter des
+**credentials fédérés** (`federatedIdentityCredentials`, exposés par
+`GET|POST|DELETE /api/v1/tenants/{tenantUid}/userAssignedIdentities/{ref}/federatedIdentityCredentials`).
+Chaque credential déclare un `issuer`, un `subject` et une liste `audiences` ;
+il autorise l'échange d'une assertion OIDC courte (le *subject token* émis par
+un IdP de workload, par exemple un cluster Kubernetes, un CI OIDC ou un
+fédérateur tiers) contre un jeton MiniCloud, sans secret de longue durée.
+L'échange est l'équivalent du `WorkloadIdentityCredential` / de l'échange
+`client_assertion` OAuth 2.0 :
+
+- l'appelant présente `client_assertion_type=
+  urn:ietf:params:oauth:client-assertion-type:jwt-bearer` et le subject token
+  en `client_assertion` sur `POST /identity/{tenantUid}/v1/token`
+  (`client_credentials`) ;
+- MiniCloud vérifie `issuer`, `subject` et l'une des `audiences` déclarées
+  contre le credential fédéré de l'identité, la signature/validité du subject
+  token et l'état du principal ;
+- en cas d'échec, l'échange est refusé (`401 invalid_client`) sans exposer le
+  subject token ni aucun secret.
+
+L'attribution d'un credential fédéré reste soumise au RBAC (les permissions
+d'administration de l'identité sont requises) et les identités managées
+restent soumises aux restrictions de moindre privilège (permissions sensibles
+refusées, y compris via les groupes). Les jetons émis sont enregistrés hachés
+pour révocation/introspection immédiates, comme les jetons MSI.
+
 ## Scopes et surfaces data plane exposées
 
 - Les jetons MSI/SPN émis par MiniCloud Identity peuvent être présentés avec un

@@ -92,8 +92,8 @@ func TestPlatformContainerSpecUsesStandardPodSidecarsAndUUID(t *testing.T) {
 	if spec.MountSidecarBinary != PlatformSidecarBinaryPath || len(spec.Command) != 2 || spec.Command[1] != "vpn-backend" {
 		t.Fatalf("sidecar binary mount/command=%+v", spec)
 	}
-	if spec.DisableIdentitySidecar || spec.NativeTLS {
-		t.Fatalf("MSI sidecar and TLS sidecar must stay enabled: %+v", spec)
+	if !spec.DisableIdentitySidecar || spec.NativeTLS {
+		t.Fatalf("dormant MSI sidecar must be disabled while the TLS sidecar stays enabled: %+v", spec)
 	}
 	if spec.SecretEnv["VPN_BACKEND_TOKEN"] != "backend-token" {
 		t.Fatalf("missing backend token secret env")

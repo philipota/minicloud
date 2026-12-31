@@ -22,6 +22,7 @@ func (PrincipalMFA) Fields() []ent.Field {
 		field.JSON("recovery_hashes", []string{}).Optional(),
 		field.Int64("last_used_step").Default(0),
 		field.Int64("revision").Default(0),
+		field.Time("expires_at").Optional(),
 		field.Time("created_at"),
 		field.Time("updated_at"),
 	}

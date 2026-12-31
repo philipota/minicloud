@@ -18,6 +18,7 @@ import (
 	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
+	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -26,6 +27,24 @@ var ErrLocked = errors.New("resource locked")
 var ErrPreconditionFailed = errors.New("precondition failed")
 var ErrPermissionDenied = errors.New("permission denied")
 var ErrHostConflict = errors.New("host already in use")
+
+// Reserved rotation metadata keys returned by a provider's rotate-secret action
+// in its outputs map. They carry only non-secret metadata (a bool, a name and a
+// version string), are consumed by the action layer to drive the rotation
+// scheduler, and are removed before outputs are persisted so they never leak
+// into resource outputs.
+const (
+	// RotationRestartKey is a bool: true when the rotation requires a single
+	// container restart.
+	RotationRestartKey = "rotationRestart"
+	// RotationSecretKey is the rotated secret name (non-secret).
+	RotationSecretKey = "rotationSecret"
+)
+
+// ConfirmRotationFunc confirms a secret rotation and issues the single container
+// restart. It is supplied by the control plane (the server rotation scheduler);
+// nil in tests and in control planes that do not enable restart coordination.
+type ConfirmRotationFunc func(ctx context.Context, resourceUID, secretName, version string) error
 
 var resourceHostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
@@ -242,11 +261,38 @@ type Service struct {
 	deletionHooks []DeletionHook
 	actionLocks   sync.Map
 
+	// sec enables the one-time legacy literal-secret migration before provider
+	// Apply. It is nil in tests and control planes that never enable it; the
+	// migration is skipped when nil.
+	sec *secrets.Service
+
+	// rotationConfirm coordinates the single container restart after a
+	// rotate-secret action. It is set by the control plane and nil in tests.
+	rotationConfirm ConfirmRotationFunc
+
 	edgePolicyMu                   sync.RWMutex
 	edgePolicyEnabled              bool
 	edgePlatformHost               string
 	edgeInternalDomain             string
 	edgeAllowPlatformDomainOverlap bool
+}
+
+// SetSecretsService enables the legacy literal-secret migration by wiring the
+// canonical secret service. It is nil-safe and idempotent.
+func (s *Service) SetSecretsService(sec *secrets.Service) {
+	if s == nil {
+		return
+	}
+	s.sec = sec
+}
+
+// SetRotationConfirm wires the rotation confirmation callback used to issue the
+// single container restart after a rotate-secret action. It is nil-safe.
+func (s *Service) SetRotationConfirm(fn ConfirmRotationFunc) {
+	if s == nil {
+		return
+	}
+	s.rotationConfirm = fn
 }
 
 // AddDeletionHook registers a best-effort cleanup callback invoked after a
@@ -559,6 +605,18 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	if op.TargetGeneration != r.Generation {
 		return s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpCanceled, 0, "stale generation")
 	}
+	// One-time legacy literal-secret migration: persisted provider specs that
+	// still embed a literal secret value are imported into the canonical
+	// KeyVault and scrubbed before the provider Apply runs.
+	if s.sec != nil {
+		updated, migrated, migErr := s.migrateLiteralSecrets(leaseCtx, r)
+		if migErr != nil {
+			return fail(15, migErr)
+		}
+		if migrated {
+			r = updated
+		}
+	}
 	p, ok := s.providers[r.Provider+"/"+r.Type]
 	if !ok {
 		return fail(10, errors.New("provider not registered"))
@@ -657,6 +715,21 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	}
 	if actionErr != nil {
 		return fail(20, actionErr)
+	}
+	// Rotation coordination: a rotate-secret action may request a single
+	// container restart (env-only or container-restart bindings) once the
+	// rotation is confirmed. The metadata keys are consumed here and never
+	// persisted into resource outputs. The operation UID acts as the unique
+	// per-rotation token that dedupes the restart.
+	if action == "rotate-secret" && s.rotationConfirm != nil {
+		if restart, _ := outputs[RotationRestartKey].(bool); restart {
+			name, _ := outputs[RotationSecretKey].(string)
+			if err := s.rotationConfirm(leaseCtx, r.UID, name, op.UID); err != nil {
+				return fail(20, err)
+			}
+		}
+		delete(outputs, RotationRestartKey)
+		delete(outputs, RotationSecretKey)
 	}
 	status.ObservedGeneration = r.Generation
 	if status.ProvisioningState == "" {

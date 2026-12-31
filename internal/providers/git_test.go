@@ -102,9 +102,6 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 			}
 			password := flag("--password")
 			if password == "" {
-				password = env["FORGEJO_ADMIN_PASSWORD"]
-			}
-			if password == "" {
 				password = string(stdin)
 			}
 			f.users[username] = gitUserState{Email: flag("--email"), Password: password}
@@ -120,9 +117,6 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 				return nil, fmt.Errorf("utilisateur introuvable")
 			}
 			password := flag("--password")
-			if password == "" {
-				password = env["FORGEJO_ADMIN_PASSWORD"]
-			}
 			if password == "" {
 				password = string(stdin)
 			}
@@ -173,12 +167,6 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 				return nil, fmt.Errorf("source introuvable")
 			}
 			secret := flag("--secret")
-			if secret == "" {
-				secret = env["FORGEJO_OIDC_CLIENT_SECRET"]
-			}
-			if secret == "" {
-				secret = string(stdin)
-			}
 			state := f.auths[name]
 			state.Provider = flag("--provider")
 			if v := flag("--key"); v != "" {
@@ -259,6 +247,83 @@ func setupGitEnvironment(t *testing.T) (*catalog.Registry, *resources.Service, *
 }
 
 var _ cloudruntime.Execer = (*gitFakeRuntime)(nil)
+
+func TestGitProviderManagedOIDCClient(t *testing.T) {
+	_, rsvc, sec, rt, st := setupGitEnvironment(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+
+	vaultUID, _ := domain.NewUID()
+	vault := domain.Resource{
+		UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"),
+		Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+		SecretRefs: map[string]string{},
+	}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+
+	prov, ok := rsvc.Provider("dev", "git")
+	if !ok {
+		t.Fatal("dev/git provider missing")
+	}
+	uid, _ := domain.NewUID()
+	specRaw, _ := json.Marshal(map[string]any{
+		"storageGb": 10, "image": "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088", "vault": "secrets",
+		"host": "git.acme.example", "exposure": "public",
+		"oidc": map[string]any{"name": "minicloud", "issuer": "https://cloud.example.test/identity/acme/v1", "managed": true, "scopes": []string{"openid", "profile", "email", "groups"}},
+	})
+	r := domain.Resource{
+		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "dev", "git", "git"),
+		Name: "git", Provider: "dev", Type: "git", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small", Spec: specRaw,
+	}
+	status, out, refs, err := prov.Apply(ctx, domain.Operation{UID: "op-git-managed-1"}, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("git managed apply status=%+v err=%v", status, err)
+	}
+	if len(rt.callsMatching("forgejo admin auth add-oauth")) != 1 {
+		t.Fatalf("expected add-oauth once: %s", rt.allCallsText())
+	}
+	oauthCall := rt.callsMatching("forgejo admin auth add-oauth")[0]
+	cmdText := strings.Join(oauthCall.Command, " ")
+	if !strings.Contains(cmdText, "--key minicloud-git") || !strings.Contains(cmdText, "--secret ") {
+		t.Fatalf("managed add-oauth command=%v", oauthCall.Command)
+	}
+	if rt.auths["minicloud"].Key != store.GitManagedClientID || rt.auths["minicloud"].Secret == "" {
+		t.Fatalf("managed oidc state=%+v", rt.auths["minicloud"])
+	}
+	// The identity store holds a non-empty secret hash for the managed client.
+	client, err := st.GetOAuthClient(ctx, ten.UID, store.GitManagedClientID)
+	if err != nil || strings.TrimSpace(client.SecretHash) == "" {
+		t.Fatalf("managed git client hash missing: %+v err=%v", client, err)
+	}
+	if refs["gitOIDCClientSecret"] == "" || !strings.HasPrefix(refs["gitOIDCClientSecret"], "secret://") {
+		t.Fatalf("managed oidc secret ref missing: %v", refs)
+	}
+	// The projected secret matches the one delivered to Forgejo.
+	raw, err := sec.Reveal(ctx, ten.UID, refs["gitOIDCClientSecret"])
+	if err != nil || string(raw) != rt.auths["minicloud"].Secret {
+		t.Fatalf("managed secret mismatch: %q err=%v", raw, err)
+	}
+
+	// Idempotent second apply does not recreate the auth source.
+	r.Outputs, r.SecretRefs = out, refs
+	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op-git-managed-2"}, r); err != nil {
+		t.Fatalf("repeat managed apply: %v", err)
+	}
+	if len(rt.callsMatching("forgejo admin auth add-oauth")) != 1 || len(rt.callsMatching("forgejo admin auth update-oauth")) != 0 {
+		t.Fatalf("managed repeat recreated auth: %s", rt.allCallsText())
+	}
+}
 
 func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	_, rsvc, sec, rt, st := setupGitEnvironment(t)
@@ -355,11 +420,22 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 		rt.auths["minicloud"].GroupClaim != "groups" || rt.auths["minicloud"].AdminGroup != "admins" {
 		t.Fatalf("oidc state=%+v", rt.auths["minicloud"])
 	}
-	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin user create")[0].Command, " "), "--password admin-secret-1") {
-		t.Fatalf("official create CLI password flag missing: %v", rt.callsMatching("forgejo admin user create"))
+	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin user create")[0].Command, " "), "--username root") {
+		t.Fatalf("official create CLI username flag missing: %v", rt.callsMatching("forgejo admin user create"))
 	}
-	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin auth add-oauth")[0].Command, " "), "--secret oidc-secret-1") {
-		t.Fatalf("official add-oauth CLI secret flag missing: %v", rt.callsMatching("forgejo admin auth add-oauth"))
+	createCall := rt.callsMatching("forgejo admin user create")[0]
+	if strings.Contains(strings.Join(createCall.Command, " "), "admin-secret-1") {
+		t.Fatalf("admin password leaked in argv: %v", createCall.Command)
+	}
+	if createCall.Stdin != "admin-secret-1" {
+		t.Fatalf("admin password not delivered via stdin: %+v", createCall)
+	}
+	oauthCall := rt.callsMatching("forgejo admin auth add-oauth")[0]
+	if !strings.Contains(strings.Join(oauthCall.Command, " "), "--secret oidc-secret-1") {
+		t.Fatalf("add-oauth CLI secret flag missing: %v", oauthCall.Command)
+	}
+	if oauthCall.Stdin != "" {
+		t.Fatalf("oauth secret must not be delivered via stdin: %+v", oauthCall)
 	}
 	rawOut, _ := json.Marshal(out)
 	if strings.Contains(string(rawOut), "admin-secret-1") || strings.Contains(string(rawOut), "oidc-secret-1") {
@@ -403,11 +479,25 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if len(rt.callsMatching("forgejo admin user change-password")) != 1 {
 		t.Fatalf("update missed admin password: %s", rt.allCallsText())
 	}
+	changePwdCall := rt.callsMatching("forgejo admin user change-password")[0]
+	if strings.Contains(strings.Join(changePwdCall.Command, " "), "admin-secret-2") {
+		t.Fatalf("updated admin password leaked in argv: %v", changePwdCall.Command)
+	}
+	if changePwdCall.Stdin != "admin-secret-2" {
+		t.Fatalf("updated admin password not delivered via stdin: %+v", changePwdCall)
+	}
 	if emailAPICalls != 1 {
 		t.Fatalf("update missed admin email API call: calls=%d", emailAPICalls)
 	}
 	if len(rt.callsMatching("forgejo admin auth update-oauth")) != 1 {
 		t.Fatalf("update missed oidc update: %s", rt.allCallsText())
+	}
+	updateOauthCall := rt.callsMatching("forgejo admin auth update-oauth")[0]
+	if !strings.Contains(strings.Join(updateOauthCall.Command, " "), "--secret oidc-secret-2") {
+		t.Fatalf("update-oauth CLI secret flag missing: %v", updateOauthCall.Command)
+	}
+	if updateOauthCall.Stdin != "" {
+		t.Fatalf("updated oidc secret must not be delivered via stdin: %+v", updateOauthCall)
 	}
 	if rt.users["root"].Email != "root2@example.test" || rt.users["root"].Password != "admin-secret-2" {
 		t.Fatalf("updated admin state=%+v", rt.users["root"])

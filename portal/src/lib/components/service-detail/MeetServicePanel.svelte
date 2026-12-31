@@ -1,5 +1,6 @@
 <script lang="ts">
   import Pagination from "../Pagination.svelte";
+  import SecretReveal from "../SecretReveal.svelte";
   import { buildMeetCreatePayload, buildMeetEditDraft, buildMeetPatchPayload } from "../../platformSurfaces";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
@@ -23,9 +24,8 @@
 
   $effect(() => {
     const m = app.selectedMeeting;
-    if (!m) return;
-    meetingEditTitle = m.title || "";
-    meetingEditLobby = !!m.lobby;
+    meetingEditTitle = m?.title || "";
+    meetingEditLobby = !!m?.lobby;
     meetingEditPassword = "";
     meetingEditClearPassword = false;
     meetingEditExpiresInMinutes = "";
@@ -67,7 +67,11 @@
     if (validation.error) { meetingEditError = validation.error; return; }
     meetingEditError = "";
     const out = await actions.updateSharedMeeting(uid, draft);
-    if (!out) meetingEditError = app.error || "Mise à jour de la réunion impossible.";
+    if (!out) { meetingEditError = app.error || "Mise à jour de la réunion impossible."; return; }
+    meetingEditPassword = "";
+    meetingEditClearPassword = false;
+    meetingEditExpiresInMinutes = "";
+    meetingEditExpiryEdited = false;
   }
   function formatDate(value: string) {
     if (!value) return "—";
@@ -115,18 +119,16 @@
         {/if}
         {#if app.createdMeeting.moderatorUrl}
           <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:.5rem">
-            <div><span class="small muted">Lien modérateur (usage unique d'affichage)</span><div class="mono small break">{app.createdMeeting.moderatorUrl}</div></div>
+            <div><span class="small muted">Lien modérateur (fragment, usage unique d'affichage)</span><div class="mono small break">{app.createdMeeting.moderatorUrl}</div></div>
             <div class="actions-row">
-              <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur")}>Copier</button>
+              <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur", true)}>Copier</button>
               <a class="btn btn-sm" href={app.createdMeeting.moderatorUrl} target="_blank" rel="noopener noreferrer">Ouvrir</a>
             </div>
           </div>
         {/if}
         {#if app.createdMeeting.moderatorJwt}
           <div style="margin-bottom:.5rem">
-            <span class="small muted">JWT modérateur (affiché une seule fois)</span>
-            <pre class="log" style="margin:.25rem 0;white-space:pre-wrap;user-select:all">{app.createdMeeting.moderatorJwt}</pre>
-            <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.moderatorJwt, "JWT modérateur")}>Copier le JWT modérateur</button>
+            <SecretReveal value={app.createdMeeting.moderatorJwt} label="JWT modérateur (affiché une seule fois)" onhide={() => actions.clearCreatedMeeting()} />
           </div>
         {/if}
       </div>

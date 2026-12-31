@@ -237,6 +237,57 @@ func TestBackendRoomPolicyInternalConferenceRevocationAndExpiryPersist(t *testin
 	}
 }
 
+func TestRevokeRoomScrubsPasswordAndResponsesNoStore(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}
+	backend, dir := newTestBackend(t, clock)
+	handler := backend.Handler()
+
+	rec := doRequest(t, handler, http.MethodPut, "/api/v1/rooms/mc-scrub/policy", "meet-backend-secret", map[string]any{
+		"uid": "meeting-scrub", "room": "mc-scrub", "tenantUid": "tenant-1",
+		"ownerPrincipalUid": "user-1", "title": "Scrub me", "lobby": true,
+		"password": "room-password-secret", "requiresPassword": true, "moderator": true,
+		"maxParticipants": 15, "expiresAt": clock.Now().Add(time.Hour),
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put policy=%d %s", rec.Code, rec.Body.String())
+	}
+	// The JSON responses carry no-store/Pragma so passwords never cache.
+	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Pragma") != "no-cache" {
+		t.Fatalf("policy response headers cache=%q pragma=%q", rec.Header().Get("Cache-Control"), rec.Header().Get("Pragma"))
+	}
+	backend.mu.Lock()
+	hasPassword := backend.state.Rooms["mc-scrub"].Password != ""
+	backend.mu.Unlock()
+	if !hasPassword {
+		t.Fatal("password was not stored before revoke")
+	}
+
+	if rec := doRequest(t, handler, http.MethodPost, "/api/v1/rooms/mc-scrub/revoke", "meet-backend-secret", nil); rec.Code != http.StatusOK {
+		t.Fatalf("revoke=%d %s", rec.Code, rec.Body.String())
+	}
+	backend.mu.Lock()
+	policy, present := backend.state.Rooms["mc-scrub"]
+	_, revoked := backend.state.Revoked["mc-scrub"]
+	backend.mu.Unlock()
+	if !present || !revoked {
+		t.Fatalf("revocation tombstone missing: present=%v revoked=%v", present, revoked)
+	}
+	if policy.Password != "" || policy.RequiresPassword {
+		t.Fatalf("revoked room still holds a password: %+v", policy)
+	}
+	// The scrub is durable across a restart.
+	restarted, err := New(Config{Token: "meet-backend-secret", InternalToken: "meet-internal-secret", DataDir: dir, Clock: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted.mu.Lock()
+	persisted, ok := restarted.state.Rooms["mc-scrub"]
+	restarted.mu.Unlock()
+	if !ok || persisted.Password != "" {
+		t.Fatalf("revoked room password not scrubbed after restart: %+v", persisted)
+	}
+}
+
 func TestBackendRoomPolicyExpirationUpdatesAndLongReservation(t *testing.T) {
 	clock := &testClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}
 	backend, _ := newTestBackend(t, clock)
@@ -517,8 +568,8 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 	if spec.MountSidecarBinary != PlatformSidecarBinaryPath || len(spec.Command) != 2 || spec.Command[1] != "meet-backend" {
 		t.Fatalf("command/mount=%+v", spec)
 	}
-	if spec.DisableIdentitySidecar || spec.NativeTLS {
-		t.Fatal("MSI and TLS sidecars must stay enabled")
+	if !spec.DisableIdentitySidecar || spec.NativeTLS {
+		t.Fatal("dormant MSI sidecar must be disabled while the TLS sidecar stays enabled")
 	}
 	if spec.SecretEnv["MEET_BACKEND_TOKEN"] != "backend-token" || spec.SecretEnv["MEET_INTERNAL_TOKEN"] != "internal-token" {
 		t.Fatalf("app secret env=%v", spec.SecretEnv)

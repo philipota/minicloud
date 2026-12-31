@@ -12,6 +12,9 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/jobdefinition"
 	"github.com/philipota/minicloud/internal/store/ent/jobrun"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthapprole"
@@ -315,6 +318,162 @@ func init() {
 	jobrun.DefaultError = jobrunDescError.Default.(string)
 	// jobrun.ErrorValidator is a validator for the "error" field. It is called by the builders before save.
 	jobrun.ErrorValidator = jobrunDescError.Validators[0].(func(string) error)
+	keyvaultcertificateversionFields := schema.KeyVaultCertificateVersion{}.Fields()
+	_ = keyvaultcertificateversionFields
+	// keyvaultcertificateversionDescUID is the schema descriptor for uid field.
+	keyvaultcertificateversionDescUID := keyvaultcertificateversionFields[0].Descriptor()
+	// keyvaultcertificateversion.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	keyvaultcertificateversion.UIDValidator = keyvaultcertificateversionDescUID.Validators[0].(func(string) error)
+	// keyvaultcertificateversionDescTenantUID is the schema descriptor for tenant_uid field.
+	keyvaultcertificateversionDescTenantUID := keyvaultcertificateversionFields[1].Descriptor()
+	// keyvaultcertificateversion.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	keyvaultcertificateversion.TenantUIDValidator = keyvaultcertificateversionDescTenantUID.Validators[0].(func(string) error)
+	// keyvaultcertificateversionDescVaultUID is the schema descriptor for vault_uid field.
+	keyvaultcertificateversionDescVaultUID := keyvaultcertificateversionFields[2].Descriptor()
+	// keyvaultcertificateversion.VaultUIDValidator is a validator for the "vault_uid" field. It is called by the builders before save.
+	keyvaultcertificateversion.VaultUIDValidator = keyvaultcertificateversionDescVaultUID.Validators[0].(func(string) error)
+	// keyvaultcertificateversionDescName is the schema descriptor for name field.
+	keyvaultcertificateversionDescName := keyvaultcertificateversionFields[3].Descriptor()
+	// keyvaultcertificateversion.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	keyvaultcertificateversion.NameValidator = keyvaultcertificateversionDescName.Validators[0].(func(string) error)
+	// keyvaultcertificateversionDescVersion is the schema descriptor for version field.
+	keyvaultcertificateversionDescVersion := keyvaultcertificateversionFields[4].Descriptor()
+	// keyvaultcertificateversion.VersionValidator is a validator for the "version" field. It is called by the builders before save.
+	keyvaultcertificateversion.VersionValidator = keyvaultcertificateversionDescVersion.Validators[0].(func(string) error)
+	// keyvaultcertificateversionDescContentType is the schema descriptor for content_type field.
+	keyvaultcertificateversionDescContentType := keyvaultcertificateversionFields[6].Descriptor()
+	// keyvaultcertificateversion.DefaultContentType holds the default value on creation for the content_type field.
+	keyvaultcertificateversion.DefaultContentType = keyvaultcertificateversionDescContentType.Default.(string)
+	// keyvaultcertificateversionDescKid is the schema descriptor for kid field.
+	keyvaultcertificateversionDescKid := keyvaultcertificateversionFields[7].Descriptor()
+	// keyvaultcertificateversion.DefaultKid holds the default value on creation for the kid field.
+	keyvaultcertificateversion.DefaultKid = keyvaultcertificateversionDescKid.Default.(string)
+	// keyvaultcertificateversionDescSid is the schema descriptor for sid field.
+	keyvaultcertificateversionDescSid := keyvaultcertificateversionFields[8].Descriptor()
+	// keyvaultcertificateversion.DefaultSid holds the default value on creation for the sid field.
+	keyvaultcertificateversion.DefaultSid = keyvaultcertificateversionDescSid.Default.(string)
+	// keyvaultcertificateversionDescEnabled is the schema descriptor for enabled field.
+	keyvaultcertificateversionDescEnabled := keyvaultcertificateversionFields[9].Descriptor()
+	// keyvaultcertificateversion.DefaultEnabled holds the default value on creation for the enabled field.
+	keyvaultcertificateversion.DefaultEnabled = keyvaultcertificateversionDescEnabled.Default.(bool)
+	// keyvaultcertificateversionDescCreated is the schema descriptor for created field.
+	keyvaultcertificateversionDescCreated := keyvaultcertificateversionFields[10].Descriptor()
+	// keyvaultcertificateversion.DefaultCreated holds the default value on creation for the created field.
+	keyvaultcertificateversion.DefaultCreated = keyvaultcertificateversionDescCreated.Default.(int64)
+	// keyvaultcertificateversionDescUpdated is the schema descriptor for updated field.
+	keyvaultcertificateversionDescUpdated := keyvaultcertificateversionFields[11].Descriptor()
+	// keyvaultcertificateversion.DefaultUpdated holds the default value on creation for the updated field.
+	keyvaultcertificateversion.DefaultUpdated = keyvaultcertificateversionDescUpdated.Default.(int64)
+	keyvaultkeyversionFields := schema.KeyVaultKeyVersion{}.Fields()
+	_ = keyvaultkeyversionFields
+	// keyvaultkeyversionDescUID is the schema descriptor for uid field.
+	keyvaultkeyversionDescUID := keyvaultkeyversionFields[0].Descriptor()
+	// keyvaultkeyversion.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	keyvaultkeyversion.UIDValidator = keyvaultkeyversionDescUID.Validators[0].(func(string) error)
+	// keyvaultkeyversionDescTenantUID is the schema descriptor for tenant_uid field.
+	keyvaultkeyversionDescTenantUID := keyvaultkeyversionFields[1].Descriptor()
+	// keyvaultkeyversion.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	keyvaultkeyversion.TenantUIDValidator = keyvaultkeyversionDescTenantUID.Validators[0].(func(string) error)
+	// keyvaultkeyversionDescVaultUID is the schema descriptor for vault_uid field.
+	keyvaultkeyversionDescVaultUID := keyvaultkeyversionFields[2].Descriptor()
+	// keyvaultkeyversion.VaultUIDValidator is a validator for the "vault_uid" field. It is called by the builders before save.
+	keyvaultkeyversion.VaultUIDValidator = keyvaultkeyversionDescVaultUID.Validators[0].(func(string) error)
+	// keyvaultkeyversionDescName is the schema descriptor for name field.
+	keyvaultkeyversionDescName := keyvaultkeyversionFields[3].Descriptor()
+	// keyvaultkeyversion.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	keyvaultkeyversion.NameValidator = keyvaultkeyversionDescName.Validators[0].(func(string) error)
+	// keyvaultkeyversionDescVersion is the schema descriptor for version field.
+	keyvaultkeyversionDescVersion := keyvaultkeyversionFields[4].Descriptor()
+	// keyvaultkeyversion.VersionValidator is a validator for the "version" field. It is called by the builders before save.
+	keyvaultkeyversion.VersionValidator = keyvaultkeyversionDescVersion.Validators[0].(func(string) error)
+	// keyvaultkeyversionDescKty is the schema descriptor for kty field.
+	keyvaultkeyversionDescKty := keyvaultkeyversionFields[5].Descriptor()
+	// keyvaultkeyversion.KtyValidator is a validator for the "kty" field. It is called by the builders before save.
+	keyvaultkeyversion.KtyValidator = keyvaultkeyversionDescKty.Validators[0].(func(string) error)
+	// keyvaultkeyversionDescKeySize is the schema descriptor for key_size field.
+	keyvaultkeyversionDescKeySize := keyvaultkeyversionFields[6].Descriptor()
+	// keyvaultkeyversion.DefaultKeySize holds the default value on creation for the key_size field.
+	keyvaultkeyversion.DefaultKeySize = keyvaultkeyversionDescKeySize.Default.(int)
+	// keyvaultkeyversionDescCurve is the schema descriptor for curve field.
+	keyvaultkeyversionDescCurve := keyvaultkeyversionFields[7].Descriptor()
+	// keyvaultkeyversion.DefaultCurve holds the default value on creation for the curve field.
+	keyvaultkeyversion.DefaultCurve = keyvaultkeyversionDescCurve.Default.(string)
+	// keyvaultkeyversion.CurveValidator is a validator for the "curve" field. It is called by the builders before save.
+	keyvaultkeyversion.CurveValidator = keyvaultkeyversionDescCurve.Validators[0].(func(string) error)
+	// keyvaultkeyversionDescPublicN is the schema descriptor for public_n field.
+	keyvaultkeyversionDescPublicN := keyvaultkeyversionFields[9].Descriptor()
+	// keyvaultkeyversion.DefaultPublicN holds the default value on creation for the public_n field.
+	keyvaultkeyversion.DefaultPublicN = keyvaultkeyversionDescPublicN.Default.(string)
+	// keyvaultkeyversionDescPublicE is the schema descriptor for public_e field.
+	keyvaultkeyversionDescPublicE := keyvaultkeyversionFields[10].Descriptor()
+	// keyvaultkeyversion.DefaultPublicE holds the default value on creation for the public_e field.
+	keyvaultkeyversion.DefaultPublicE = keyvaultkeyversionDescPublicE.Default.(string)
+	// keyvaultkeyversionDescPublicCrv is the schema descriptor for public_crv field.
+	keyvaultkeyversionDescPublicCrv := keyvaultkeyversionFields[11].Descriptor()
+	// keyvaultkeyversion.DefaultPublicCrv holds the default value on creation for the public_crv field.
+	keyvaultkeyversion.DefaultPublicCrv = keyvaultkeyversionDescPublicCrv.Default.(string)
+	// keyvaultkeyversionDescPublicX is the schema descriptor for public_x field.
+	keyvaultkeyversionDescPublicX := keyvaultkeyversionFields[12].Descriptor()
+	// keyvaultkeyversion.DefaultPublicX holds the default value on creation for the public_x field.
+	keyvaultkeyversion.DefaultPublicX = keyvaultkeyversionDescPublicX.Default.(string)
+	// keyvaultkeyversionDescPublicY is the schema descriptor for public_y field.
+	keyvaultkeyversionDescPublicY := keyvaultkeyversionFields[13].Descriptor()
+	// keyvaultkeyversion.DefaultPublicY holds the default value on creation for the public_y field.
+	keyvaultkeyversion.DefaultPublicY = keyvaultkeyversionDescPublicY.Default.(string)
+	// keyvaultkeyversionDescEnabled is the schema descriptor for enabled field.
+	keyvaultkeyversionDescEnabled := keyvaultkeyversionFields[14].Descriptor()
+	// keyvaultkeyversion.DefaultEnabled holds the default value on creation for the enabled field.
+	keyvaultkeyversion.DefaultEnabled = keyvaultkeyversionDescEnabled.Default.(bool)
+	// keyvaultkeyversionDescExportable is the schema descriptor for exportable field.
+	keyvaultkeyversionDescExportable := keyvaultkeyversionFields[15].Descriptor()
+	// keyvaultkeyversion.DefaultExportable holds the default value on creation for the exportable field.
+	keyvaultkeyversion.DefaultExportable = keyvaultkeyversionDescExportable.Default.(bool)
+	// keyvaultkeyversionDescCreated is the schema descriptor for created field.
+	keyvaultkeyversionDescCreated := keyvaultkeyversionFields[16].Descriptor()
+	// keyvaultkeyversion.DefaultCreated holds the default value on creation for the created field.
+	keyvaultkeyversion.DefaultCreated = keyvaultkeyversionDescCreated.Default.(int64)
+	// keyvaultkeyversionDescUpdated is the schema descriptor for updated field.
+	keyvaultkeyversionDescUpdated := keyvaultkeyversionFields[17].Descriptor()
+	// keyvaultkeyversion.DefaultUpdated holds the default value on creation for the updated field.
+	keyvaultkeyversion.DefaultUpdated = keyvaultkeyversionDescUpdated.Default.(int64)
+	keyvaultsecretversionFields := schema.KeyVaultSecretVersion{}.Fields()
+	_ = keyvaultsecretversionFields
+	// keyvaultsecretversionDescUID is the schema descriptor for uid field.
+	keyvaultsecretversionDescUID := keyvaultsecretversionFields[0].Descriptor()
+	// keyvaultsecretversion.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	keyvaultsecretversion.UIDValidator = keyvaultsecretversionDescUID.Validators[0].(func(string) error)
+	// keyvaultsecretversionDescTenantUID is the schema descriptor for tenant_uid field.
+	keyvaultsecretversionDescTenantUID := keyvaultsecretversionFields[1].Descriptor()
+	// keyvaultsecretversion.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	keyvaultsecretversion.TenantUIDValidator = keyvaultsecretversionDescTenantUID.Validators[0].(func(string) error)
+	// keyvaultsecretversionDescVaultUID is the schema descriptor for vault_uid field.
+	keyvaultsecretversionDescVaultUID := keyvaultsecretversionFields[2].Descriptor()
+	// keyvaultsecretversion.VaultUIDValidator is a validator for the "vault_uid" field. It is called by the builders before save.
+	keyvaultsecretversion.VaultUIDValidator = keyvaultsecretversionDescVaultUID.Validators[0].(func(string) error)
+	// keyvaultsecretversionDescName is the schema descriptor for name field.
+	keyvaultsecretversionDescName := keyvaultsecretversionFields[3].Descriptor()
+	// keyvaultsecretversion.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	keyvaultsecretversion.NameValidator = keyvaultsecretversionDescName.Validators[0].(func(string) error)
+	// keyvaultsecretversionDescVersion is the schema descriptor for version field.
+	keyvaultsecretversionDescVersion := keyvaultsecretversionFields[4].Descriptor()
+	// keyvaultsecretversion.VersionValidator is a validator for the "version" field. It is called by the builders before save.
+	keyvaultsecretversion.VersionValidator = keyvaultsecretversionDescVersion.Validators[0].(func(string) error)
+	// keyvaultsecretversionDescContentType is the schema descriptor for content_type field.
+	keyvaultsecretversionDescContentType := keyvaultsecretversionFields[5].Descriptor()
+	// keyvaultsecretversion.DefaultContentType holds the default value on creation for the content_type field.
+	keyvaultsecretversion.DefaultContentType = keyvaultsecretversionDescContentType.Default.(string)
+	// keyvaultsecretversionDescEnabled is the schema descriptor for enabled field.
+	keyvaultsecretversionDescEnabled := keyvaultsecretversionFields[7].Descriptor()
+	// keyvaultsecretversion.DefaultEnabled holds the default value on creation for the enabled field.
+	keyvaultsecretversion.DefaultEnabled = keyvaultsecretversionDescEnabled.Default.(bool)
+	// keyvaultsecretversionDescCreated is the schema descriptor for created field.
+	keyvaultsecretversionDescCreated := keyvaultsecretversionFields[8].Descriptor()
+	// keyvaultsecretversion.DefaultCreated holds the default value on creation for the created field.
+	keyvaultsecretversion.DefaultCreated = keyvaultsecretversionDescCreated.Default.(int64)
+	// keyvaultsecretversionDescUpdated is the schema descriptor for updated field.
+	keyvaultsecretversionDescUpdated := keyvaultsecretversionFields[9].Descriptor()
+	// keyvaultsecretversion.DefaultUpdated holds the default value on creation for the updated field.
+	keyvaultsecretversion.DefaultUpdated = keyvaultsecretversionDescUpdated.Default.(int64)
 	leaderleaseFields := schema.LeaderLease{}.Fields()
 	_ = leaderleaseFields
 	// leaderleaseDescName is the schema descriptor for name field.
@@ -907,6 +1066,12 @@ func init() {
 	secretDescVersion := secretFields[4].Descriptor()
 	// secret.DefaultVersion holds the default value on creation for the version field.
 	secret.DefaultVersion = secretDescVersion.Default.(int)
+	// secretDescKeyID is the schema descriptor for key_id field.
+	secretDescKeyID := secretFields[5].Descriptor()
+	// secret.DefaultKeyID holds the default value on creation for the key_id field.
+	secret.DefaultKeyID = secretDescKeyID.Default.(string)
+	// secret.KeyIDValidator is a validator for the "key_id" field. It is called by the builders before save.
+	secret.KeyIDValidator = secretDescKeyID.Validators[0].(func(string) error)
 	settingFields := schema.Setting{}.Fields()
 	_ = settingFields
 	// settingDescSection is the schema descriptor for section field.

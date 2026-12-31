@@ -217,7 +217,7 @@ func postgresTLSFiles(stateDir string) ([]cloudruntime.FileMount, error) {
 		"hostnossl all all all reject\n"
 	return []cloudruntime.FileMount{
 		{Path: "/etc/minicloud/pg/server.crt", Content: string(fullChain), Mode: 0o644},
-		{Path: "/etc/minicloud/pg/server.key", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/pg/server.key", Content: string(issued.PrivateKeyPEM), Mode: 0o600},
 		{Path: "/etc/minicloud/pg/ca.crt", Content: string(caRaw), Mode: 0o644},
 		{Path: "/etc/minicloud/pg/pg_hba.conf", Content: hba, Mode: 0o644},
 	}, nil

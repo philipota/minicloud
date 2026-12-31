@@ -86,7 +86,7 @@ func (s *Server) handleCredentialIssue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, credentials.ErrInvalidRequest) || errors.Is(err, credentials.ErrInvalidTTL) || errors.Is(err, credentials.ErrInvalidCredential) {
-			writeErr(w, 422, "validation_error", err.Error(), nil)
+			writeErr(w, 422, "validation_error", sanitizePublicError(err), nil)
 			return
 		}
 		writeErr(w, 500, "internal_error", "émission du credential impossible", nil)
@@ -235,7 +235,7 @@ func (s *Server) handleCredentialRotate(w http.ResponseWriter, r *http.Request) 
 		case errors.Is(err, credentials.ErrLeaseNotActive):
 			writeErr(w, 409, "conflict", "lease inactif", nil)
 		case errors.Is(err, credentials.ErrInvalidRequest), errors.Is(err, credentials.ErrInvalidTTL), errors.Is(err, credentials.ErrInvalidCredential):
-			writeErr(w, 422, "validation_error", err.Error(), nil)
+			writeErr(w, 422, "validation_error", sanitizePublicError(err), nil)
 		default:
 			s.record(r, p, ten.UID, proj.UID, "credentials.rotate", res.UID, "resource", "Failed", map[string]any{"leaseUid": lease.UID, "user": lease.Username})
 			writeErr(w, 500, "internal_error", "rotation du credential impossible", nil)

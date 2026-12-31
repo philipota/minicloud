@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseLocation, routeToPath, sectionForRoute } from "./portalRoutes.ts";
+import { AsyncCache } from "./portalCache.ts";
 
 /** @param {string} path */
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -237,6 +238,66 @@ test("Notify application password is one-time in memory and cleared with session
   }
 });
 
+test("Portal bearer token stays memory-only and is revoked on logout", () => {
+  const portal = read("./Portal.svelte");
+  assert.ok(!portal.includes('sessionStorage.setItem("minicloud_token"'), "Portal must not persist the bearer token in sessionStorage");
+  assert.ok(!portal.includes('sessionStorage.getItem("minicloud_token"'), "Portal must not restore the bearer token from sessionStorage");
+  assert.ok(portal.includes("/api/v1/auth/token/revoke"), "Portal logout must revoke the bearer token server-side");
+});
+
+test("Secret scope includes subscription UID and scope changes purge secrets and cache", () => {
+  const portal = read("./Portal.svelte");
+
+  const scopeFn = portal.slice(portal.indexOf("function secretRequestScope"), portal.indexOf("function captureSecretRequest"));
+  assert.ok(scopeFn.includes("subscriptionUid"), "secretRequestScope must include subscriptionUid");
+
+  const refreshAll = portal.slice(portal.indexOf("async refreshAll()"), portal.indexOf("async refreshSharedServices()"));
+  assert.ok(refreshAll.includes("purgeSecrets("), "refreshAll must purge secrets before re-fetching");
+  assert.ok(refreshAll.includes("invalidateCache("), "refreshAll must invalidate the cache before re-fetching");
+
+  const switchSub = portal.slice(portal.indexOf("async switchSubscription"), portal.indexOf("submitGlobalSearch"));
+  assert.ok(switchSub.includes("purgeSecrets("), "switchSubscription must purge secrets before re-fetching");
+  assert.ok(switchSub.includes("invalidateCache("), "switchSubscription must invalidate the cache before re-fetching");
+
+  const reset = portal.slice(portal.indexOf("function resetSessionState"), portal.indexOf("const api = new PortalApi"));
+  assert.ok(reset.includes("invalidateCache("), "resetSessionState must clear the cache");
+});
+
+test("Every secret handler captures and verifies the request scope before assigning", () => {
+  const portal = read("./Portal.svelte");
+  const handlers = [
+    ["async loadVPNPeerConfig", "async revokeVPNPeer"],
+    ["async revealSecret", "hideSecret"],
+    ["async issueDatabaseCredential", "async revokeDatabaseCredential"],
+    ["async createApplication", "confirmDeleteApplication"],
+    ["async rotateApplicationSecret", "openApplication"],
+    ["async loadSharedMeeting", "async updateSharedMeeting"],
+  ];
+  for (const [start, end] of handlers) {
+    const block = portal.slice(portal.indexOf(start), portal.indexOf(end));
+    assert.ok(block.includes("captureSecretRequest"), `${start} must capture the secret request scope`);
+    assert.ok(block.includes("secretRequestIsCurrent"), `${start} must verify the request is current before assigning the secret`);
+  }
+});
+
+test("Portal API responses are never cached and sensitive paths bypass AsyncCache", async () => {
+  const api = read("./portalApi.ts");
+  assert.ok(api.includes('cache: "no-store"'), "portalApi must set cache: no-store on API calls");
+
+  const cacheSrc = read("./portalCache.ts");
+  for (const seg of ["secret", "credential", "mfa", "vault", "config", "tokens", "me", "sso", "peers"]) {
+    assert.ok(cacheSrc.includes(`"${seg}"`), `portalCache sensitive path denylist must include ${seg}`);
+  }
+
+  const cache = new AsyncCache();
+  let calls = 0;
+  const loader = async () => { calls += 1; return { value: "SECRET" }; };
+  await cache.get("/api/v1/tenants/t/vault/sets", loader, 60000);
+  await cache.get("/api/v1/tenants/t/vault/sets", loader, 60000);
+  assert.equal(calls, 2, "sensitive path must never be cached or de-duplicated");
+  assert.equal(cache.peek("/api/v1/tenants/t/vault/sets"), undefined, "sensitive path must not be peekable");
+});
+
 test("Navigation links stay real anchors and platformMessagingDNS belongs to platform section", () => {
   const sidebar = read("./components/Sidebar.svelte");
   assert.ok(sidebar.includes("href={section.path}") && sidebar.includes("href={item.path}"), "Sidebar must render real links");
@@ -246,4 +307,101 @@ test("Navigation links stay real anchors and platformMessagingDNS belongs to pla
   assert.ok(tabs.includes("event.metaKey") && tabs.includes("event.ctrlKey") && tabs.includes("event.shiftKey") && tabs.includes("event.altKey"), "SectionTabs must preserve modified-click new-tab behavior");
   assert.equal(sectionForRoute("platformMessagingDNS"), "platform");
   assert.equal(sectionForRoute("platformActivity"), "platform");
+});
+
+test("SecretReveal auto-hides secrets and secret copies clear the clipboard", () => {
+  const reveal = read("./components/SecretReveal.svelte");
+  assert.ok(reveal.includes("setTimeout"), "SecretReveal must schedule auto-hide with setTimeout");
+  assert.ok(reveal.includes("onDestroy"), "SecretReveal must clear pending timers on destroy");
+  assert.ok(reveal.includes("Masquer"), "SecretReveal must expose a Masquer button");
+  assert.ok(reveal.includes("autoHideMs"), "SecretReveal must accept autoHideMs");
+  assert.ok(reveal.includes("writeText"), "SecretReveal must copy the secret and overwrite the clipboard");
+
+  // Active clipboard overwrite on hide/destroy, not just a timer cancel.
+  const overwriteFn = reveal.slice(reveal.indexOf("function clearCopiedClipboard"), reveal.indexOf("onMount("));
+  assert.ok(overwriteFn.includes('writeText("")'), "clearCopiedClipboard must actively overwrite the clipboard");
+  assert.ok(overwriteFn.includes("clipboardTimer"), "clipboard overwrite must only run when a secret copy is pending");
+  const maskFn = reveal.slice(reveal.indexOf("function mask"), reveal.indexOf("</script>"));
+  assert.ok(maskFn.includes("clearCopiedClipboard"), "mask() must actively overwrite a pending secret copy");
+  const onDestroyFn = reveal.slice(reveal.indexOf("onDestroy(() =>"), reveal.indexOf("async function copySecret"));
+  assert.ok(onDestroyFn.includes("clearCopiedClipboard"), "onDestroy must actively overwrite a pending secret copy");
+
+  const portal = read("./Portal.svelte");
+  assert.ok(portal.includes("async copy(value: string, label: string, secret = false)"), "actions.copy must accept a secret flag");
+  assert.ok(portal.includes("scheduleClipboardOverwrite"), "Portal must schedule clipboard overwrite for secret copies");
+  assert.ok(portal.includes("clearClipboardOverwrite"), "Portal must clear clipboard overwrite on logout/route change");
+  assert.ok(portal.includes("navigator.clipboard") && portal.includes('writeText("")'), "Portal must overwrite the clipboard with an empty string");
+
+  const clearClipboardFn = portal.slice(portal.indexOf("function clearClipboardOverwrite"), portal.indexOf("function scheduleClipboardOverwrite"));
+  assert.ok(clearClipboardFn.includes('writeText("")'), "clearClipboardOverwrite must actively overwrite a pending secret copy");
+  assert.ok(clearClipboardFn.includes("clipboardClearTimer"), "clearClipboardOverwrite must only run when a secret copy is pending");
+
+  const panels = [
+    "./components/service-detail/ChatServicePanel.svelte",
+    "./components/service-detail/NotifyServicePanel.svelte",
+    "./components/service-detail/MeetServicePanel.svelte",
+    "./components/service-detail/WireGuardConfigPanel.svelte",
+    "./screens/AccountScreen.svelte",
+    "./screens/VpnScreen.svelte",
+    "./screens/ResourceDetailScreen.svelte",
+    "./screens/VaultScreen.svelte",
+    "./screens/IdentityApplicationScreen.svelte",
+  ];
+  for (const path of panels) {
+    const source = read(path);
+    assert.ok(source.includes("SecretReveal"), `${path} must render secret values via SecretReveal`);
+  }
+});
+
+test("Secret form state is cleared on close/cancel and KeyVault secret value is masked", () => {
+  const identity = read("./screens/IdentityUsersScreen.svelte");
+  const identityClose = identity.slice(identity.indexOf("function closeCreate()"), identity.indexOf("</script>"));
+  assert.ok(identityClose.includes('newUser = { name: "", email: "", password: "", groups: "" }'), "closing the create drawer must clear newUser.password");
+  assert.ok(identityClose.includes('resetPassword = ""'), "closing the edit drawer must clear resetPassword");
+  assert.ok(identity.includes("onclose={closeCreate}") && identity.includes("onclick={closeCreate}"), "create drawer close/cancel must call closeCreate");
+  assert.ok(identity.includes("onclose={closeEdit}"), "edit drawer close must call closeEdit");
+
+  const detail = read("./screens/ResourceDetailScreen.svelte");
+  const detailClose = detail.slice(detail.indexOf("function closeAction()"), detail.indexOf("</script>"));
+  assert.ok(detailClose.includes('actionParams = "{}"'), "closeAction must clear actionParams");
+  assert.ok(detailClose.includes('secretValue = ""'), "closeAction must clear the KeyVault secret value");
+  assert.ok(detail.includes('type="password"'), "KeyVault put-secret value must be a masked password input");
+  assert.ok(detail.includes("put-secret"), "ResourceDetail must special-case the KeyVault put-secret action");
+
+  const vault = read("./screens/VaultScreen.svelte");
+  const vaultClose = vault.slice(vault.indexOf("function closeEdit()"), vault.indexOf("</script>"));
+  assert.ok(vaultClose.includes('editEntries = [{ key: "", value: "" }]'), "closing the edit drawer must clear editEntries");
+  assert.ok(vaultClose.includes('editEntriesOriginal = ""'), "closing the edit drawer must clear editEntriesOriginal");
+  assert.ok(vault.includes("onclose={closeEdit}") && vault.includes("onclick={closeEdit}"), "edit drawer close/cancel must call closeEdit");
+
+  const meet = read("./components/service-detail/MeetServicePanel.svelte");
+  assert.ok(meet.includes('meetingPassword = ""'), "Meet create success must clear meetingPassword");
+  const meetSave = meet.slice(meet.indexOf("async function saveMeetingEdit()"), meet.indexOf("function formatDate"));
+  assert.ok(meetSave.includes('meetingEditPassword = ""'), "Meet edit success must clear meetingEditPassword");
+  const meetEffect = meet.slice(meet.indexOf("$effect(() => {"), meet.indexOf("async function createMeeting()"));
+  assert.ok(!meetEffect.includes("if (!m) return;"), "Meet edit reset must also run when the selected meeting is cleared");
+
+  const settings = read("./screens/PlatformSettingsScreen.svelte");
+  const resetBlock = settings.slice(settings.indexOf("function resetDraft()"), settings.indexOf("function typeOf"));
+  assert.ok(resetBlock.includes("delete value[name]"), "settings reset must drop secret fields from the draft");
+  assert.ok(resetBlock.includes("advancedJson = JSON.stringify"), "settings reset must rebuild advancedJson without secret strings");
+});
+
+test("Meet moderator link uses the fragment form and is copied as a secret", () => {
+  const meet = read("./components/service-detail/MeetServicePanel.svelte");
+  assert.ok(meet.includes("moderatorUrl"), "Meet panel must render the server moderator fragment link");
+  assert.ok(!meet.includes("?jwt="), "Meet panel must never build a ?jwt= query link");
+  assert.ok(meet.includes('actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur", true)'), "moderator link, which embeds the JWT fragment, must be copied as a secret (clipboard overwrite)");
+  assert.ok(!meet.includes('actions.copy(app.createdMeeting.joinUrl, "Lien de réunion", true)'), "the guest join link carries no secret and must not be treated as one");
+
+  const access = read("./serviceAccess.ts");
+  assert.ok(!access.includes("?jwt="), "serviceAccess must never synthesize a ?jwt= query link");
+});
+
+test("Account MFA disable sends code for TOTP/recovery and password otherwise", () => {
+  const account = read("./screens/AccountScreen.svelte");
+  assert.ok(account.includes("isMfaCode"), "AccountScreen must detect TOTP/recovery codes");
+  assert.ok(account.includes("/^\\d{6}$/"), "AccountScreen must match 6-digit TOTP codes");
+  assert.ok(account.includes("isMfaCode(secret) ? { code: secret } : { password: secret }"), "AccountScreen must send code for TOTP/recovery and password otherwise");
+  assert.ok(!account.includes('{ ["password"]: mfaDisableSecret }'), "AccountScreen must not always send the disable secret as password");
 });

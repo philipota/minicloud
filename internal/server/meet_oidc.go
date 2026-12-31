@@ -240,8 +240,19 @@ func (s *Server) handleAuthMeet(w http.ResponseWriter, r *http.Request) {
 	q.Set("code_challenge", auth.PKCEChallenge(verifier))
 	q.Set("code_challenge_method", "S256")
 	q.Set("prompt", "none")
+	authorizeURL := s.identityIssuer(r, ten.UID) + "/authorize?" + q.Encode()
+	// The redirect target is the MiniCloud Identity authorize endpoint derived
+	// from the request/configured public URL; safeRedirectTarget keeps it
+	// same-origin and rejects any unexpected external location.
+	if _, ok := s.safeRedirectTarget(r, authorizeURL); !ok {
+		http.Error(w, "URL d'autorisation invalide", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, s.identityIssuer(r, ten.UID)+"/authorize?"+q.Encode(), http.StatusFound)
+	// authorizeURL is the trusted identity issuer derived from the configured
+	// public URL and validated same-origin by safeRedirectTarget above.
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
+	http.Redirect(w, r, authorizeURL, http.StatusFound)
 }
 
 func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) {
@@ -318,6 +329,10 @@ func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, reason, http.StatusUnauthorized)
 			return
 		}
+		// uri is derived from the trusted, configured meet adapter/base URL and a
+		// validated room name (never raw request input), so it is allowlisted by
+		// construction rather than checked by safeRedirectTarget.
+		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 		http.Redirect(w, r, uri, http.StatusFound)
 	}
 	if errParam := strings.TrimSpace(r.URL.Query().Get("error")); errParam != "" {
@@ -374,5 +389,8 @@ func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "URL de réunion invalide", http.StatusBadRequest)
 		return
 	}
+	// Same as the guest path: uri is derived from the trusted, configured meet
+	// base URL and a validated room name, allowlisted by construction.
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, uri, http.StatusFound)
 }

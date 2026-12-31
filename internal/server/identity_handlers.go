@@ -29,7 +29,7 @@ func (s *Server) identityResponse(ctx context.Context, ten domain.Tenant, mi dom
 		"tokenEndpoint":          msipkg.SidecarAuthorityURL,
 		"tokenPath":              "/metadata/identity/oauth2/token",
 		"identityEndpoint":       msipkg.SidecarAuthorityURL + "/msi/token",
-		"identityHeader":         "none",
+		"identityHeader":         msipkg.SidecarIdentityHeader,
 	}
 }
 

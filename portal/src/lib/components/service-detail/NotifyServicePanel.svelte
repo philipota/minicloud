@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import SecretReveal from "../SecretReveal.svelte";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -145,13 +146,13 @@
               <dl class="kv">
                 <dt>Instance</dt><dd class="mono small break">{notifyAppPassword.instance || notifyMe?.endpoint || service.endpoints?.[0] || "—"}</dd>
                 <dt>Nom d'utilisateur</dt><dd class="mono small">{notifyAppPassword.username || notifyMe?.username || "—"}</dd>
-                <dt>Mot de passe</dt><dd><pre class="log" style="margin:0;user-select:all">{notifyAppPassword.password}</pre></dd>
+                <dt>Mot de passe</dt><dd><SecretReveal value={notifyAppPassword.password || ""} label="Mot de passe applicatif" onhide={() => actions.clearNotifyAppPassword()} /></dd>
                 {#if notifyAppPassword.personalTopic}
                   <dt>Topic personnel</dt><dd class="mono small break">{notifyAppPassword.personalTopic}</dd>
                 {/if}
               </dl>
               <div class="row" style="margin-top:.5rem">
-                <button class="btn btn-sm btn-primary" onclick={() => actions.copy(formatNotifyAppPasswordCopy(notifyAppPassword), "Identifiants ntfy")}>Copier les identifiants</button>
+                <button class="btn btn-sm btn-primary" onclick={() => actions.copy(formatNotifyAppPasswordCopy(notifyAppPassword), "Identifiants ntfy", true)}>Copier les identifiants</button>
               </div>
             </div>
           {/if}
@@ -165,10 +166,7 @@
             <button class="btn btn-sm" onclick={() => actions.clearNotifyTokenSecret()}>Masquer</button>
           </div>
           <div class="alert" role="alert" style="margin-bottom:.5rem">Copiez ce jeton maintenant : il ne sera plus jamais affiché par MiniCloud. Ne le partagez pas et ne le stockez pas dans un fichier non protégé.</div>
-          <pre class="log" style="margin:0;user-select:all">{notifySecret.token}</pre>
-          <div class="row" style="margin-top:.5rem">
-            <button class="btn btn-sm btn-primary" onclick={() => actions.copy(notifySecret.token, "Jeton personnel")}>Copier le jeton</button>
-          </div>
+          <SecretReveal value={notifySecret.token} label="Jeton personnel" onhide={() => actions.clearNotifyTokenSecret()} />
         </div>
       {/if}
 

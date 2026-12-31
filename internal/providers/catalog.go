@@ -9,6 +9,7 @@ import (
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/images"
+	"github.com/philipota/minicloud/internal/keyvault"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -25,6 +26,14 @@ func anyOfProp(options ...map[string]any) map[string]any {
 
 func stringArrayProp() map[string]any {
 	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+}
+
+// credentialModeProp declares the credentialMode policy enum shared by the SQL,
+// messaging and storage spec schemas. "static" (default) keeps a long-lived
+// generated password; "lease" prefers a short-lived broker lease or MSI token
+// gateway. The provider parser still rejects "lease" where it cannot reconcile.
+func credentialModeProp() map[string]any {
+	return map[string]any{"type": "string", "enum": []any{"static", "lease"}}
 }
 
 func permissionProp() map[string]any {
@@ -73,6 +82,7 @@ func userSpecProp() map[string]any {
 				"privileges":     permissionProp(),
 				"permissions":    permissionProp(),
 				"passwordSecret": map[string]any{"type": "string"},
+				"credentialMode": credentialModeProp(),
 				"addresses":      stringArrayProp(),
 				"queues":         stringArrayProp(),
 				"topics":         stringArrayProp(),
@@ -91,6 +101,7 @@ func clientSpecProp() map[string]any {
 				"username":       map[string]any{"type": "string"},
 				"clientId":       map[string]any{"type": "string"},
 				"passwordSecret": map[string]any{"type": "string"},
+				"credentialMode": credentialModeProp(),
 				"permissions":    permissionProp(),
 				"addresses":      stringArrayProp(),
 				"queues":         stringArrayProp(),
@@ -226,6 +237,7 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 			"name":       map[string]any{"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"},
 			"versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"}),
 		})
+		props["credentialMode"] = credentialModeProp()
 	case "storage/drive":
 		props["admin"] = adminSpecProp()
 		props["oidc"] = oidcSpecProp()
@@ -364,6 +376,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		volume                      cloudruntime.Volume
 		plans                       []catalog.Plan
 		secrets                     map[string]string
+		secretFileNames             map[string]secretFileDecl
 		env                         func(r domain.Resource) map[string]string
 		extra                       func(r domain.Resource) map[string]any
 		actions                     []string
@@ -379,15 +392,15 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		{provider: "cache", kind: "memcached", name: "MiniCloud Memcached", image: images.Memcached16, port: cloudruntime.Port{Name: "memcached", ContainerPort: 11211, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 256, StorageGB: 1}}, secrets: map[string]string{}, env: nil, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "memcached", "ephemeral": true, "tls": "sidecar"}
 		}, actions: []string{"restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}}},
-		{provider: "storage", kind: "object", name: "MiniCloud Object Storage", image: images.MinIO, command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secrets: map[string]string{"password": "MINIO_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any {
+		{provider: "storage", kind: "object", name: "MiniCloud Object Storage", image: images.MinIO, command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secrets: map[string]string{}, secretFileNames: map[string]secretFileDecl{"password": {Env: "MINIO_ROOT_PASSWORD_FILE", Path: "password", Restart: true}}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "minio", "accessKey": "app", "protocols": []string{"s3", "blob-rest"}}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}, "protocols": stringArrayProp(), "versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"})}},
-		{provider: "sql", kind: "postgresql", name: "MiniCloud SQL PostgreSQL", image: images.Postgres17, port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+		{provider: "sql", kind: "postgresql", name: "MiniCloud SQL PostgreSQL", image: images.Postgres17, port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{}, secretFileNames: map[string]secretFileDecl{"password": {Env: "POSTGRES_PASSWORD_FILE", Path: "password", Restart: true}}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"POSTGRES_DB": r.Name, "POSTGRES_USER": "app"}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "postgresql", "database": r.Name, "username": "app"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
-		{provider: "sql", kind: "mariadb", name: "MiniCloud SQL MariaDB", image: images.MariaDB114, port: cloudruntime.Port{Name: "mariadb", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "MARIADB_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+		{provider: "sql", kind: "mariadb", name: "MiniCloud SQL MariaDB", image: images.MariaDB114, port: cloudruntime.Port{Name: "mariadb", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{}, secretFileNames: map[string]secretFileDecl{"password": {Env: "MARIADB_ROOT_PASSWORD_FILE", Path: "password", Restart: true}}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"MARIADB_DATABASE": r.Name}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "mariadb", "database": r.Name, "username": "root"}
@@ -412,6 +425,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			volume                      cloudruntime.Volume
 			plans                       []catalog.Plan
 			secrets                     map[string]string
+			secretFileNames             map[string]secretFileDecl
 			env                         func(r domain.Resource) map[string]string
 			extra                       func(r domain.Resource) map[string]any
 			actions                     []string
@@ -467,6 +481,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			volume                      cloudruntime.Volume
 			plans                       []catalog.Plan
 			secrets                     map[string]string
+			secretFileNames             map[string]secretFileDecl
 			env                         func(r domain.Resource) map[string]string
 			extra                       func(r domain.Resource) map[string]any
 			actions                     []string
@@ -491,6 +506,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			volume                      cloudruntime.Volume
 			plans                       []catalog.Plan
 			secrets                     map[string]string
+			secretFileNames             map[string]secretFileDecl
 			env                         func(r domain.Resource) map[string]string
 			extra                       func(r domain.Resource) map[string]any
 			actions                     []string
@@ -518,6 +534,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			volume                      cloudruntime.Volume
 			plans                       []catalog.Plan
 			secrets                     map[string]string
+			secretFileNames             map[string]secretFileDecl
 			env                         func(r domain.Resource) map[string]string
 			extra                       func(r domain.Resource) map[string]any
 			actions                     []string
@@ -546,9 +563,12 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		},
 	)
 	for _, d := range newDefs {
-		sp := &simpleProvider{rt: rt, sec: sec, st: st, image: d.image, command: d.command, port: d.port, volume: d.volume, plans: d.plans, secretEnvNames: d.secrets, env: d.env, extra: d.extra, imageFn: d.imageFn, portFn: d.portFn}
-		secretNames := make([]string, 0, len(d.secrets))
+		sp := &simpleProvider{rt: rt, sec: sec, st: st, image: d.image, command: d.command, port: d.port, volume: d.volume, plans: d.plans, secretEnvNames: d.secrets, secretFileNames: d.secretFileNames, env: d.env, extra: d.extra, imageFn: d.imageFn, portFn: d.portFn}
+		secretNames := make([]string, 0, len(d.secrets)+len(d.secretFileNames))
 		for n := range d.secrets {
+			secretNames = append(secretNames, n)
+		}
+		for n := range d.secretFileNames {
 			secretNames = append(secretNames, n)
 		}
 		rtType := applyServiceMetadata(catalog.ResourceType{Provider: d.provider, Kind: d.kind, Name: d.name, Versions: []string{"v1"}, SpecSchema: serviceSpecSchema(d.provider, d.kind, d.specProps), Plans: d.plans, SecretNames: secretNames, Actions: d.actions})
@@ -629,7 +649,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	}
 	res.RegisterProvider("compute", "container-app", ca)
 
-	kv := &keyVaultProvider{sec: sec, stateDir: stateDir}
+	kv := &keyVaultProvider{sec: sec, repo: keyvault.NewDBRepository(st, sec), stateDir: stateDir}
 	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("security", "keyvault", map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
 	if err := registerType(kvType); err != nil {
 		return err

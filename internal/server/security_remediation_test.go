@@ -117,8 +117,8 @@ func TestSecurityRemediationKeyVaultDeprovisionClearsData(t *testing.T) {
 		t.Fatalf("put keyvault secret=%d %s", st, raw)
 	}
 	snap := keyVaultSnapshotPath(e.srv.cfg.StateDir, e.ten.UID, "orders")
-	if _, err := os.Stat(snap); err != nil {
-		t.Fatalf("snapshot missing before delete: %v", err)
+	if _, err := os.Stat(snap); !os.IsNotExist(err) {
+		t.Fatalf("snapshot file still written after canonical-repository migration: %v", err)
 	}
 	op, err := e.srv.deps.Resources.Delete(ctx, mustUID(t, e), res, "")
 	if err != nil {
@@ -126,9 +126,6 @@ func TestSecurityRemediationKeyVaultDeprovisionClearsData(t *testing.T) {
 	}
 	if err := e.srv.deps.Resources.RunOperation(ctx, op.UID); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := os.Stat(snap); !os.IsNotExist(err) {
-		t.Fatalf("keyvault snapshot survived deletion: %v", err)
 	}
 	st, raw, _ = keyVaultRawRequest(t, e, http.MethodGet, "/api/v1/keyvault/orders/secrets/db-pass?api-version=7.4", e.ownerToken, nil, nil)
 	if st == http.StatusOK || strings.Contains(string(raw), secretValue) {

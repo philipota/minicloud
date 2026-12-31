@@ -115,7 +115,7 @@ func configureEuroOfficeRuntime(sp *simpleProvider) {
 		_, err := parseOfficeSpec(r.Spec)
 		return err
 	}
-	sp.prepare = func(_ context.Context, _ domain.Resource, _ map[string]string, secretEnv map[string]string, _ *[]cloudruntime.FileMount, _ map[string]string) (map[string]any, error) {
+	sp.prepare = func(_ context.Context, _ domain.Resource, _ map[string]string, secretEnv map[string]string, _ *[]cloudruntime.FileMount, _ *[]cloudruntime.SecretBinding, _ map[string]string) (map[string]any, error) {
 		if strings.TrimSpace(secretEnv[euroOfficeJWTSecretEnv]) == "" {
 			return nil, fmt.Errorf("secret JWT Euro-Office manquant (env %s)", euroOfficeJWTSecretEnv)
 		}

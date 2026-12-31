@@ -13,6 +13,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/projection"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -210,12 +211,16 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
+	if err := resources.RejectLiteralSecretValues(r.Spec); err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
+	}
 	plan, ok := caPlan(r.Plan)
 	if !ok {
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("plan inconnu: %s", r.Plan)
 	}
 	secretEnv := map[string]string{}
 	var files []cloudruntime.FileMount
+	var secretBindings []cloudruntime.SecretBinding
 	if len(spec.Secrets) > 0 {
 		vault, err := p.findVault(ctx, r, spec.Vault)
 		if err != nil {
@@ -229,18 +234,28 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 			if ref == "" {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q", s.Name, vault.Name)
 			}
-			plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
-			if err != nil {
-				return domain.ResourceStatus{}, nil, nil, err
-			}
 			if s.Env != "" {
+				plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
 				secretEnv[s.Env] = string(plain)
 			}
 			if s.Path != "" {
 				if !strings.HasPrefix(s.Path, "/") || strings.Contains(s.Path, "..") {
 					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("chemin de secret invalide: %s", s.Path)
 				}
-				files = append(files, cloudruntime.FileMount{Path: s.Path, Content: string(plain), Mode: s.Mode, Secret: true})
+				mode := s.Mode
+				if mode == 0 {
+					mode = 0o600
+				}
+				// File secrets are projected by the per-pod secret-sync
+				// sidecar; the provider only emits the binding reference, never
+				// the secret value.
+				secretBindings = append(secretBindings, cloudruntime.SecretBinding{
+					Name: s.Name, Ref: ref, Mode: mode,
+					Path: strings.TrimPrefix(s.Path, "/"),
+				})
 			}
 			if s.Env == "" && s.Path == "" {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %s: env ou path requis", s.Name)
@@ -271,11 +286,28 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	for k, v := range spec.Env {
 		env[k] = v
 	}
+	var secretProjection *cloudruntime.SecretProjection
+	if len(secretBindings) > 0 {
+		proj, err := projection.EnsureIdentity(ctx, projection.Config{
+			Store:        p.st,
+			StateDir:     p.stateDir,
+			PublicURL:    providerPublicURL(p.stateDir),
+			TenantUID:    r.TenantUID,
+			ResourceUID:  r.UID,
+			ResourceName: r.Name,
+			AllowedRefs:  bindingRefs(secretBindings, nil),
+		})
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		secretProjection = &proj
+	}
 	svcSpec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: spec.Image, Command: spec.Command, Args: spec.Args,
-		Env: env, SecretEnv: secretEnv, Files: files, WorkingDir: spec.WorkingDir, User: spec.User,
+		Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings, SecretProjection: secretProjection,
+		WorkingDir: spec.WorkingDir, User: spec.User,
 		Sidecars:      sidecars,
 		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},

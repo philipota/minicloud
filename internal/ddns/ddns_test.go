@@ -3,6 +3,7 @@ package ddns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -255,5 +256,60 @@ func TestOVHAPIListRecordsFetchesRecordIDs(t *testing.T) {
 	}
 	if len(paths) != 3 || paths[0] != "GET /domain/zone/example.test/record" {
 		t.Fatalf("paths=%v", paths)
+	}
+}
+
+func TestProviderConfigResolvesSecretsFromFileEnvAndKeyVaultRef(t *testing.T) {
+	dir := t.TempDir()
+	secretFile := filepath.Join(dir, "ovh-app-secret")
+	if err := os.WriteFile(secretFile, []byte("file-app-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := ProviderConfig{
+		Name:        "ovh",
+		Provider:    "ovh-api",
+		SecretFiles: map[string]string{"applicationSecret": secretFile},
+		SecretEnv:   map[string]string{"consumerKey": "OVH_CONSUMER_KEY_TEST"},
+	}
+	t.Setenv("OVH_CONSUMER_KEY_TEST", "env-consumer-key")
+	out, err := cfg.ResolveSecrets(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Secrets["applicationSecret"] != "file-app-secret" || out.Secrets["consumerKey"] != "env-consumer-key" {
+		t.Fatalf("resolved=%+v", out.Secrets)
+	}
+
+	// Explicit KeyVault references resolve through the injected resolver.
+	resolve := func(ref string) (string, error) {
+		switch ref {
+		case "secret://platform/ovh/app-secret":
+			return "kv-app-secret", nil
+		case "secret://platform/ovh/consumer-key":
+			return "kv-consumer-key", nil
+		}
+		return "", errors.New("not found")
+	}
+	cfg2 := ProviderConfig{
+		Name:      "ovh",
+		Provider:  "ovh-api",
+		SecretEnv: map[string]string{"applicationSecret": "OVH_APP_SECRET_TEST", "consumerKey": "OVH_CONSUMER_KEY_TEST"},
+	}
+	t.Setenv("OVH_APP_SECRET_TEST", "secret://platform/ovh/app-secret")
+	t.Setenv("OVH_CONSUMER_KEY_TEST", "secret://platform/ovh/consumer-key")
+	out2, err := cfg2.ResolveSecretsWithResolver(dir, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out2.Secrets["applicationSecret"] != "kv-app-secret" || out2.Secrets["consumerKey"] != "kv-consumer-key" {
+		t.Fatalf("resolved via KeyVault=%+v", out2.Secrets)
+	}
+
+	// A secret:// value without a resolver fails closed without echoing the ref.
+	if _, err := cfg2.ResolveSecrets(dir); err == nil {
+		t.Fatal("expected secret:// without resolver to fail")
+	} else if strings.Contains(err.Error(), "secret://") {
+		t.Fatalf("error leaked secret ref: %v", err)
 	}
 }

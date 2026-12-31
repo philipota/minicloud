@@ -558,7 +558,11 @@ func (a *MeetAdapter) CreateMeeting(ctx context.Context, req MeetingRequest) (Me
 		baseURL = strings.TrimRight(parsed.String(), "/")
 	}
 	joinURL := baseURL + "/" + url.PathEscape(room)
-	moderatorURL := joinURL + "?jwt=" + url.QueryEscape(token)
+	// The moderator JWT travels in the URL fragment so it is never sent to the
+	// server, logged by intermediaries or captured in referer headers. Jitsi
+	// reads it from the fragment; legacy `?jwt=` links remain accepted by the
+	// Jitsi deployment until those tokens expire.
+	moderatorURL := joinURL + "#jwt=" + url.QueryEscape(token)
 	return MeetingAccess{
 		Room:            room,
 		JoinURL:         joinURL,

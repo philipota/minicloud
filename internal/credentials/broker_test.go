@@ -265,3 +265,51 @@ func TestBrokerIssueRollsBackSecretOnStoreFailure(t *testing.T) {
 		t.Fatalf("expected only original secret, got %d", count)
 	}
 }
+
+func TestBrokerActiveLeaseFindsNonExpiredAndIgnoresRevoked(t *testing.T) {
+	ctx := context.Background()
+	broker, _, _ := newTestBroker(t)
+	base := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	broker.now = func() time.Time { return base }
+
+	issued, err := broker.Issue(ctx, "ten-1", "res-1", "app", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, ok, err := broker.ActiveLease(ctx, "res-1", "app")
+	if err != nil || !ok || lease.UID != issued.Lease.UID {
+		t.Fatalf("active lease=%+v ok=%v err=%v", lease, ok, err)
+	}
+	// A different username is not returned.
+	if _, ok, err := broker.ActiveLease(ctx, "res-1", "other"); err != nil || ok {
+		t.Fatalf("other username lease ok=%v err=%v", ok, err)
+	}
+
+	// An expired lease is ignored.
+	expired, err := broker.Issue(ctx, "ten-1", "res-1", "reader", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := broker.ActiveLease(ctx, "res-1", "reader"); err != nil || !ok {
+		t.Fatalf("reader before expiry ok=%v err=%v", ok, err)
+	}
+	broker.now = func() time.Time { return base.Add(2 * time.Minute) }
+	if _, ok, err := broker.ActiveLease(ctx, "res-1", "reader"); err != nil || ok {
+		t.Fatalf("expired lease still active ok=%v err=%v", ok, err)
+	}
+
+	// A revoked lease is ignored.
+	if err := broker.Revoke(ctx, expired.Lease.UID); err != nil {
+		t.Fatal(err)
+	}
+	broker.now = func() time.Time { return base }
+	if _, ok, err := broker.ActiveLease(ctx, "res-1", "reader"); err != nil || ok {
+		t.Fatalf("revoked lease still active ok=%v err=%v", ok, err)
+	}
+}
+
+func TestBrokerDefaultLeaseTTLStaysWithinMax(t *testing.T) {
+	if DefaultLeaseTTL <= 0 || DefaultLeaseTTL > MaxTTL {
+		t.Fatalf("DefaultLeaseTTL=%v out of (0, MaxTTL=%v]", DefaultLeaseTTL, MaxTTL)
+	}
+}

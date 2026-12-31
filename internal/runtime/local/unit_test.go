@@ -18,7 +18,6 @@ func fullUnitSpec() cloudruntime.ServiceSpec {
 		SecretEnv:   map[string]string{"POSTGRES_PASSWORD": "s3cret"},
 		Files: []cloudruntime.FileMount{
 			{Path: "/etc/app.conf", Content: "mode=prod", Mode: 0o644},
-			{Path: "/run/secrets/token", Content: "top-secret", Mode: 0o600, Secret: true},
 		},
 		Ports:         []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
@@ -82,7 +81,6 @@ func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
 		"--user", "1001:1001", "--memory", "256m", "--cpus", "0.250",
 		"--env-file", "/state/env",
 		"--secret", "minicloud-" + uid + "-env-POSTGRES_PASSWORD,type=env,target=POSTGRES_PASSWORD",
-		"--secret", "minicloud-" + uid + "-file-1,type=mount,target=/run/secrets/token,uid=1001,gid=1001,mode=0600",
 		"--workdir", "/app",
 		"--volume", "/state/files/0:/etc/app.conf:ro",
 		"--volume", "/state/data/data:/var/lib/postgresql/data:rw",
@@ -437,7 +435,6 @@ func TestRenderUnitWorkloadSidecarSupportsFilesUserAndTmpfs(t *testing.T) {
 		Env:   map[string]string{"XMPP_DOMAIN": "meet.jitsi"},
 		Files: []cloudruntime.FileMount{
 			{Path: "/prosody-plugins-custom/mod_minicloud_rooms.lua", Content: "local plugin = true", Mode: 0o644},
-			{Path: "/run/secrets/internal", Content: "sidecar-secret", Secret: true},
 		},
 		User:    "1001:1001",
 		Tmpfs:   []string{"/run:size=32M,mode=1777,exec"},
@@ -452,22 +449,17 @@ func TestRenderUnitWorkloadSidecarSupportsFilesUserAndTmpfs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secretKey := "minicloud-" + spec.ResourceUID + "-sidecar-prosody-file-1"
 	for _, want := range []string{
 		"--name minicloud-" + spec.ResourceUID + "-prosody",
 		"--user 1001:1001",
 		"--tmpfs /run:size=32M,mode=1777,exec",
 		"--volume /state/data/prosody-config:/config:rw,Z",
 		"--volume /state/files/sidecar-prosody/0:/prosody-plugins-custom/mod_minicloud_rooms.lua:ro,Z",
-		"--secret " + secretKey + ",type=mount,target=/run/secrets/internal,uid=1001,gid=1001,mode=0600",
 		"--env XMPP_DOMAIN=meet.jitsi",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
 		}
-	}
-	if strings.Contains(unit, "/state/files/sidecar-prosody/1") {
-		t.Fatalf("sidecar secret file must not be bind-mounted:\n%s", unit)
 	}
 	if strings.Contains(unit, "local plugin = true") || strings.Contains(unit, "sidecar-secret") {
 		t.Fatalf("sidecar file content leaked in unit:\n%s", unit)
@@ -493,31 +485,40 @@ func TestRenderUnitWorkloadSidecarRejectsRootlessUserMismatch(t *testing.T) {
 
 func TestRenderUnitWorkloadSidecarRootfulCustomUserSecretOwnership(t *testing.T) {
 	spec := fullUnitSpec()
+	spec.Files = nil
 	spec.Sidecars = []cloudruntime.Sidecar{{
 		Name:  "prosody",
 		Image: "docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
-		Files: []cloudruntime.FileMount{
-			{Path: "/run/secrets/internal", Content: "sidecar-secret", Secret: true},
+		SecretBindings: []cloudruntime.SecretBinding{
+			{Name: "internal", Ref: "secret://orders/internal", Mode: 0o600, Path: "internal", ReloadMode: "container-restart"},
 		},
 		User: "1000:2000",
 	}}
+	spec.SecretProjection = testProjection(spec.ResourceUID)
 	uid, gid := parseUserSpec(spec.User, 1001, 1001)
 	unit, err := renderUnit(unitConfig{
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false,
 		UID: uid, GID: gid, HostPorts: unitHostPorts(), EnvFile: "/state/env",
-		FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(spec.ResourceUID, spec),
+		FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets:               buildSecretPlan(spec.ResourceUID, spec),
+		ProjectionDir:         "/state/projection",
+		SidecarBinary:         "/usr/bin/minicloud-sidecar",
+		SecretSyncConfigPath:  "/state/secret-sync.json",
+		SecretSyncIdentityDir: "/state/msi",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	secretKey := "minicloud-" + spec.ResourceUID + "-sidecar-prosody-file-0"
 	for _, want := range []string{
 		"--user 1000:2000",
-		"--secret " + secretKey + ",type=mount,target=/run/secrets/internal,uid=1000,gid=2000,mode=0600",
+		"--volume /state/projection:/run/minicloud/secrets:ro",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("rootful sidecar unit missing %q:\n%s", want, unit)
 		}
+	}
+	if strings.Contains(unit, "type=mount") {
+		t.Fatalf("sidecar secret must be projected, not a Podman file secret:\n%s", unit)
 	}
 }
 
@@ -537,6 +538,95 @@ func TestRenderUnitRootlessRootAppSidecarsUseMappedContainerUID(t *testing.T) {
 	}
 	if strings.Count(pre, "--user 0:0") < 2 || strings.Count(unit, "--user 0:0") < 3 {
 		t.Fatalf("expected sidecars and app containers to use 0:0:\n%s", unit)
+	}
+}
+
+func TestRenderUnitSecretProjectionMountAndSidecar(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Files = nil
+	spec.SecretBindings = []cloudruntime.SecretBinding{
+		{Name: "token", Ref: "secret://orders/token", Mode: 0o600, Path: "token", ReloadMode: "file-reload"},
+	}
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name:  "db",
+		Image: "docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
+		SecretBindings: []cloudruntime.SecretBinding{
+			{Name: "dbpw", Ref: "secret://orders/dbpw", Mode: 0o600, Path: "dbpw", ReloadMode: "container-restart"},
+		},
+	}}
+	spec.SecretProjection = testProjection(spec.ResourceUID)
+	uid := spec.ResourceUID
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false, SELinux: false,
+		UID: 1001, GID: 1001, OwnerUID: 1001, OwnerGID: 1001,
+		HostPorts: unitHostPorts(), EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets:               buildSecretPlan(spec.ResourceUID, spec),
+		ProjectionDir:         "/state/projection",
+		SidecarBinary:         "/usr/bin/minicloud-sidecar",
+		SecretSyncConfigPath:  "/state/secret-sync.json",
+		SecretSyncIdentityDir: "/state/msi",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"--name minicloud-" + uid + "-secret-sync",
+		"--label minicloud.role=secret-sync",
+		"--volume /state/projection:/run/minicloud/secrets:rw",
+		"--volume /usr/bin/minicloud-sidecar:/usr/local/bin/minicloud-sidecar:ro",
+		"--entrypoint /usr/local/bin/minicloud-sidecar",
+		"secret-sync",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	// The application container and the workload sidecar each mount the
+	// projected volume read-only (one each), plus the secret-sync sidecar rw.
+	if got := strings.Count(unit, "--volume /state/projection:/run/minicloud/secrets:ro"); got != 2 {
+		t.Fatalf("expected 2 read-only projection mounts (app + db sidecar), got %d:\n%s", got, unit)
+	}
+	if !strings.Contains(unit, "--name minicloud-"+uid+"-db") {
+		t.Fatalf("workload sidecar db not rendered:\n%s", unit)
+	}
+	// Bindings must never be rendered as Podman file secrets (type=mount).
+	if strings.Contains(unit, "type=mount") {
+		t.Fatalf("binding leaked as podman mount secret:\n%s", unit)
+	}
+	if strings.Contains(unit, "secret://orders/token") || strings.Contains(unit, "s3cret") {
+		t.Fatalf("binding ref or secret value leaked in unit:\n%s", unit)
+	}
+}
+
+func TestRenderUnitNoSecretProjectionWithoutBindings(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Files = nil
+	unit := renderTestUnit(t, spec, false, false)
+	if strings.Contains(unit, "secret-sync") {
+		t.Fatalf("secret-sync sidecar rendered without bindings:\n%s", unit)
+	}
+	if strings.Contains(unit, "/run/minicloud/secrets") {
+		t.Fatalf("projection mount rendered without bindings:\n%s", unit)
+	}
+}
+
+func TestRenderUnitSecretProjectionRequiresHostSidecarBinary(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Files = nil
+	spec.DisableIdentitySidecar = true
+	spec.SecretBindings = []cloudruntime.SecretBinding{
+		{Name: "token", Ref: "secret://orders/token", Path: "token"},
+	}
+	spec.SecretProjection = testProjection(spec.ResourceUID)
+	if _, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false,
+		UID: 1001, GID: 1001, HostPorts: unitHostPorts(),
+		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets:              buildSecretPlan(spec.ResourceUID, spec),
+		ProjectionDir:        "/state/projection",
+		SecretSyncConfigPath: "/state/secret-sync.json",
+	}); err == nil || !strings.Contains(err.Error(), "binaire sidecar requis") {
+		t.Fatalf("missing host sidecar binary must fail closed, err=%v", err)
 	}
 }
 

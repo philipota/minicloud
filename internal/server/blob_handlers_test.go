@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -487,5 +489,59 @@ func TestBlobBackendFromEnvDoesNotLeakSecret(t *testing.T) {
 	}
 	if backend == nil {
 		t.Fatal("expected object storage backend")
+	}
+}
+
+func TestBlobBackendFromEnvReadsCredentialsFromFilesAndKeyVaultRef(t *testing.T) {
+	for _, key := range []string{
+		"MINICLOUD_S3_ENDPOINT", "MINICLOUD_S3_ACCESS_KEY", "MINICLOUD_S3_SECRET_KEY",
+		"MINICLOUD_S3_ACCESS_KEY_FILE", "MINICLOUD_S3_SECRET_KEY_FILE", "MINICLOUD_S3_USE_TLS",
+	} {
+		t.Setenv(key, "")
+	}
+
+	dir := t.TempDir()
+	accessFile := dir + "/access"
+	secretFile := dir + "/secret"
+	if err := os.WriteFile(accessFile, []byte("file-access-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secretFile, []byte("file-secret-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_S3_ENDPOINT", "https://s3.internal:9000")
+	t.Setenv("MINICLOUD_S3_ACCESS_KEY_FILE", accessFile)
+	t.Setenv("MINICLOUD_S3_SECRET_KEY_FILE", secretFile)
+	if _, err := NewBlobBackendFromEnv(); err != nil {
+		t.Fatalf("backend from _FILE credentials: %v", err)
+	}
+
+	// Explicit KeyVault reference is resolved through the injected resolver.
+	resolved := map[string]string{
+		"secret://platform/s3/access-key": "kv-access-key",
+		"secret://platform/s3/secret-key": "kv-secret-key",
+	}
+	resolve := func(_ context.Context, ref string) (string, error) {
+		if v, ok := resolved[ref]; ok {
+			return v, nil
+		}
+		return "", errors.New("not found")
+	}
+	t.Setenv("MINICLOUD_S3_ACCESS_KEY", "secret://platform/s3/access-key")
+	t.Setenv("MINICLOUD_S3_SECRET_KEY", "secret://platform/s3/secret-key")
+	t.Setenv("MINICLOUD_S3_ACCESS_KEY_FILE", "")
+	t.Setenv("MINICLOUD_S3_SECRET_KEY_FILE", "")
+	if _, err := NewBlobBackendFromEnvWithResolver(context.Background(), resolve); err != nil {
+		t.Fatalf("backend from KeyVault ref credentials: %v", err)
+	}
+
+	// A secret:// ref without a resolver fails closed without leaking the ref
+	// value in the error.
+	t.Setenv("MINICLOUD_S3_ACCESS_KEY", "secret://platform/s3/access-key")
+	t.Setenv("MINICLOUD_S3_SECRET_KEY", "secret://platform/s3/secret-key")
+	if _, err := NewBlobBackendFromEnvWithResolver(context.Background(), nil); err == nil {
+		t.Fatal("expected secret:// ref without resolver to fail")
+	} else if strings.Contains(err.Error(), "secret://") {
+		t.Fatalf("error leaked secret ref: %v", err)
 	}
 }

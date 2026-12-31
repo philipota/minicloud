@@ -33,12 +33,47 @@ type FileMount struct {
 	Secret  bool   `json:"secret,omitempty"`
 }
 
+// SecretBinding describes a file secret delivered through the per-pod
+// secret-sync projection sidecar instead of a Podman secret. Path is relative
+// to the projected volume root (/run/minicloud/secrets); the sidecar writes the
+// file atomically and the workload reads it read-only.
+type SecretBinding struct {
+	Name       string `json:"name"`
+	Ref        string `json:"ref"`
+	Version    string `json:"version,omitempty"`
+	Mode       uint32 `json:"mode,omitempty"`
+	Path       string `json:"path"`
+	ReloadMode string `json:"reloadMode,omitempty"` // "file-reload" | "container-restart"
+}
+
+// SecretProjection configures the per-pod secret-sync projection sidecar
+// identity and data-plane endpoints. It carries only endpoints, an identity
+// reference and certificate file paths — never a secret value. Providers that
+// declare file bindings populate it; the runtime writes it into the read-only
+// sidecar configuration JSON.
+type SecretProjection struct {
+	TokenURL      string `json:"tokenUrl,omitempty"`
+	VaultURL      string `json:"vaultUrl,omitempty"`
+	ClientID      string `json:"clientId,omitempty"`
+	Scope         string `json:"scope,omitempty"`
+	CertFile      string `json:"certFile,omitempty"`
+	KeyFile       string `json:"keyFile,omitempty"`
+	FullChainFile string `json:"fullChainFile,omitempty"`
+	CAFile        string `json:"caFile,omitempty"`
+}
+
 const (
 	// RootlessHostLoopbackAddr is a link-local address mapped by rootless
 	// Podman pasta (--map-host-loopback) to the host loopback. Workloads in
 	// isolated rootless pods use it to reach loopback-only services on the
 	// host, such as the MiniCloud internal ingress.
 	RootlessHostLoopbackAddr = "169.254.1.2"
+
+	// SecretProjectionMount is the in-container read-only mount point where
+	// the per-pod secret-sync sidecar projects file-secret bindings. Providers
+	// point applications at this directory so file secrets are consumed from
+	// the projected volume rather than Podman file secrets.
+	SecretProjectionMount = "/run/minicloud/secrets"
 )
 
 // HostLoopbackProvider is implemented by runtimes that can expose host
@@ -65,17 +100,18 @@ type Sidecar struct {
 	// User optionally overrides the container uid:gid (for example "0:0" for
 	// official images whose entrypoint drops privileges itself inside the
 	// rootless pod user namespace). Empty keeps the shared application UID/GID.
-	User          string            `json:"user,omitempty"`
-	Command       []string          `json:"command,omitempty"`
-	Args          []string          `json:"args,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
-	SecretEnv     map[string]string `json:"-"`
-	Files         []FileMount       `json:"-"`
-	Tmpfs         []string          `json:"tmpfs,omitempty"`
-	Volumes       []Volume          `json:"volumes,omitempty"`
-	Capabilities  []string          `json:"capabilities,omitempty"`
-	CPUMillicores int               `json:"cpuMillicores,omitempty"`
-	MemoryMB      int               `json:"memoryMb,omitempty"`
+	User           string            `json:"user,omitempty"`
+	Command        []string          `json:"command,omitempty"`
+	Args           []string          `json:"args,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
+	SecretEnv      map[string]string `json:"-"`
+	Files          []FileMount       `json:"-"`
+	SecretBindings []SecretBinding   `json:"secretBindings,omitempty"`
+	Tmpfs          []string          `json:"tmpfs,omitempty"`
+	Volumes        []Volume          `json:"volumes,omitempty"`
+	Capabilities   []string          `json:"capabilities,omitempty"`
+	CPUMillicores  int               `json:"cpuMillicores,omitempty"`
+	MemoryMB       int               `json:"memoryMb,omitempty"`
 }
 
 // TCPTLSBridge publishes one pod-local plaintext listener and relays every
@@ -106,6 +142,8 @@ type ServiceSpec struct {
 	Env                    map[string]string `json:"env,omitempty"`
 	SecretEnv              map[string]string `json:"-"`
 	Files                  []FileMount       `json:"-"`
+	SecretBindings         []SecretBinding   `json:"secretBindings,omitempty"`
+	SecretProjection       *SecretProjection `json:"secretProjection,omitempty"`
 	WorkingDir             string            `json:"workingDir,omitempty"`
 	User                   string            `json:"user,omitempty"`
 	Ports                  []Port            `json:"ports,omitempty"`
@@ -129,6 +167,10 @@ type ServiceSpec struct {
 	// directories using a numeric uid:gid pair. Empty keeps the configured
 	// application account (app by default), including Corvus.
 	VolumeOwner string `json:"volumeOwner,omitempty"`
+	// NoRestart skips the container restart after Ensure for a rotation: the
+	// unit is written and reloaded but not restarted, and the rotation
+	// scheduler issues the single restart after the projection is confirmed.
+	NoRestart bool `json:"noRestart,omitempty"`
 }
 
 type ObservedState struct {

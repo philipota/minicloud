@@ -6,6 +6,7 @@
   import EmptyState from "../components/EmptyState.svelte";
   import LoadingState from "../components/LoadingState.svelte";
   import StatusTag from "../components/StatusTag.svelte";
+  import SecretReveal from "../components/SecretReveal.svelte";
 
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -81,6 +82,12 @@
     const data = await actions.revealVaultSet(v.uid);
     if (data) { revealed = data; revealOpen = true; }
   }
+  function hideVaultEntry(key: string) {
+    if (!revealed?.entries) return;
+    const next = { ...revealed.entries };
+    delete next[key];
+    revealed = { ...revealed, entries: next };
+  }
   async function openHistory(v: any) {
     historySet = v;
     historyItems = await actions.vaultHistory(v.uid);
@@ -88,6 +95,19 @@
   }
   function rotate(v: any) { actions.confirmRotateVaultSet(v); }
   function remove(v: any) { actions.confirmDeleteVaultSet(v, () => { if (revealed?.uid === v.uid) { revealOpen = false; revealed = null; } if (historySet?.uid === v.uid) historyOpen = false; }); }
+  function closeCreate() {
+    createOpen = false;
+    createName = "";
+    createEntries = [{ key: "", value: "" }];
+  }
+  function closeEdit() {
+    editOpen = false;
+    editing = null;
+    editName = "";
+    editEntries = [{ key: "", value: "" }];
+    editEntriesLoaded = false;
+    editEntriesOriginal = "";
+  }
 </script>
 
 <PageHeader
@@ -131,7 +151,7 @@
   {/if}
 </section>
 
-<Drawer open={createOpen} title="Créer un coffre" onclose={() => (createOpen = false)}>
+<Drawer open={createOpen} title="Créer un coffre" onclose={closeCreate}>
   <div class="field"><label for="vault-name">Nom du coffre</label><input id="vault-name" class="input" bind:value={createName} placeholder="GitHub, Banque, Homelab…" /></div>
   <h3>Entrées</h3>
   {#each createEntries as row, index}
@@ -141,10 +161,10 @@
     </div>
   {/each}
   <div class="row"><button class="btn btn-sm" onclick={() => (createEntries = addRow(createEntries))}>Ajouter une entrée</button></div>
-  <div class="row mt-1"><button class="btn btn-primary" onclick={createSet} disabled={app.busy || !createName.trim()}>Créer le coffre</button><button class="btn" onclick={() => (createOpen = false)}>Annuler</button></div>
+  <div class="row mt-1"><button class="btn btn-primary" onclick={createSet} disabled={app.busy || !createName.trim()}>Créer le coffre</button><button class="btn" onclick={closeCreate}>Annuler</button></div>
 </Drawer>
 
-<Drawer open={editOpen} title={`Modifier · ${editing?.name || ""}`} onclose={() => (editOpen = false)}>
+<Drawer open={editOpen} title={`Modifier · ${editing?.name || ""}`} onclose={closeEdit}>
   <div class="field"><label for="vault-edit-name">Nom du coffre</label><input id="vault-edit-name" class="input" bind:value={editName} /></div>
   {#if canReveal}
     <h3>Entrées</h3>
@@ -158,17 +178,17 @@
   {:else}
     <p class="small muted">La permission <code>vault/reveal</code> est requise pour modifier les entrées ; seul le nom peut être changé.</p>
   {/if}
-  <div class="row mt-1"><button class="btn btn-primary" onclick={saveEdit} disabled={app.busy || !editName.trim()}>Enregistrer</button><button class="btn" onclick={() => (editOpen = false)}>Annuler</button></div>
+  <div class="row mt-1"><button class="btn btn-primary" onclick={saveEdit} disabled={app.busy || !editName.trim()}>Enregistrer</button><button class="btn" onclick={closeEdit}>Annuler</button></div>
 </Drawer>
 
 <Drawer open={revealOpen} title={`Coffre révélé · ${revealed?.name || ""}`} onclose={() => { revealOpen = false; revealed = null; }}>
   {#if revealed}
     <div class="small muted mb-1">Version {revealed.version} · clé v{revealed.keyVersion} · {revealed.entryCount} entrée(s)</div>
     <div class="table-wrap"><table class="table table-cards">
-      <thead><tr><th>Clé</th><th>Valeur</th><th></th></tr></thead>
+      <thead><tr><th>Clé</th><th>Valeur</th></tr></thead>
       <tbody>
         {#each Object.entries(revealed.entries || {}) as [key, value]}
-          <tr><td data-label="Clé" class="mono break">{key}</td><td data-label="Valeur" class="mono break">{value}</td><td data-label=""><div class="row justify-end"><button class="btn btn-sm" onclick={() => actions.copy(String(value), key)}>Copier</button></div></td></tr>
+          <tr><td data-label="Clé" class="mono break">{key}</td><td data-label="Valeur"><SecretReveal value={String(value)} label={key} onhide={() => hideVaultEntry(key)} /></td></tr>
         {/each}
       </tbody>
     </table></div>

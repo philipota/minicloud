@@ -24,15 +24,20 @@ func TestSecretNameUsesDescriptiveFormAndHashedFallback(t *testing.T) {
 func TestBuildSecretPlanIsDeterministicAndTargetsSecrets(t *testing.T) {
 	spec := cloudruntime.ServiceSpec{SecretEnv: map[string]string{"B": "2", "A": "1"}, Files: []cloudruntime.FileMount{
 		{Path: "/etc/app.conf", Content: "public"},
-		{Path: "/run/secrets/token", Content: "top-secret", Secret: true},
-		{Path: "/run/secrets/key", Content: "pem", Mode: 0o400, Secret: true},
 	}}
 	plan := buildSecretPlan("uid-1", spec)
-	if len(plan) != 4 || plan[0].Target != "A" || plan[1].Target != "B" || plan[2].Target != "/run/secrets/token" || plan[3].Target != "/run/secrets/key" {
+	if len(plan) != 2 || plan[0].Target != "A" || plan[1].Target != "B" {
 		t.Fatalf("plan=%+v", plan)
 	}
-	if plan[0].Kind != "env" || plan[2].Kind != "file" || plan[2].Mode != 0o600 || plan[2].Name != "minicloud-uid-1-file-1" || plan[3].Mode != 0o400 || plan[3].Name != "minicloud-uid-1-file-2" {
+	if plan[0].Kind != "env" || plan[0].Name != "minicloud-uid-1-env-A" || plan[1].Kind != "env" || plan[1].Name != "minicloud-uid-1-env-B" {
 		t.Fatalf("plan=%+v", plan)
+	}
+	// File secrets are never part of the secret plan: they must be declared as
+	// SecretBindings and projected by the secret-sync sidecar.
+	for _, s := range plan {
+		if s.Kind == "file" {
+			t.Fatalf("file secret must not appear in the secret plan: %+v", plan)
+		}
 	}
 }
 
@@ -45,13 +50,11 @@ func TestBuildSecretPlanScopesSidecarSecrets(t *testing.T) {
 			SecretEnv: map[string]string{"MARIADB_ROOT_PASSWORD": "db-secret"},
 			Files: []cloudruntime.FileMount{
 				{Path: "/etc/db/plain.conf", Content: "public"},
-				{Path: "/etc/db/secret.conf", Content: "file-secret", Mode: 0o400, Secret: true},
-				{Path: "/run/secrets/db", Content: "sidecar-file-secret", Secret: true},
 			},
 		}},
 	}
 	plan := buildSecretPlan("uid-1", spec)
-	if len(plan) != 4 {
+	if len(plan) != 2 {
 		t.Fatalf("plan=%+v", plan)
 	}
 	if plan[0].Name != "minicloud-uid-1-env-APP_TOKEN" || plan[0].Scope != "app" || plan[0].Target != "APP_TOKEN" {
@@ -60,14 +63,36 @@ func TestBuildSecretPlanScopesSidecarSecrets(t *testing.T) {
 	if plan[1].Name != "minicloud-uid-1-sidecar-db-env-MARIADB_ROOT_PASSWORD" || plan[1].Scope != "sidecar:db" || plan[1].Target != "MARIADB_ROOT_PASSWORD" || plan[1].Value != "db-secret" {
 		t.Fatalf("sidecar env secret=%+v", plan[1])
 	}
-	if plan[2].Name != "minicloud-uid-1-sidecar-db-file-1" || plan[2].Scope != "sidecar:db" ||
-		plan[2].Kind != "file" || plan[2].Target != "/etc/db/secret.conf" || plan[2].Value != "file-secret" || plan[2].Mode != 0o400 {
-		t.Fatalf("sidecar secret file=%+v", plan[2])
+}
+
+func TestValidateLocalSpecRejectsFileMountSecret(t *testing.T) {
+	base := cloudruntime.ServiceSpec{ResourceUID: "r", Image: testImage}
+	badFile := base
+	badFile.Files = []cloudruntime.FileMount{{Path: "/run/secrets/token", Content: "x", Secret: true}}
+	if err := validateLocalSpec(badFile); err == nil {
+		t.Fatal("FileMount.Secret accepted; file secrets must use SecretBinding")
 	}
-	if plan[3].Name != "minicloud-uid-1-sidecar-db-file-2" || plan[3].Scope != "sidecar:db" ||
-		plan[3].Kind != "file" || plan[3].Target != "/run/secrets/db" || plan[3].Mode != 0o600 ||
-		plan[3].Value != "sidecar-file-secret" {
-		t.Fatalf("sidecar default file secret=%+v", plan[3])
+	badSidecar := base
+	badSidecar.Sidecars = []cloudruntime.Sidecar{{Name: "db", Image: testImage, Files: []cloudruntime.FileMount{{Path: "/run/secrets/token", Content: "x", Secret: true}}}}
+	if err := validateLocalSpec(badSidecar); err == nil {
+		t.Fatal("sidecar FileMount.Secret accepted; file secrets must use SecretBinding")
+	}
+}
+
+func TestDeploymentNamesIncludeSecretSyncSidecar(t *testing.T) {
+	names := deploymentNamesFor(cloudruntime.ServiceSpec{
+		ResourceUID: "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d",
+		Tenant:      "Homelab", ServiceType: "PaaS", Service: "PostgreSQL",
+	})
+	if names.SecretSync != names.Base+"-secret-sync" {
+		t.Fatalf("secret-sync name=%q base=%q", names.SecretSync, names.Base)
+	}
+	legacy := deploymentNamesFor(cloudruntime.ServiceSpec{ResourceUID: "uid-1"})
+	if legacy.SecretSync != "minicloud-uid-1-secret-sync" {
+		t.Fatalf("legacy secret-sync name=%q", legacy.SecretSync)
+	}
+	if secretProjectionMount != "/run/minicloud/secrets" {
+		t.Fatalf("projection mount=%q", secretProjectionMount)
 	}
 }
 

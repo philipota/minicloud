@@ -12,7 +12,7 @@ func TestValidateServiceSpecAcceptsValidSpec(t *testing.T) {
 		ResourceUID: "orders-1", Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		Env:       map[string]string{"POSTGRES_DB": "orders"},
 		SecretEnv: map[string]string{"POSTGRES_PASSWORD": "s3cret"},
-		Files:     []FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o600, Secret: true}},
+		Files:     []FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o600}},
 		Volumes:   []Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
 	}
 	if err := ValidateServiceSpec(spec); err != nil {
@@ -43,6 +43,22 @@ func TestValidateServiceSpecRejectsInvalidEnvKeyAndValue(t *testing.T) {
 	}
 	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: ""}); err == nil {
 		t.Fatal("empty image accepted")
+	}
+}
+
+func TestValidateServiceSpecRejectsReservedSidecarNames(t *testing.T) {
+	base := ServiceSpec{ResourceUID: "r", Image: testImage}
+	for _, name := range []string{"msi", "tls", "pod", "secret-sync"} {
+		bad := base
+		bad.Sidecars = []Sidecar{{Name: name, Image: testImage}}
+		if err := ValidateServiceSpec(bad); err == nil {
+			t.Fatalf("reserved sidecar name %q accepted", name)
+		}
+		badBridge := base
+		badBridge.TCPTLSBridges = []TCPTLSBridge{{Name: name, ListenPort: 18884, TargetHost: "127.0.0.1", TargetPort: 20011, ServerName: "x.home.lab"}}
+		if err := ValidateServiceSpec(badBridge); err == nil {
+			t.Fatalf("reserved bridge name %q accepted", name)
+		}
 	}
 }
 
@@ -156,7 +172,9 @@ func TestValidateServiceSpecSidecars(t *testing.T) {
 	withExtensions.Sidecars = []Sidecar{base.Sidecars[0]}
 	withExtensions.Sidecars[0].Files = []FileMount{
 		{Path: "/etc/plugin.lua", Content: "ok"},
-		{Path: "/run/secrets/token", Content: "secret", Secret: true},
+	}
+	withExtensions.Sidecars[0].SecretBindings = []SecretBinding{
+		{Name: "token", Ref: "secret://orders/token", Path: "token", Mode: 0o600},
 	}
 	withExtensions.Sidecars[0].User = "1000:2000"
 	withExtensions.Sidecars[0].Tmpfs = []string{"/run:size=32M,mode=1777,exec"}
@@ -205,6 +223,55 @@ func TestValidateServiceSpecSidecars(t *testing.T) {
 	badTmpfs.Sidecars[0].Tmpfs = []string{"/run:size=1m,evil\nline"}
 	if err := ValidateServiceSpec(badTmpfs); err == nil {
 		t.Fatal("invalid sidecar tmpfs accepted")
+	}
+}
+
+func TestValidateSecretBindings(t *testing.T) {
+	valid := []SecretBinding{
+		{Name: "token", Ref: "secret://orders/token", Version: "v2", Mode: 0o600, Path: "token", ReloadMode: "file-reload"},
+		{Name: "key", Ref: "secret://orders/key", Mode: 0o440, Path: "keys/private.pem"},
+		{Name: "dbpw", Ref: "secret://orders/dbpw", Mode: 0o640, Path: "dbpw", ReloadMode: "container-restart"},
+	}
+	if err := validateSecretBindings(valid); err != nil {
+		t.Fatalf("valid bindings rejected: %v", err)
+	}
+	for name, bindings := range map[string][]SecretBinding{
+		"empty-name":      {{Name: "", Ref: "secret://v/x", Path: "x"}},
+		"duplicate-name":  {{Name: "a", Ref: "secret://v/x", Path: "x"}, {Name: "a", Ref: "secret://v/y", Path: "y"}},
+		"absolute-path":   {{Name: "a", Ref: "secret://v/x", Path: "/etc/passwd"}},
+		"traversal-path":  {{Name: "a", Ref: "secret://v/x", Path: "../escape"}},
+		"world-readable":  {{Name: "a", Ref: "secret://v/x", Path: "x", Mode: 0o644}},
+		"bad-reload-mode": {{Name: "a", Ref: "secret://v/x", Path: "x", ReloadMode: "sometimes"}},
+		"empty-ref":       {{Name: "a", Ref: "", Path: "x"}},
+		"empty-path":      {{Name: "a", Ref: "secret://v/x"}},
+		"group-writable":  {{Name: "a", Ref: "secret://v/x", Path: "x", Mode: 0o660}},
+	} {
+		if err := validateSecretBindings(bindings); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+}
+
+func TestValidateServiceSpecSecretBindings(t *testing.T) {
+	base := ServiceSpec{ResourceUID: "r", Image: testImage}
+	if err := ValidateServiceSpec(base); err != nil {
+		t.Fatal(err)
+	}
+	ok := base
+	ok.SecretBindings = []SecretBinding{{Name: "t", Ref: "secret://v/t", Path: "t"}}
+	ok.Sidecars = []Sidecar{{Name: "db", Image: testImage, SecretBindings: []SecretBinding{{Name: "d", Ref: "secret://v/d", Path: "d", Mode: 0o640}}}}
+	if err := ValidateServiceSpec(ok); err != nil {
+		t.Fatalf("valid bindings rejected: %v", err)
+	}
+	bad := base
+	bad.SecretBindings = []SecretBinding{{Name: "a", Ref: "secret://v/a", Path: "/abs"}}
+	if err := ValidateServiceSpec(bad); err == nil {
+		t.Fatal("absolute binding path accepted")
+	}
+	badSidecar := base
+	badSidecar.Sidecars = []Sidecar{{Name: "db", Image: testImage, SecretBindings: []SecretBinding{{Name: "a", Ref: "secret://v/a", Path: "x", Mode: 0o777}}}}
+	if err := ValidateServiceSpec(badSidecar); err == nil {
+		t.Fatal("sidecar world-readable binding mode accepted")
 	}
 }
 

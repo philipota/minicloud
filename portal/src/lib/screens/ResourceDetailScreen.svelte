@@ -7,6 +7,7 @@
   import LoadingState from "../components/LoadingState.svelte";
   import StatusTag from "../components/StatusTag.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
+  import SecretReveal from "../components/SecretReveal.svelte";
   import { sharedServiceForResource } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -22,6 +23,8 @@
   let actionName = $state("");
   let actionParams = $state("{}");
   let actionError = $state("");
+  let secretName = $state("");
+  let secretValue = $state("");
 
   const r = $derived(app.selectedResource);
   const resourceServiceId = $derived(sharedServiceForResource(r));
@@ -36,11 +39,22 @@
   const service = $derived((app.catalog || []).find((rt: any) => rt.provider === r?.provider && rt.kind === r?.type));
   const resourceActions = $derived(service?.actions || []);
   const secretNames = $derived(Object.keys(r?.secretRefs || {}));
+  const isKeyVaultSecretAction = $derived(r?.provider === "security" && r?.type === "keyvault" && (actionName === "put-secret" || actionName === "rotate-secret"));
   function openAction(name = "") {
     actionName = name || (typeof resourceActions[0] === "string" ? resourceActions[0] : resourceActions[0]?.name || "");
     actionParams = "{}";
     actionError = "";
+    secretName = "";
+    secretValue = "";
     actionOpen = true;
+  }
+  function closeAction() {
+    actionOpen = false;
+    actionName = "";
+    actionParams = "{}";
+    actionError = "";
+    secretName = "";
+    secretValue = "";
   }
   function actionList() {
     return (resourceActions || []).map((a: any) => typeof a === "string" ? a : a.name).filter(Boolean);
@@ -57,11 +71,16 @@
   async function runAction() {
     actionError = "";
     let parsed: any = null;
-    try {
-      parsed = actionParams.trim() ? JSON.parse(actionParams) : null;
-    } catch { actionError = "JSON invalide"; return; }
+    if (isKeyVaultSecretAction) {
+      parsed = { name: secretName.trim(), value: secretValue };
+      if (!parsed.name || !parsed.value) { actionError = "Nom et valeur requis"; return; }
+    } else {
+      try {
+        parsed = actionParams.trim() ? JSON.parse(actionParams) : null;
+      } catch { actionError = "JSON invalide"; return; }
+    }
     const ok = await actions.resourceAction(r, actionName, parsed);
-    if (ok) actionOpen = false;
+    if (ok) closeAction();
   }
 </script>
 
@@ -147,7 +166,7 @@
         <div class="stack">
           {#each secretNames as secret}
             <div class="row justify-between list-row">
-              <div class="min-w-0"><strong class="mono break">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<div class="row mt-1"><code class="mono inline-code break">{app.reveal[r.uid + ":" + secret]}</code><button class="btn btn-sm" onclick={() => actions.hideSecret(r.uid + ":" + secret)}>Masquer</button></div>{/if}</div>
+              <div class="min-w-0"><strong class="mono break">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<SecretReveal value={app.reveal[r.uid + ":" + secret]} onhide={() => actions.hideSecret(r.uid + ":" + secret)} />{/if}</div>
               <div class="actions-row">
                 {#if canReveal}<button class="btn btn-sm" onclick={() => actions.revealSecret(r, secret)}>Révéler</button>{/if}
                 {#if canAction}<button class="btn btn-sm" onclick={() => actions.askConfirm("Rotationner le secret", `Rotationner le secret ${secret} pour ${r.name} ? L'ancienne valeur ne sera plus valide.`, () => actions.rotateSecret(r, secret), "Rotationner")}>Rotation</button>{/if}
@@ -180,10 +199,7 @@
           {#if app.issuedCredential}
             <div class="alert alert-ok mt-1" role="status">
               <strong>Credential émis</strong> · lease <code class="mono">{app.issuedCredential.lease?.uid}</code> · utilisateur <code class="mono">{app.issuedCredential.lease?.username}</code>
-              <div class="row justify-between items-center mt-1">
-                <code class="mono inline-code break">{app.issuedCredential.password}</code>
-                <button class="btn btn-sm" onclick={() => actions.copy(app.issuedCredential.password, "Mot de passe")}>Copier</button>
-              </div>
+              <SecretReveal value={app.issuedCredential.password || ""} label="Mot de passe de la base de données" onhide={() => actions.clearIssuedCredential()} />
               <div class="small muted">Ce mot de passe n'est affiché qu'une seule fois et n'est pas conservé par le portail.</div>
             </div>
           {/if}
@@ -248,17 +264,28 @@
   {/if}
 {/if}
 
-<Drawer open={actionOpen} title={`Exécuter une action · ${r?.name || ""}`} onclose={() => (actionOpen = false)}>
+<Drawer open={actionOpen} title={`Exécuter une action · ${r?.name || ""}`} onclose={closeAction}>
   <div class="field">
     <label for="action-name">Action</label>
     <select id="action-name" class="input" bind:value={actionName}>
       {#each actionList() as action}<option value={action}>{action}</option>{/each}
     </select>
   </div>
-  <div class="field">
-    <label for="action-params">Paramètres JSON</label>
-    <textarea id="action-params" class="input mono action-json" bind:value={actionParams} spellcheck="false"></textarea>
-  </div>
+  {#if isKeyVaultSecretAction}
+    <div class="field">
+      <label for="action-secret-name">Nom du secret</label>
+      <input id="action-secret-name" class="input mono" bind:value={secretName} autocomplete="off" placeholder="nom-du-secret" />
+    </div>
+    <div class="field">
+      <label for="action-secret-value">Valeur du secret</label>
+      <input id="action-secret-value" class="input mono" type="password" bind:value={secretValue} autocomplete="new-password" />
+    </div>
+  {:else}
+    <div class="field">
+      <label for="action-params">Paramètres JSON</label>
+      <textarea id="action-params" class="input mono action-json" bind:value={actionParams} spellcheck="false"></textarea>
+    </div>
+  {/if}
   {#if actionError}<div class="alert alert-error" role="alert">{actionError}</div>{/if}
-  <div class="row">{#if canAction}<button class="btn btn-primary" onclick={runAction} disabled={app.busy || !actionName}>Exécuter</button>{/if}<button class="btn" onclick={() => (actionOpen = false)}>Annuler</button></div>
+  <div class="row">{#if canAction}<button class="btn btn-primary" onclick={runAction} disabled={app.busy || !actionName}>Exécuter</button>{/if}<button class="btn" onclick={closeAction}>Annuler</button></div>
 </Drawer>

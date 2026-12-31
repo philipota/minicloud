@@ -95,6 +95,22 @@ func (a *authzContext) can(action rbac.Action, scope rbac.Scope) bool {
 	return rbac.AuthorizeWithRoles(a.assignments, p.Groups, action, scope, a.customRoles)
 }
 
+// canKeyVaultSecret checks an explicit vault/secret binding for the named secret
+// only. Vault-wide grants are not considered here.
+func (a *authzContext) canKeyVaultSecret(action rbac.Action, tenantUID, vaultUID, secret string) bool {
+	if a == nil || a.disabled {
+		return false
+	}
+	p := a.principal
+	if p.Kind == "managed_identity" && rbac.IsForbiddenForManagedIdentity(action) {
+		return false
+	}
+	if p.ClientID != "" && p.Kind != "managed_identity" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {
+		return false
+	}
+	return rbac.AuthorizeKeyVaultSecret(a.assignments, action, tenantUID, vaultUID, secret, a.customRoles)
+}
+
 func (s *Server) forbidWithAuthz(w http.ResponseWriter, az *authzContext, action rbac.Action, scope rbac.Scope) bool {
 	if az.can(action, scope) {
 		return false

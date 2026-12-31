@@ -54,26 +54,26 @@ func envSecret(key string) string {
 func RuntimeConfigFromEnv() RuntimeConfig {
 	cfg := RuntimeConfig{
 		Chat: ChatConfig{
-			HTTP:      HTTPOptions{BaseURL: envTrim("MINICLOUD_CHAT_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_CHAT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_CHAT_CA_PEM")), CAFile: envTrim("MINICLOUD_CHAT_CA_FILE")},
+			HTTP:      HTTPOptions{BaseURL: envTrim("MINICLOUD_CHAT_BACKEND_URL"), BearerToken: envSecret("MINICLOUD_CHAT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_CHAT_CA_PEM")), CAFile: envTrim("MINICLOUD_CHAT_CA_FILE")},
 			Domain:    envTrim("MINICLOUD_CHAT_DOMAIN"),
 			PublicURL: envTrim("MINICLOUD_CHAT_PUBLIC_URL"),
 			PortalURL: envTrim("MINICLOUD_CHAT_PORTAL_URL"),
 			WebTarget: envTrim("MINICLOUD_CHAT_WEB_TARGET"),
 		},
 		Drive: DriveConfig{
-			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_DRIVE_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_DRIVE_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_DRIVE_CA_PEM"))},
+			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_DRIVE_BACKEND_URL"), BearerToken: envSecret("MINICLOUD_DRIVE_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_DRIVE_CA_PEM"))},
 		},
 		Meet: MeetConfig{
-			HTTP:      HTTPOptions{BaseURL: envTrim("MINICLOUD_MEET_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_MEET_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_MEET_CA_PEM")), CAFile: envTrim("MINICLOUD_MEET_CA_FILE")},
+			HTTP:      HTTPOptions{BaseURL: envTrim("MINICLOUD_MEET_BACKEND_URL"), BearerToken: envSecret("MINICLOUD_MEET_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_MEET_CA_PEM")), CAFile: envTrim("MINICLOUD_MEET_CA_FILE")},
 			Audience:  envTrim("MINICLOUD_MEET_AUDIENCE"),
 			Issuer:    envTrim("MINICLOUD_MEET_ISSUER"),
 			Domain:    envTrim("MINICLOUD_MEET_DOMAIN"),
-			JWTSecret: envTrim("MINICLOUD_MEET_JWT_SECRET"),
+			JWTSecret: envSecret("MINICLOUD_MEET_JWT_SECRET"),
 			PublicURL: envTrim("MINICLOUD_MEET_PUBLIC_URL"),
 			Clock:     time.Now,
 		},
 		Git: GitConfig{
-			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_GIT_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_GIT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_GIT_CA_PEM"))},
+			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_GIT_BACKEND_URL"), BearerToken: envSecret("MINICLOUD_GIT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_GIT_CA_PEM"))},
 		},
 		Gotify: GotifyConfig{
 			HTTP:                HTTPOptions{BaseURL: envTrim("MINICLOUD_GOTIFY_BACKEND_URL"), CAPEM: []byte(envTrim("MINICLOUD_GOTIFY_CA_PEM")), CAFile: envTrim("MINICLOUD_GOTIFY_CA_FILE")},
@@ -90,7 +90,7 @@ func RuntimeConfigFromEnv() RuntimeConfig {
 			PublicURL:           envTrim("MINICLOUD_NTFY_PUBLIC_URL"),
 		},
 		VPN: VPNConfig{
-			HTTP:            HTTPOptions{BaseURL: envTrim("MINICLOUD_VPN_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_VPN_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_VPN_CA_PEM")), CAFile: envTrim("MINICLOUD_VPN_CA_FILE")},
+			HTTP:            HTTPOptions{BaseURL: envTrim("MINICLOUD_VPN_BACKEND_URL"), BearerToken: envSecret("MINICLOUD_VPN_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_VPN_CA_PEM")), CAFile: envTrim("MINICLOUD_VPN_CA_FILE")},
 			Endpoint:        envTrim("MINICLOUD_VPN_ENDPOINT"),
 			ServerPublicKey: envTrim("MINICLOUD_VPN_SERVER_PUBLIC_KEY"),
 			DNS:             envCSV("MINICLOUD_VPN_DNS"),

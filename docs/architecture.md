@@ -98,12 +98,17 @@ Documentation complète : [docs/](README.md)
 - **Container App** (`compute/container-app`) : image, port, command/args,
   variables d'environnement, workingDir/user, volumes `/data`, sondes HTTP pour
   la réconciliation, actions restart/backup/restore/rotate-secret, secrets
-  **KeyVault** montés en variables d'environnement (`env`) ou en fichiers (`path`,
-  `mode`, écrits en `0600` et montés en lecture seule) via
-  `spec.vault` + `spec.secrets`, sans jamais exposer la valeur dans les sorties.
+  **KeyVault** montés en variables d'environnement (`env`) ou projetés en
+  fichiers (`path`, `mode`) via `spec.vault` + `spec.secrets`, sans jamais
+  exposer la valeur dans les sorties. Les secrets **fichiers** sont livrés par
+  le sidecar `secret-sync` dans le volume partagé `/run/minicloud/secrets`
+  (écriture atomique, rotation sans redémarrage en `file-reload`) ; les secrets
+  **env-only** restent des Podman secrets `type=env` avec restart conteneur/pod
+  à la rotation (voir [secret-projection.md](operations/secret-projection.md)).
   Une mise à jour/rotation d'un secret KeyVault réconcilie automatiquement les
-  Container Apps du projet qui référencent ce secret et redémarre leur unité
-  systemd active pour charger la nouvelle valeur.
+  Container Apps du projet qui référencent ce secret et, pour les bindings
+  `container-restart`/env-only, redémarre leur unité systemd active après
+  confirmation de la projection.
 - **Managed System Identity (façon Cloud)** : `PUT/GET/DELETE .../identity`
   attache une identité système à une ressource (principal `managed_identity`,
   `principalId`, `clientId`, `tenantId`), **sans aucun secret utilisateur ni
@@ -280,11 +285,14 @@ Documentation complète : [docs/](README.md)
   restent stockés sans livraison sortante. L'ancien alias `notify/gotify`
   résout vers ce même backend natif.
 - **MiniCloud KeyVault** (`security/keyvault`, backend natif sans conteneur) :
-  coffre chiffré AES-GCM, actions `put-secret`/`rotate-secret` (nom + valeur),
-  secrets versionnés consultables via `secrets/{nom}/reveal`,
+  coffre chiffré AES-GCM **canonique** (source de vérité unique partagée par le
+  data plane HTTP et les actions provider), actions `put-secret`/`rotate-secret`
+  (nom + valeur), secrets versionnés consultables via `secrets/{nom}/reveal`,
   `vaultUri`/`secretCount`. Le contrat `VaultBackend` est testé par la suite
   de conformité et peut recevoir un backend alternatif (ex. OpenBao) sans
-  changer les ressources utilisateur.
+  changer les ressources utilisateur. Les secrets fichiers des workloads sont
+  projetés par le sidecar `secret-sync` ; les secrets env-only restent des
+  Podman secrets `type=env` (voir [secret-projection.md](operations/secret-projection.md)).
 - **Sauvegardes/restauration** : `minicloudctl system bootstrap|backup|restore`
   (archive age chiffrée, restauration complète ou sélective), dépôt
   content-addressed natif

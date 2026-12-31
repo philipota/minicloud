@@ -83,6 +83,31 @@ func (s *Server) identityRedirectAllowed(r *http.Request, raw string) bool {
 	return loopback
 }
 
+// safeRedirectTarget validates a post-authentication redirect target for a
+// browser navigation and returns a canonical target plus whether it is safe.
+// It accepts internal relative paths ("/...") and absolute http(s) URLs whose
+// origin is allowlisted by identityRedirectAllowed (the request host, the
+// configured public base URL, or loopback). Absolute external targets,
+// protocol-relative URLs and control characters are rejected to prevent open
+// redirects. Callers that also support native app deep links (custom schemes)
+// must validate those against a registered allowlist separately.
+func (s *Server) safeRedirectTarget(r *http.Request, target string) (string, bool) {
+	target = strings.TrimSpace(target)
+	if target == "" || strings.ContainsAny(target, "\\\r\n") {
+		return "", false
+	}
+	if strings.HasPrefix(target, "//") {
+		return "", false
+	}
+	if strings.HasPrefix(target, "/") {
+		return target, true
+	}
+	if s.identityRedirectAllowed(r, target) {
+		return target, true
+	}
+	return "", false
+}
+
 func validRegisteredRedirect(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Fragment != "" || u.User != nil {
@@ -420,6 +445,11 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		errorPage(400, "Application cliente inconnue ou non enregistrée.")
 		return
 	}
+	// redirect_uri is validated against the client's registered allowlist via
+	// clientAllowsRedirect, not safeRedirectTarget: OAuth redirect URIs may
+	// legitimately target a registered internal-domain callback (for example
+	// *.home.lab) that a strict same-origin check would reject. safeRedirectTarget
+	// remains the guard for same-origin redirects (logout/portal/meet entry).
 	if !s.clientAllowsRedirect(client, r, redirectURI) {
 		errorPage(400, "redirect_uri non autorisée pour cette application.")
 		return
@@ -722,7 +752,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			item.Principal.Groups = groups
 		}
 		roles, _ := s.appRolesFor(r.Context(), ten.UID, clientID, item.Principal.UID)
-		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), item.Principal.UID, clientID, scopes, time.Hour)
+		accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), item.Principal.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
@@ -752,6 +782,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			}
 			resp["refresh_token"] = rawRefresh
 		}
+		s.recordTokenIssuance(r, ten, item.Principal.UID, clientID, "authorization_code", accessTok.UID, "Succeeded")
 		writeJSON(w, 200, resp)
 	case "refresh_token":
 		client, err := s.lookupOAuthClient(r, ten, clientID)
@@ -796,7 +827,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, "server_error", "refresh token indisponible", nil)
 			return
 		}
-		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), rt.PrincipalUID, clientID, rt.Scopes, time.Hour)
+		accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), rt.PrincipalUID, clientID, rt.Scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
@@ -815,6 +846,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 				resp["id_token"] = idToken
 			}
 		}
+		s.recordTokenIssuance(r, ten, rt.PrincipalUID, clientID, "refresh_token", accessTok.UID, "Succeeded")
 		writeJSON(w, 200, resp)
 	case "client_credentials":
 		if client, cerr := s.lookupOAuthClient(r, ten, clientID); cerr == nil && !client.Public {
@@ -838,11 +870,12 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, 401, "invalid_client", "service principal lié désactivé", nil)
 				return
 			}
-			accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), principalUID, client.ClientID, scopes, time.Hour)
+			accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), principalUID, client.ClientID, scopes, time.Hour)
 			if err != nil {
 				writeErr(w, 500, "server_error", "jeton indisponible", nil)
 				return
 			}
+			s.recordTokenIssuance(r, ten, principalUID, client.ClientID, "client_credentials", accessTok.UID, "Succeeded")
 			writeJSON(w, 200, map[string]any{
 				"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " "),
 			})
@@ -897,11 +930,12 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "invalid_scope", "scope non supporté", nil)
 			return
 		}
-		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), p.UID, clientID, scopes, time.Hour)
+		accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), p.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
 		}
+		s.recordTokenIssuance(r, ten, p.UID, clientID, "client_credentials", accessTok.UID, "Succeeded")
 		writeJSON(w, 200, map[string]any{
 			"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " "),
 		})
@@ -917,6 +951,17 @@ func containsScope(scopes []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+// recordTokenIssuance writes an audit event for a token issuance/refresh with
+// only non-secret metadata: client ID, grant type, token UID and result. It
+// never records access, refresh or ID token values.
+func (s *Server) recordTokenIssuance(r *http.Request, ten domain.Tenant, actorUID, clientID, grantType, tokenUID, result string) {
+	s.record(r, auth.Principal{UID: actorUID, TenantUID: ten.UID}, ten.UID, "", "identity.token", clientID, "oauth_token", result, map[string]any{
+		"clientId":  clientID,
+		"grantType": grantType,
+		"tokenUid":  tokenUID,
+	})
 }
 
 func serverBearerToken(r *http.Request) string {
@@ -1066,10 +1111,13 @@ func (s *Server) handleIdentityLogout(w http.ResponseWriter, r *http.Request) {
 	s.setWebCookie(w, r, "minicloud_identity_session", "", "/", -1, http.SameSiteLaxMode)
 	s.setWebCookie(w, r, "minicloud_session", "", "/", -1, http.SameSiteStrictMode)
 	target := firstNonEmpty(r.URL.Query().Get("post_logout_redirect_uri"), "/")
-	if target != "/" && !s.identityRedirectAllowed(r, target) {
+	if safe, ok := s.safeRedirectTarget(r, target); ok {
+		target = safe
+	} else {
 		target = "/"
 	}
-	// target a été validé par identityRedirectAllowed (ou replié sur "/").
+	// target a été validé par safeRedirectTarget (chemin relatif interne ou
+	// origine allowlistée), replié sur "/" sinon.
 	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
@@ -1140,7 +1188,14 @@ func (s *Server) startBuiltinPortalFlow(w http.ResponseWriter, r *http.Request) 
 	q.Set("nonce", nonce)
 	q.Set("code_challenge", auth.PKCEChallenge(verifier))
 	q.Set("code_challenge_method", "S256")
-	http.Redirect(w, r, s.identityIssuer(r, ten.UID)+"/authorize?"+q.Encode(), http.StatusFound)
+	authorizeURL := s.identityIssuer(r, ten.UID) + "/authorize?" + q.Encode()
+	// The authorize redirect stays on the MiniCloud Identity origin derived from
+	// the request/configured public URL; safeRedirectTarget enforces same-origin.
+	if _, ok := s.safeRedirectTarget(r, authorizeURL); !ok {
+		http.Error(w, "connexion impossible", http.StatusServiceUnavailable)
+		return
+	}
+	http.Redirect(w, r, authorizeURL, http.StatusFound)
 }
 
 func (s *Server) consumeBuiltinPortalFlow(r *http.Request, state, code string) (auth.Principal, error) {

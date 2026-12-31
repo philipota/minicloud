@@ -77,16 +77,28 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 		t.Fatalf("ports=%+v", svc.Ports)
 	}
 	files := map[string]string{}
-	secretFiles := map[string]bool{}
 	for _, f := range svc.Files {
 		files[f.Path] = f.Content
 		if f.Secret {
-			secretFiles[f.Path] = true
+			t.Fatalf("Artemis users file must be a projected binding, not a file secret: %+v", f)
 		}
 	}
-	users := files["/tmp/artemis-users.properties"]
-	if !secretFiles["/tmp/artemis-users.properties"] || !strings.Contains(users, "admin = ") || !strings.Contains(users, "app = mqtt-app-secret") || !strings.Contains(users, "device = ") {
-		t.Fatalf("users config=%q secret=%v", users, secretFiles)
+	foundUsers := false
+	for _, b := range svc.SecretBindings {
+		if b.Name == "artemis-users" && b.Path == "artemis-users.properties" && b.Mode == 0o600 {
+			foundUsers = true
+		}
+	}
+	if !foundUsers {
+		t.Fatalf("artemis-users binding missing: %+v", svc.SecretBindings)
+	}
+	usersRaw, err := sec.Reveal(ctx, ten.UID, refs["artemis-users"])
+	if err != nil {
+		t.Fatalf("reveal artemis-users: %v", err)
+	}
+	users := string(usersRaw)
+	if !strings.Contains(users, "admin = ") || !strings.Contains(users, "app = mqtt-app-secret") || !strings.Contains(users, "device = ") {
+		t.Fatalf("users config=%q", users)
 	}
 	roles := files["/tmp/artemis-roles.properties"]
 	for _, name := range []string{"admin", "app", "device"} {
@@ -95,7 +107,7 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 		}
 	}
 	script := files["/tmp/artemis-start.sh"]
-	for _, want := range []string{"--nio", "/tmp/artemis-users.properties", "etc/artemis-users.properties", "exec ./bin/artemis run"} {
+	for _, want := range []string{"--nio", "/run/minicloud/secrets/artemis-users.properties", "etc/artemis-users.properties", "exec ./bin/artemis run"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("startup script missing %q:\n%s", want, script)
 		}

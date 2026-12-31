@@ -17,6 +17,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/images"
+	"github.com/philipota/minicloud/internal/providers"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/version"
@@ -434,7 +435,11 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 		Image:              webImage,
 		Command:            []string{PlatformSidecarBinaryPath, "meet-backend"},
 		MountSidecarBinary: PlatformSidecarBinaryPath,
-		Env:                appEnv,
+		// The embedded Meet pod is env-only (bearer token / Jitsi secrets) and
+		// carries neither a managed identity nor file projection, so the
+		// pod-local MSI sidecar would be dormant; disable it.
+		DisableIdentitySidecar: true,
+		Env:                    appEnv,
 		SecretEnv: map[string]string{
 			"MEET_BACKEND_TOKEN":  creds.BackendToken,
 			"MEET_INTERNAL_TOKEN": creds.InternalToken,
@@ -603,6 +608,9 @@ func (m *PlatformManager) Ensure(ctx context.Context) (PlatformResult, error) {
 		*item.dest = value
 	}
 	spec := PlatformContainerSpec(uid, creds, m.cfg)
+	if err := providers.ValidatePlatformSecretEnv("meet", platformSecretEnv(spec)); err != nil {
+		return PlatformResult{}, err
+	}
 	fingerprint := platformFingerprint(spec, creds)
 	shortID := uid
 	if len(shortID) >= 8 {
@@ -650,4 +658,20 @@ func (m *PlatformManager) PlatformResourceUID() string {
 		return ""
 	}
 	return state.ResourceUID
+}
+
+// platformSecretEnv gathers the union of env-only secret names across the main
+// container and every sidecar, so the platform allowlist can be enforced
+// without holding secret values.
+func platformSecretEnv(spec cloudruntime.ServiceSpec) map[string]string {
+	env := make(map[string]string)
+	for k := range spec.SecretEnv {
+		env[k] = ""
+	}
+	for _, sc := range spec.Sidecars {
+		for k := range sc.SecretEnv {
+			env[k] = ""
+		}
+	}
+	return env
 }

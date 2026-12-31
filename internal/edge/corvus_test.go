@@ -52,23 +52,26 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	if spec.Env["CORVUS_ADMIN_LISTEN"] != CorvusAdminContainerListen || spec.Env["CORVUS_HEALTH_LISTEN"] != CorvusHealthContainerListen {
 		t.Fatalf("admin/health must listen on the isolated pod interface: %+v", spec.Env)
 	}
-	if spec.Env["CORVUS_SETUP_TOKEN_FILE"] != "/tmp/corvus_setup_token" || spec.Env["CORVUS_SETUP_TOKEN"] != "" {
-		t.Fatalf("setup token must only come from secret file: %+v", spec.Env)
+	if spec.Env["CORVUS_SETUP_TOKEN_FILE"] != "/run/minicloud/secrets/corvus_setup_token" || spec.Env["CORVUS_SETUP_TOKEN"] != "" {
+		t.Fatalf("setup token must only come from the projected secret file: %+v", spec.Env)
 	}
 	if spec.Env["CORVUS_UPDATE_CHECK"] != "false" {
 		t.Fatalf("update check should be off: %+v", spec.Env)
 	}
 	foundSecret := false
-	for _, f := range spec.Files {
-		if f.Path == "/tmp/corvus_setup_token" {
+	for _, b := range spec.SecretBindings {
+		if b.Path == "corvus_setup_token" {
 			foundSecret = true
-			if !f.Secret || f.Content != "setup-token-very-secret" || f.Mode != 0o600 {
-				t.Fatalf("setup token mount=%+v", f)
+			if b.Ref != SecretRefCorvusSetupToken || b.Mode != 0o600 || b.Name != "corvus-setup-token" || b.ReloadMode != "container-restart" {
+				t.Fatalf("setup token binding=%+v", b)
 			}
 		}
 	}
 	if !foundSecret {
-		t.Fatalf("missing setup token secret mount: %+v", spec.Files)
+		t.Fatalf("missing setup token secret binding: %+v", spec.SecretBindings)
+	}
+	if len(spec.Files) != 0 {
+		t.Fatalf("setup token must be a projected binding, not a file mount: %+v", spec.Files)
 	}
 	ports := map[string]int{}
 	for _, p := range spec.Ports {

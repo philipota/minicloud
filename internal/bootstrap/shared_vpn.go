@@ -33,6 +33,9 @@ func openSharedServicesRuntimeWithConfig(ctx context.Context, stateDir string, r
 
 func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir string, runtime cloudruntime.Runtime, secrets vpnbackend.PlatformSecretStore, st *store.Store, platformURL, publicIP string) (*sharedservices.Runtime, error) {
 	cfg := sharedservices.RuntimeConfigFromEnv()
+	var vpnMgr *vpnbackend.PlatformManager
+	var meetMgr *meetbackend.PlatformManager
+	var chatMgr *chatbackend.PlatformManager
 	if vpnbackend.PlatformEmbeddedEnabled() {
 		manager, err := vpnbackend.NewPlatformManager(vpnbackend.PlatformConfig{
 			Runtime:     runtime,
@@ -43,6 +46,7 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 		if err != nil {
 			return nil, fmt.Errorf("vpnbackend: %w", err)
 		}
+		vpnMgr = manager
 		result, err := manager.Ensure(ctx)
 		if err != nil {
 			return nil, err
@@ -54,6 +58,9 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 		}
 	}
 	if err := resolveNotifyAdminSecrets(ctx, &cfg, st, secrets); err != nil {
+		return nil, err
+	}
+	if err := resolveSharedServiceSecretRefs(ctx, &cfg, st, secrets); err != nil {
 		return nil, err
 	}
 	if meetbackend.PlatformEmbeddedEnabled() {
@@ -94,6 +101,7 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 		if err != nil {
 			return nil, fmt.Errorf("meetbackend: %w", err)
 		}
+		meetMgr = manager
 		result, err := manager.Ensure(ctx)
 		if err != nil {
 			return nil, err
@@ -121,6 +129,7 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 		if err != nil {
 			return nil, fmt.Errorf("chatbackend: %w", err)
 		}
+		chatMgr = manager
 		result, err := manager.Ensure(ctx)
 		if err != nil {
 			return nil, err
@@ -143,6 +152,68 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 	}
 	if len(rt.ServiceIDs()) == 0 {
 		return nil, nil
+	}
+	// Wire the production platform redeploy hook: after secret://platform/*
+	// rotation, re-run the embedded manager's Ensure so the pod is redeployed
+	// with the new SecretEnv values, then refresh the matching adapter so the
+	// control plane keeps talking to the pod with the new bearer token.
+	rt.PlatformRedeploy = func(rctx context.Context, serviceID string) error {
+		switch serviceID {
+		case sharedservices.ServiceVPN:
+			if vpnMgr == nil {
+				return fmt.Errorf("plateforme VPN non embarquée")
+			}
+			result, rerr := vpnMgr.Ensure(rctx)
+			if rerr != nil {
+				return rerr
+			}
+			cfg.VPN.HTTP = sharedservices.HTTPOptions{BaseURL: result.BackendURL, BearerToken: result.BearerToken, CAFile: result.CAFile}
+			adapter, aerr := sharedservices.NewVPNAdapter(cfg.VPN)
+			if aerr != nil {
+				return aerr
+			}
+			rt.SetAdapter(sharedservices.ServiceVPN, adapter)
+			return nil
+		case sharedservices.ServiceMeet:
+			if meetMgr == nil {
+				return fmt.Errorf("plateforme Meet non embarquée")
+			}
+			result, rerr := meetMgr.Ensure(rctx)
+			if rerr != nil {
+				return rerr
+			}
+			cfg.Meet.HTTP = sharedservices.HTTPOptions{BaseURL: result.BackendURL, BearerToken: result.BearerToken, CAFile: result.CAFile}
+			cfg.Meet.JWTSecret = result.JWTSecret
+			adapter, aerr := sharedservices.NewMeetAdapter(cfg.Meet)
+			if aerr != nil {
+				return aerr
+			}
+			rt.SetAdapter(sharedservices.ServiceMeet, adapter)
+			return nil
+		case sharedservices.ServiceChat:
+			if chatMgr == nil {
+				return fmt.Errorf("plateforme Chat non embarquée")
+			}
+			result, rerr := chatMgr.Ensure(rctx)
+			if rerr != nil {
+				return rerr
+			}
+			cfg.Chat.HTTP = sharedservices.HTTPOptions{BaseURL: result.BackendURL, BearerToken: result.BearerToken, CAFile: result.CAFile}
+			cfg.Chat.Domain = result.Domain
+			cfg.Chat.PublicURL = result.PublicURL
+			cfg.Chat.PortalURL = result.PortalURL
+			cfg.Chat.WebTarget = result.WebTarget
+			cfg.Chat.C2STargetPort = result.C2STargetPort
+			cfg.Chat.TURNTargetPort = result.TURNTargetPort
+			adapter, aerr := sharedservices.NewChatAdapter(cfg.Chat)
+			if aerr != nil {
+				return aerr
+			}
+			rt.SetAdapter(sharedservices.ServiceChat, adapter)
+			return nil
+		default:
+			return fmt.Errorf("service plateforme inconnu: %s", serviceID)
+		}
 	}
 	return rt, nil
 }

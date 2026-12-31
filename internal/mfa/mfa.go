@@ -18,11 +18,13 @@ var (
 	ErrAlreadyEnabled = errors.New("MFA déjà activée")
 	ErrInvalidCode    = errors.New("code MFA invalide")
 	ErrRateLimited    = errors.New("trop de tentatives MFA")
+	ErrSetupExpired   = errors.New("configuration MFA expirée")
 )
 
 const (
 	maxMFAAttempts   = 5
 	mfaAttemptWindow = 5 * time.Minute
+	pendingSetupTTL  = 10 * time.Minute
 )
 
 type Service struct {
@@ -65,8 +67,11 @@ func (s *Service) Status(ctx context.Context, tenantUID, principalUID string) (d
 func (s *Service) SetupTOTP(ctx context.Context, tenantUID, principalUID, account string) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Only the confirm counter is cleared when a fresh enrollment starts. The
+	// verify counter guards the login/disable path and must never be reset by a
+	// re-enrollment attempt, otherwise an attacker could defeat TOTP rate
+	// limiting by re-invoking setup.
 	_ = s.resetAttempts(ctx, "confirm", principalUID)
-	_ = s.resetAttempts(ctx, "verify", principalUID)
 	existing, err := s.store.GetPrincipalMFA(ctx, principalUID)
 	if err == nil && existing.Confirmed {
 		return "", "", ErrAlreadyEnabled
@@ -89,7 +94,7 @@ func (s *Service) SetupTOTP(ctx context.Context, tenantUID, principalUID, accoun
 		}
 	}
 	now := time.Now().UTC()
-	rec := domain.PrincipalMFA{PrincipalUID: principalUID, TotpRef: ref, Confirmed: false, RecoveryHashes: []string{}, CreatedAt: now, UpdatedAt: now}
+	rec := domain.PrincipalMFA{PrincipalUID: principalUID, TotpRef: ref, Confirmed: false, RecoveryHashes: []string{}, ExpiresAt: now.Add(pendingSetupTTL), CreatedAt: now, UpdatedAt: now}
 	if err == nil && !existing.CreatedAt.IsZero() {
 		rec.CreatedAt = existing.CreatedAt
 	}
@@ -111,6 +116,9 @@ func (s *Service) ConfirmTOTP(ctx context.Context, tenantUID, principalUID, code
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
+	}
+	if !rec.ExpiresAt.IsZero() && now.After(rec.ExpiresAt) {
+		return nil, ErrSetupExpired
 	}
 	blocked, err := s.blocked(ctx, "confirm", principalUID, now)
 	if err != nil {
@@ -140,6 +148,7 @@ func (s *Service) ConfirmTOTP(ctx context.Context, tenantUID, principalUID, code
 	rec.Confirmed = true
 	rec.RecoveryHashes = hashes
 	rec.LastUsedStep = step
+	rec.ExpiresAt = time.Time{}
 	rec.UpdatedAt = now
 	if rec.Revision > 0 {
 		if err := s.store.UpdatePrincipalMFAIfRevision(ctx, rec, rec.Revision); err != nil {

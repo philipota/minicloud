@@ -60,6 +60,42 @@ func TestBootstrapAndFirstRunSetup(t *testing.T) {
 	}
 }
 
+func TestBootstrapRemovesSigningKeyAfterSeal(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if _, err := Bootstrap(context.Background(), Options{StateDir: dir, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "identity_signing_key.pem")); !os.IsNotExist(err) {
+		t.Fatalf("identity_signing_key.pem still present after seal: %v", err)
+	}
+}
+
+func TestBootstrapRemovesSetupTokenAfterConsumption(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	res, err := Bootstrap(context.Background(), Options{StateDir: dir, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := OpenServer(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	payload, _ := json.Marshal(map[string]any{"token": res.SetupToken, "tenant": "acme", "adminSubject": "alice", "adminEmail": "alice@example.test"})
+	resp, err := http.Post(ts.URL+"/api/v1/setup", "application/json", strings.NewReader(string(payload)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 201 {
+		t.Fatalf("setup=%d", resp.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "setup.token")); !os.IsNotExist(err) {
+		t.Fatalf("setup.token still present after consumption: %v", err)
+	}
+}
+
 func clearBootstrapSharedServiceEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
@@ -320,4 +356,52 @@ func TestLoadConfigUsesStoredAdminEmailForEdgeACMEFallback(t *testing.T) {
 	if cfg.ACMEEmail != "ops@example.test" {
 		t.Fatalf("ACME email fallback=%q want stored admin email", cfg.ACMEEmail)
 	}
+}
+
+func TestResolveDSNAcceptsFileEnvAndKeyVaultRef(t *testing.T) {
+	dir := t.TempDir()
+	dsnFile := filepath.Join(dir, "database.dsn")
+	if err := os.WriteFile(dsnFile, []byte("postgres://u:file-password@host/db\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Explicit override wins.
+	got, err := resolveDSN(dir, "postgres://u:override@h/db", "")
+	if err != nil || got != "postgres://u:override@h/db" {
+		t.Fatalf("override got=%q err=%v", got, err)
+	}
+	// MINICLOUD_DATABASE_URL_FILE env.
+	envFile := filepath.Join(dir, "env.dsn")
+	if err := os.WriteFile(envFile, []byte("postgres://u:env-file@h/db\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_DATABASE_URL_FILE", envFile)
+	got, err = resolveDSN(dir, "", "")
+	if err != nil || got != "postgres://u:env-file@h/db" {
+		t.Fatalf("env-file got=%q err=%v", got, err)
+	}
+	// dsnFile path fallback.
+	t.Setenv("MINICLOUD_DATABASE_URL_FILE", "")
+	got, err = resolveDSN(dir, "", dsnFile)
+	if err != nil || got != "postgres://u:file-password@host/db" {
+		t.Fatalf("dsn-file got=%q err=%v", got, err)
+	}
+	// Explicit secret:// ref without a resolver fails closed and never echoes the ref.
+	t.Setenv("MINICLOUD_DATABASE_URL", "secret://platform/db/dsn")
+	if _, err := resolveDSN(dir, "", ""); err == nil {
+		t.Fatal("expected secret:// ref without resolver to fail")
+	} else if strings.Contains(err.Error(), "secret://") {
+		t.Fatalf("error leaked secret ref: %v", err)
+	}
+	// With a resolver, the ref resolves and the value is returned.
+	t.Setenv("MINICLOUD_DATABASE_URL", "secret://platform/db/dsn")
+	got, err = resolveDSNWithResolver(dir, "", "", func(ref string) (string, error) {
+		if ref != "secret://platform/db/dsn" {
+			t.Fatalf("unexpected ref=%q", ref)
+		}
+		return "postgres://u:kv-password@h/db", nil
+	})
+	if err != nil || got != "postgres://u:kv-password@h/db" {
+		t.Fatalf("resolved got=%q err=%v", got, err)
+	}
+	t.Setenv("MINICLOUD_DATABASE_URL", "")
 }

@@ -593,27 +593,35 @@ func TestSharedNotifyNtfySSOTransaction(t *testing.T) {
 		t.Fatalf("ntfy sso fragment=%q err=%v", parsed.Fragment, err)
 	}
 	wantTopic := sharedservices.NtfyPersonalTopic(e.ten.UID, aliceUID)
-	if fragment.Get("user") != aliceUID || fragment.Get("topic") != wantTopic || !strings.HasPrefix(fragment.Get("token"), "secret-ntfy-") {
+	firstTicket := fragment.Get("ticket")
+	if fragment.Get("user") != aliceUID || fragment.Get("topic") != wantTopic || firstTicket == "" || fragment.Get("token") != "" {
 		t.Fatalf("ntfy sso fragment=%v", fragment)
 	}
-	firstToken := fragment.Get("token")
+	if strings.Contains(parsed.Fragment, "secret-ntfy-") {
+		t.Fatalf("ntfy sso fragment leaked long-lived token: %q", parsed.Fragment)
+	}
 	if ntfy.tokenCount(aliceUID) != 1 {
 		t.Fatalf("ntfy hidden web token count=%d want 1", ntfy.tokenCount(aliceUID))
 	}
-	// Repeated SSO clicks reuse the same hidden web token.
+	// Each SSO click mints a fresh single-use ticket and replaces the web token.
 	res, location2 := fetch()
-	if res.StatusCode != http.StatusFound || location2 != location {
+	if res.StatusCode != http.StatusFound || location2 == location {
 		t.Fatalf("second ntfy sso status=%d location=%q first=%q", res.StatusCode, location2, location)
+	}
+	parsed2, _ := url.Parse(location2)
+	fragment2, _ := url.ParseQuery(parsed2.Fragment)
+	if fragment2.Get("ticket") == "" || fragment2.Get("ticket") == firstTicket {
+		t.Fatalf("second ntfy sso did not issue a fresh ticket: %q", parsed2.Fragment)
 	}
 	if ntfy.tokenCount(aliceUID) != 1 {
 		t.Fatalf("ntfy hidden web token duplicated: %d", ntfy.tokenCount(aliceUID))
 	}
-	// Unauthorized callers cannot mint a token.
+	// Unauthorized callers cannot mint a ticket.
 	if st, _, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/ntfy/sso", "", nil, nil); st != 401 {
 		t.Fatalf("unauthenticated ntfy sso status=%d", st)
 	}
 	rawAudit := auditRaw(t, e)
-	if strings.Contains(rawAudit, firstToken) {
+	if strings.Contains(rawAudit, "secret-ntfy-") {
 		t.Fatal("audit leaked ntfy web sso token")
 	}
 }

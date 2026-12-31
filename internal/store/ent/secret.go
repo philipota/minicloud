@@ -27,6 +27,8 @@ type Secret struct {
 	Ref string `json:"ref,omitempty"`
 	// Version holds the value of the "version" field.
 	Version int `json:"version,omitempty"`
+	// KeyID holds the value of the "key_id" field.
+	KeyID string `json:"key_id,omitempty"`
 	// Ciphertext holds the value of the "ciphertext" field.
 	Ciphertext []byte `json:"ciphertext,omitempty"`
 	// Nonce holds the value of the "nonce" field.
@@ -45,7 +47,7 @@ func (*Secret) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case secret.FieldID, secret.FieldVersion:
 			values[i] = new(sql.NullInt64)
-		case secret.FieldUID, secret.FieldTenantUID, secret.FieldScopeUID, secret.FieldRef:
+		case secret.FieldUID, secret.FieldTenantUID, secret.FieldScopeUID, secret.FieldRef, secret.FieldKeyID:
 			values[i] = new(sql.NullString)
 		case secret.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -99,6 +101,12 @@ func (_m *Secret) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field version", values[i])
 			} else if value.Valid {
 				_m.Version = int(value.Int64)
+			}
+		case secret.FieldKeyID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field key_id", values[i])
+			} else if value.Valid {
+				_m.KeyID = value.String
 			}
 		case secret.FieldCiphertext:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -168,6 +176,9 @@ func (_m *Secret) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Version))
+	builder.WriteString(", ")
+	builder.WriteString("key_id=")
+	builder.WriteString(_m.KeyID)
 	builder.WriteString(", ")
 	builder.WriteString("ciphertext=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Ciphertext))

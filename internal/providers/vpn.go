@@ -32,7 +32,7 @@ func configureVPNRuntime(sp *simpleProvider) {
 		return
 	}
 	sp.capabilities = []string{"CAP_NET_ADMIN"}
-	sp.prepare = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error) {
+	sp.prepare = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, bindings *[]cloudruntime.SecretBinding, refs map[string]string) (map[string]any, error) {
 		env["PATH"] = "/tmp:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 		env["XTABLES_LOCKFILE"] = "/tmp/xtables.lock"
 		*files = append(*files,

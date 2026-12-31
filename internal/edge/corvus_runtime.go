@@ -179,11 +179,11 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		MemoryMB:               mem,
 		Ports:                  ports,
 		Volumes:                []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
-		Files: []cloudruntime.FileMount{{
-			Path: "/tmp/corvus_setup_token", Content: cfg.SetupToken, Mode: 0o600, Secret: true,
+		SecretBindings: []cloudruntime.SecretBinding{{
+			Name: "corvus-setup-token", Ref: SecretRefCorvusSetupToken, Mode: 0o600, Path: "corvus_setup_token", ReloadMode: "container-restart",
 		}},
 		Env: map[string]string{
-			"CORVUS_SETUP_TOKEN_FILE": "/tmp/corvus_setup_token",
+			"CORVUS_SETUP_TOKEN_FILE": cloudruntime.SecretProjectionMount + "/corvus_setup_token",
 			"CORVUS_ADMIN_LISTEN":     CorvusAdminContainerListen,
 			"CORVUS_HEALTH_LISTEN":    CorvusHealthContainerListen,
 			"CORVUS_ADMIN_HOSTS":      "localhost,127.0.0.1",

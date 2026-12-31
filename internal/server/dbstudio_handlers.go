@@ -86,6 +86,95 @@ func (s *Server) dbstudioGovernanceDSN(ctx context.Context, ten domain.Tenant) s
 	return dbstudio.ResolveGovernanceDSN(ctx, s.deps.Store, s.deps.Secrets, ten.UID)
 }
 
+// rotateDBStudioOIDCSecretRef rotates the value stored under each deployed
+// dbstudio/studio resource's oidcClientSecret secretRef so the Studio container
+// picks up the new secret on its next reconcile. It captures each previous value
+// and returns the affected resources plus a best-effort rollback closure so the
+// caller can restore the previous values if a later step (the OAuth hash update)
+// fails, keeping the projected secret and the OAuth hash from diverging.
+func (s *Server) rotateDBStudioOIDCSecretRef(ctx context.Context, ten domain.Tenant, secret string) ([]domain.Resource, func(), error) {
+	noop := func() {}
+	if s.deps.Store == nil || s.deps.Secrets == nil {
+		return nil, noop, nil
+	}
+	items, err := s.deps.Store.ListResources(ctx, ten.UID, "", "")
+	if err != nil {
+		return nil, noop, err
+	}
+	type rotatedRef struct {
+		ref      string
+		previous []byte
+	}
+	var rotated []rotatedRef
+	var affected []domain.Resource
+	rollback := func() {
+		for _, rr := range rotated {
+			_, _ = s.deps.Secrets.Rotate(ctx, ten.UID, rr.ref, rr.previous)
+		}
+	}
+	for _, res := range items {
+		if res.Provider != "dbstudio" || res.Type != "studio" || res.TenantUID != ten.UID {
+			continue
+		}
+		ref := strings.TrimSpace(res.SecretRefs["oidcClientSecret"])
+		if ref == "" {
+			continue
+		}
+		// Capture the previous value so a failed hash update can be rolled back.
+		// A missing secret means the resource was never applied; nothing to
+		// rotate, and it will be (re)created on the next apply.
+		previous, rerr := s.deps.Secrets.Reveal(ctx, ten.UID, ref)
+		if rerr != nil {
+			continue
+		}
+		if _, err := s.deps.Secrets.Rotate(ctx, ten.UID, ref, []byte(secret)); err != nil {
+			rollback()
+			return nil, noop, err
+		}
+		rotated = append(rotated, rotatedRef{ref: ref, previous: previous})
+		affected = append(affected, res)
+	}
+	return affected, rollback, nil
+}
+
+// reconcileDBStudioResources triggers a re-apply of the given studio resources
+// so their containers pick up the rotated OIDC client secret.
+func (s *Server) reconcileDBStudioResources(ctx context.Context, ten domain.Tenant, actor string, resources []domain.Resource) {
+	if len(resources) == 0 {
+		return
+	}
+	if s.dbstudioReconcileHook != nil {
+		s.dbstudioReconcileHook(ctx, ten, resources)
+		return
+	}
+	s.applyDBStudioResources(ctx, actor, resources)
+}
+
+// updateDBStudioOAuthSecret persists the rotated OAuth hash (overridable in tests).
+func (s *Server) updateDBStudioOAuthSecret(ctx context.Context, tenantUID, clientID, hash string) error {
+	if s.dbstudioOAuthSecretUpdateHook != nil {
+		return s.dbstudioOAuthSecretUpdateHook(ctx, tenantUID, clientID, hash)
+	}
+	return s.deps.Store.UpdateOAuthClientSecret(ctx, tenantUID, clientID, hash)
+}
+
+func (s *Server) applyDBStudioResources(ctx context.Context, actor string, resources []domain.Resource) {
+	if s.deps.Resources == nil || s.deps.Store == nil {
+		return
+	}
+	for _, res := range resources {
+		current, err := s.deps.Store.GetResource(ctx, res.UID)
+		if err != nil {
+			continue
+		}
+		// Bump the resource generation so the controller re-applies it and the
+		// Studio container receives the rotated OIDC_CLIENT_SECRET on apply.
+		if _, _, err := s.deps.Resources.Update(ctx, actor, current, current, false, ""); err != nil {
+			_ = err // best-effort; the periodic reconcile loop retries
+		}
+	}
+}
+
 func (s *Server) openDBStudioPublisher(ctx context.Context, ten domain.Tenant, cfg dbstudio.TenantConfig) (*dbstudio.Publisher, error) {
 	dsn := s.dbstudioGovernanceDSN(ctx, ten)
 	if strings.TrimSpace(dsn) == "" || !cfg.Enabled {
@@ -186,10 +275,21 @@ func (s *Server) handleDBStudioClientSecretRotate(w http.ResponseWriter, r *http
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	if err := s.deps.Store.UpdateOAuthClientSecret(r.Context(), ten.UID, client.ClientID, hash); err != nil {
+	// Rotate the projected oidcClientSecret on every deployed dbstudio/studio
+	// resource, then persist the new OAuth hash. If the hash update fails, the
+	// secret refs are rolled back so the projected secret and the OAuth hash
+	// never diverge.
+	affected, rollback, err := s.rotateDBStudioOIDCSecretRef(r.Context(), ten, secret)
+	if err != nil {
+		writeErr(w, 500, "internal_error", "rotation du secret du studio impossible", nil)
+		return
+	}
+	if err := s.updateDBStudioOAuthSecret(r.Context(), ten.UID, client.ClientID, hash); err != nil {
+		rollback()
 		writeErr(w, 500, "internal_error", "rotation du secret OIDC impossible", nil)
 		return
 	}
+	s.reconcileDBStudioResources(r.Context(), ten, p.UID, affected)
 	s.record(r, p, ten.UID, "", "dbstudio.client_secret.rotate", client.ClientID, "dbstudio", "Succeeded", nil)
 	writeJSON(w, 200, map[string]any{
 		"clientId": client.ClientID, "clientSecret": secret,

@@ -25,17 +25,9 @@ var (
 
 // ValidateSpec compiles the catalog SpecSchema (cached by provider/kind) and
 // validates that spec is a JSON object matching it. Resource types without a
-// schema skip validation for backward compatibility with legacy contracts.
+// schema skip schema validation for backward compatibility with legacy
+// contracts, but literal secret values are rejected for every type.
 func ValidateSpec(rt catalog.ResourceType, spec json.RawMessage) error {
-	rawSchema := bytes.TrimSpace(rt.SpecSchema)
-	if len(rawSchema) == 0 || bytes.Equal(rawSchema, []byte("null")) {
-		return nil
-	}
-	key := rt.Provider + "/" + rt.Kind
-	schema, err := loadSpecSchema(key, string(rawSchema))
-	if err != nil {
-		return fmt.Errorf("spec schema invalide pour %s: %w", key, err)
-	}
 	rawSpec := bytes.TrimSpace(spec)
 	if len(rawSpec) == 0 {
 		rawSpec = []byte("{}")
@@ -46,6 +38,20 @@ func ValidateSpec(rt catalog.ResourceType, spec json.RawMessage) error {
 	}
 	if _, ok := value.(map[string]any); !ok {
 		return errors.New("spec doit être un objet JSON")
+	}
+	// New literal secret values are rejected at plan time (Create/Update); they
+	// must enter through the KeyVault put-secret action and be referenced.
+	if err := RejectLiteralSecretValues(spec); err != nil {
+		return err
+	}
+	rawSchema := bytes.TrimSpace(rt.SpecSchema)
+	if len(rawSchema) == 0 || bytes.Equal(rawSchema, []byte("null")) {
+		return nil
+	}
+	key := rt.Provider + "/" + rt.Kind
+	schema, err := loadSpecSchema(key, string(rawSchema))
+	if err != nil {
+		return fmt.Errorf("spec schema invalide pour %s: %w", key, err)
 	}
 	if err := schema.Validate(value); err != nil {
 		return fmt.Errorf("spec invalide pour %s: %w", key, err)

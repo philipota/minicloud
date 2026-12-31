@@ -129,6 +129,42 @@ func (f JobRunFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, erro
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.JobRunMutation", m)
 }
 
+// The KeyVaultCertificateVersionFunc type is an adapter to allow the use of ordinary
+// function as KeyVaultCertificateVersion mutator.
+type KeyVaultCertificateVersionFunc func(context.Context, *ent.KeyVaultCertificateVersionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f KeyVaultCertificateVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.KeyVaultCertificateVersionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.KeyVaultCertificateVersionMutation", m)
+}
+
+// The KeyVaultKeyVersionFunc type is an adapter to allow the use of ordinary
+// function as KeyVaultKeyVersion mutator.
+type KeyVaultKeyVersionFunc func(context.Context, *ent.KeyVaultKeyVersionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f KeyVaultKeyVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.KeyVaultKeyVersionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.KeyVaultKeyVersionMutation", m)
+}
+
+// The KeyVaultSecretVersionFunc type is an adapter to allow the use of ordinary
+// function as KeyVaultSecretVersion mutator.
+type KeyVaultSecretVersionFunc func(context.Context, *ent.KeyVaultSecretVersionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f KeyVaultSecretVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.KeyVaultSecretVersionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.KeyVaultSecretVersionMutation", m)
+}
+
 // The LeaderLeaseFunc type is an adapter to allow the use of ordinary
 // function as LeaderLease mutator.
 type LeaderLeaseFunc func(context.Context, *ent.LeaderLeaseMutation) (ent.Value, error)

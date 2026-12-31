@@ -103,11 +103,29 @@
     confirmCallback = null;
     confirmState = { open: false, title: "", message: "", confirmLabel: "Supprimer" };
   }
+  let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
+  function cancelClipboardOverwrite() {
+    if (clipboardClearTimer) { clearTimeout(clipboardClearTimer); clipboardClearTimer = null; }
+  }
+  function clearClipboardOverwrite() {
+    if (clipboardClearTimer) {
+      cancelClipboardOverwrite();
+      if (typeof navigator !== "undefined") void navigator.clipboard?.writeText("").catch(() => {});
+    }
+  }
+  function scheduleClipboardOverwrite() {
+    cancelClipboardOverwrite();
+    clipboardClearTimer = setTimeout(() => {
+      clipboardClearTimer = null;
+      if (typeof navigator !== "undefined") void navigator.clipboard?.writeText("").catch(() => {});
+    }, 45000);
+  }
   const secretRequestGuard = new SecretRequestGuard();
   function secretRequestScope(serviceId = "") {
     return {
       tenantUid: app.tenant?.uid || "",
       tenantName: app.tenant?.name || "",
+      subscriptionUid: app.subscription?.uid || "",
       principalUid: app.me?.uid || app.me?.principalUid || app.me?.sub || "",
       routeName: app.route?.name || "",
       routeService: app.route?.service || "",
@@ -134,6 +152,7 @@
     clearOneTimePlatformSecrets();
   }
   function purgeSecrets() {
+    clearClipboardOverwrite();
     invalidateOneTimePlatformSecrets();
     app.reveal = {};
     app.issuedCredential = null;
@@ -150,14 +169,15 @@
     app.settingsDoc = null;
   }
   function resetSessionState(overrides: Record<string, any> = {}) {
+    clearClipboardOverwrite();
     secretRequestGuard.invalidate();
+    invalidateCache();
     const fresh = { ...initialAppState(), loading: false, ...overrides };
     for (const key of Object.keys(app)) {
       if (!(key in fresh)) delete app[key];
     }
     Object.assign(app, fresh);
     resetConfirmState();
-    try { sessionStorage.removeItem("minicloud_token"); } catch { /* stockage indisponible */ }
   }
   const api = new PortalApi({
     getToken: () => app.bearer,
@@ -688,11 +708,9 @@
         const data = await response.json();
         if (!response.ok) throw new Error(data?.error?.message || "Identifiants invalides");
         app.bearer = data.access_token || data.token;
-        sessionStorage.setItem("minicloud_token", app.bearer);
-        app.clientSecret = "";
         await actions.refreshAll();
       } catch (e: any) { app.loginError = e.message || String(e); }
-      finally { app.busy = false; }
+      finally { app.clientSecret = ""; app.busy = false; }
     },
     async changePassword(currentPassword: string, newPassword: string) {
       clearError(); app.notice = "";
@@ -731,7 +749,12 @@
     async logout(note = "Déconnecté.") {
       clearError();
       app.notice = "";
-      if (!app.bearer && app.csrf) {
+      if (app.bearer) {
+        try {
+          await fetch("/api/v1/auth/token/revoke", { method: "POST", headers: { Authorization: `Bearer ${app.bearer}` } });
+        } catch { /* le jeton reste effacé côté client */ }
+      }
+      if (app.csrf) {
         try {
           const response = await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf: app.csrf }).toString() });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -746,9 +769,9 @@
       if (typeof window !== "undefined") replaceState("/", {});
     },
     async refreshAll() {
-      invalidateOneTimePlatformSecrets();
-      app.loading = true; clearError();
+      purgeSecrets();
       invalidateCache();
+      app.loading = true; clearError();
       try {
         const meResponse = await fetch("/api/v1/me", { headers: app.bearer ? { Authorization: `Bearer ${app.bearer}` } : {} });
         if (!meResponse.ok) {
@@ -861,12 +884,17 @@
     async loadVPNPeerConfig(peerId: string) {
       if (!app.tenant) return null;
       clearError();
+      const scope = captureSecretRequest("vpn");
       try {
         const t = encodeURIComponent(app.tenant.name);
         const out = await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers/${encodeURIComponent(peerId)}/config`);
+        if (!secretRequestIsCurrent(scope, "vpn")) return null;
         app.vpnPeerConfig = out;
         return out;
-      } catch (e: any) { app.vpnPeerConfig = null; setError(e); return null; }
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "vpn")) return null;
+        app.vpnPeerConfig = null; setError(e); return null;
+      }
     },
     async revokeVPNPeer(peerId: string) {
       if (!app.tenant) return;
@@ -886,6 +914,7 @@
       actions.askConfirm("Révoquer le pair VPN", `Révoquer l'accès WireGuard ${label} ? La clé privée ne sera plus valide.`, async () => { await actions.revokeVPNPeer(peer.id); }, "Révoquer");
     },
     clearVPNPeerConfig() { app.vpnPeerConfig = null; },
+    clearIssuedCredential() { app.issuedCredential = null; },
     async downloadVPNPeerConfig() {
       const peerConfig = app.vpnPeerConfig;
       if (!peerConfig?.config) {
@@ -936,12 +965,17 @@
     async loadSharedMeeting(uid: string) {
       if (!app.tenant || !uid) return null;
       clearError();
+      const scope = captureSecretRequest("meet");
       try {
         const t = encodeURIComponent(app.tenant.name);
         const meeting = await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
+        if (!secretRequestIsCurrent(scope, "meet")) return null;
         app.selectedMeeting = meeting;
         return meeting;
-      } catch (e: any) { app.selectedMeeting = null; setError(e); return null; }
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "meet")) return null;
+        app.selectedMeeting = null; setError(e); return null;
+      }
     },
     async updateSharedMeeting(uid: string, input: any) {
       if (!app.tenant || !uid) return null;
@@ -1486,14 +1520,20 @@
       if (!next || app.subscription?.uid === uid) return;
       app.subscription = next;
       app.resourceProjectFilter = ""; app.resourceGroupFilter = "";
+      purgeSecrets();
+      invalidateCache();
       await actions.refreshAll();
     },
     submitGlobalSearch(query: string) {
       app.globalQuery = query;
       navigatePath(query.trim() ? `/resources?q=${encodeURIComponent(query.trim())}` : "/resources");
     },
-    async copy(value: string, label: string) {
-      try { await navigator.clipboard.writeText(value); app.notice = `${label} copié`; } catch { setError("Copie impossible dans ce navigateur"); }
+    async copy(value: string, label: string, secret = false) {
+      try {
+        await navigator.clipboard.writeText(value);
+        app.notice = `${label} copié`;
+        if (secret) scheduleClipboardOverwrite();
+      } catch { setError("Copie impossible dans ce navigateur"); }
     },
     async searchResources(query = app.resourceQuery, type = app.resourceTypeFilter, options: { debounce?: boolean } = {}) {
       const nextQuery = String(query ?? "");
@@ -1632,13 +1672,18 @@
     async issueDatabaseCredential(r: any, user: string, ttlSeconds: number) {
       if (!r || !user.trim()) return null;
       app.busy = true; clearError(); app.notice = "";
+      const scope = captureSecretRequest();
       try {
         const out = await api.post(resourcePath(r) + "/credentials:issue", { user: user.trim(), ttlSeconds });
+        if (!secretRequestIsCurrent(scope)) return null;
         app.issuedCredential = out;
         app.notice = `Credential court émis pour ${out?.lease?.username || user.trim()} (mot de passe affiché une seule fois)`;
         await actions.loadResourceCredentials(r);
         return out;
-      } catch (e: any) { setError(e); return null; }
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope)) return null;
+        setError(e); return null;
+      }
       finally { app.busy = false; }
     },
     async revokeDatabaseCredential(r: any, leaseUid: string) {
@@ -1693,10 +1738,14 @@
     },
     async revealSecret(r: any, secret: string) {
       clearError();
+      const scope = captureSecretRequest();
       try {
         const out = await api.post(resourcePath(r) + `/secrets/${encodeURIComponent(secret)}/reveal`);
+        if (!secretRequestIsCurrent(scope)) return;
         app.reveal = { ...app.reveal, [r.uid + ":" + secret]: out.value };
-      } catch (e: any) { setError(e); }
+      } catch (e: any) {
+        if (secretRequestIsCurrent(scope)) setError(e);
+      }
     },
     hideSecret(key: string) {
       const next = { ...app.reveal };
@@ -1975,13 +2024,18 @@
     },
     async createApplication(data: any) {
       app.busy = true; clearError(); app.notice = ""; app.createdApplication = null;
+      const scope = captureSecretRequest();
       try {
         const out = await api.post(`${base()}/applications`, data);
+        if (!secretRequestIsCurrent(scope)) return false;
         app.createdApplication = { ...out.application, clientSecret: out.clientSecret || "" };
         await reloadApplications();
         app.notice = `Application ${out.application.name} enregistrée`;
         return true;
-      } catch (e: any) { setError(e); return false; }
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope)) return false;
+        setError(e); return false;
+      }
       finally { app.busy = false; }
     },
     confirmDeleteApplication(client: any, onDone?: () => void) {
@@ -1999,13 +2053,18 @@
     },
     async rotateApplicationSecret(client: any) {
       app.busy = true; clearError(); app.notice = "";
+      const scope = captureSecretRequest();
       try {
         const out = await api.post(`${base()}/applications/${encodeURIComponent(client.clientId)}/secret`);
+        if (!secretRequestIsCurrent(scope)) return false;
         app.createdApplication = { ...client, clientSecret: out.clientSecret };
         app.notice = `Nouveau secret généré pour ${client.name}`;
         if (app.selectedApplication) await actions.loadApplication(client.clientId);
         return true;
-      } catch (e: any) { setError(e); return false; }
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope)) return false;
+        setError(e); return false;
+      }
       finally { app.busy = false; }
     },
     openApplication(clientId: string) { navigatePath(`/identity/applications/${encodeURIComponent(clientId)}`); },
@@ -2338,15 +2397,10 @@
   const ctrl = { app, actions, api };
 
   onMount(() => {
-    app.bearer = sessionStorage.getItem("minicloud_token") || "";
     if (new URLSearchParams(window.location.search).get("auth") === "unconfigured") app.loginNote = "Aucun tenant n'est encore initialisé.";
     const onPop = () => { if (app.me) void actions.applyLocation().catch((e: any) => { setError(e); }); };
     window.addEventListener("popstate", onPop);
-    if (app.bearer) {
-      void actions.refreshAll();
-    } else {
-      fetch("/api/v1/me").then(async (res) => { if (res.ok) await actions.refreshAll(); else app.loading = false; }).catch(() => { app.loading = false; });
-    }
+    fetch("/api/v1/me").then(async (res) => { if (res.ok) await actions.refreshAll(); else app.loading = false; }).catch(() => { app.loading = false; });
     return () => window.removeEventListener("popstate", onPop);
   });
 </script>

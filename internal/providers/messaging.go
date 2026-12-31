@@ -15,8 +15,12 @@ import (
 var messagingNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/*-]{0,127}$`)
 
 type messagingPrincipalDecl struct {
-	Name           string          `json:"name"`
-	PasswordSecret string          `json:"passwordSecret,omitempty"`
+	Name           string `json:"name"`
+	PasswordSecret string `json:"passwordSecret,omitempty"`
+	// CredentialMode is the optional credential policy. Only "static" (default)
+	// is reconciled by this provider; "lease" maps to the MSI token gateway
+	// (short-lived) and is rejected here to avoid a long-lived app password.
+	CredentialMode string          `json:"credentialMode,omitempty"`
 	Permissions    json.RawMessage `json:"permissions,omitempty"`
 	Addresses      []string        `json:"addresses,omitempty"`
 	Queues         []string        `json:"queues,omitempty"`
@@ -146,10 +150,16 @@ func parseMessagingSpec(raw json.RawMessage) (messagingSpec, []messagingDestinat
 		if err := validateMessagingName("utilisateur", user.Name); err != nil {
 			return spec, nil, nil, nil, err
 		}
+		if err := validateStaticCredentialMode(user.CredentialMode); err != nil {
+			return spec, nil, nil, nil, fmt.Errorf("utilisateur messaging %q: %w", user.Name, err)
+		}
 	}
 	for _, client := range spec.Clients {
 		if err := validateMessagingName("client", client.Name); err != nil {
 			return spec, nil, nil, nil, err
+		}
+		if err := validateStaticCredentialMode(client.CredentialMode); err != nil {
+			return spec, nil, nil, nil, fmt.Errorf("client messaging %q: %w", client.Name, err)
 		}
 	}
 	addresses, err := parseMessagingDestinations(spec.Addresses)

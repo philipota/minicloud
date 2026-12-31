@@ -171,6 +171,20 @@ type vpnTestEnv struct {
 	readerPath string
 }
 
+// wireGuardPrivateKeyFromConfig extracts the base64 private key from a rendered
+// WireGuard config for tests.
+func wireGuardPrivateKeyFromConfig(t *testing.T, config string) string {
+	t.Helper()
+	for _, line := range strings.Split(config, "\n") {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "PrivateKey = "); ok {
+			return v
+		}
+	}
+	t.Fatalf("config has no PrivateKey line: %s", config)
+	return ""
+}
+
 func newVPNTestEnv(t *testing.T) *vpnTestEnv {
 	t.Helper()
 	e := newEnv(t)
@@ -227,10 +241,13 @@ func TestSharedVPNPeerSelfServiceIsolationAndNoSecretLeak(t *testing.T) {
 		t.Fatalf("owner create=%d %v", st, created)
 	}
 	peerID := created["id"].(string)
-	privateKey, _ := created["privateKey"].(string)
 	config, _ := created["config"].(string)
-	if peerID == "" || privateKey == "" || !strings.HasPrefix(config, "[Interface]") {
+	if peerID == "" || !strings.HasPrefix(config, "[Interface]") {
 		t.Fatalf("create response missing config: %v", created)
+	}
+	privateKey := wireGuardPrivateKeyFromConfig(t, config)
+	if alias, _ := created["privateKey"].(string); alias != privateKey {
+		t.Fatalf("create privateKey alias %q diverges from config key %q", alias, privateKey)
 	}
 	if err := sharedservices.ValidateWireGuardKey(privateKey); err != nil {
 		t.Fatalf("invalid private key: %v", err)
@@ -242,11 +259,14 @@ func TestSharedVPNPeerSelfServiceIsolationAndNoSecretLeak(t *testing.T) {
 	if st, body, _ := env.do("POST", peersPath, env.ownerToken, map[string]any{"name": "second"}, nil); st != 429 {
 		t.Fatalf("quota create=%d %v", st, body)
 	}
-	// The dedicated config endpoint serves the same config to the owner.
+	// The dedicated config endpoint serves the same config and alias to the owner.
 	configPath := peersPath + "/" + peerID + "/config"
 	st, configBody, _ := env.do("GET", configPath, env.ownerToken, nil, nil)
-	if st != 200 || configBody["config"] != config || configBody["privateKey"] != privateKey {
+	if st != 200 || configBody["config"] != config {
 		t.Fatalf("owner config=%d %v", st, configBody)
+	}
+	if configBody["privateKey"] != privateKey {
+		t.Fatalf("config privateKey alias=%v want %q", configBody["privateKey"], privateKey)
 	}
 	// Listing returns only non-sensitive summaries, never private key/config.
 	st, list, _ := env.do("GET", peersPath, env.ownerToken, nil, nil)
@@ -258,7 +278,7 @@ func TestSharedVPNPeerSelfServiceIsolationAndNoSecretLeak(t *testing.T) {
 		t.Fatalf("owner list items=%v", list)
 	}
 	rawList := mustJSON(list)
-	for _, forbidden := range []string{privateKey, "[Interface]", "privateKey", "config", "MALICIOUS"} {
+	for _, forbidden := range []string{privateKey, "[Interface]", "PrivateKey", "privateKey", "config", "MALICIOUS"} {
 		if strings.Contains(rawList, forbidden) {
 			t.Fatalf("list leaked %q: %s", forbidden, rawList)
 		}
@@ -283,7 +303,7 @@ func TestSharedVPNPeerSelfServiceIsolationAndNoSecretLeak(t *testing.T) {
 		t.Fatalf("bob create=%d %v", st, bobCreated)
 	}
 	bobPeerID := bobCreated["id"].(string)
-	if st, body, _ := env.do("GET", peersPath+"/"+bobPeerID+"/config", env.bobToken, nil, nil); st != 200 || body["privateKey"] == "" {
+	if st, body, _ := env.do("GET", peersPath+"/"+bobPeerID+"/config", env.bobToken, nil, nil); st != 200 || body["config"] == "" {
 		t.Fatalf("bob own config=%d %v", st, body)
 	}
 	if st, _, _ := env.do("GET", peersPath+"/"+bobPeerID+"/config", env.ownerToken, nil, nil); st != 404 {
@@ -304,7 +324,7 @@ func TestSharedVPNPeerSelfServiceIsolationAndNoSecretLeak(t *testing.T) {
 	}
 	// Audit events never contain private keys, config, room-style secrets or JWT secrets.
 	rawAudit := auditRaw(t, env.testEnv)
-	for _, forbidden := range []string{privateKey, "[Interface]", "vpn-admin-secret", "BACKEND_MALICIOUS"} {
+	for _, forbidden := range []string{privateKey, "[Interface]", "PrivateKey", "vpn-admin-secret", "BACKEND_MALICIOUS"} {
 		if strings.Contains(rawAudit, forbidden) {
 			t.Fatalf("audit leaked %q: %s", forbidden, rawAudit)
 		}
@@ -351,7 +371,7 @@ func TestSharedVPNPeerConfigPersistsAcrossRestartAndFallback(t *testing.T) {
 	}
 	peerID := created["id"].(string)
 	config := created["config"].(string)
-	privateKey := created["privateKey"].(string)
+	privateKey := wireGuardPrivateKeyFromConfig(t, config)
 	configPath := peersPath + "/" + peerID + "/config"
 
 	// Simulate a full server restart with fresh in-memory state but the same
@@ -379,8 +399,11 @@ func TestSharedVPNPeerConfigPersistsAcrossRestartAndFallback(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&restarted); err != nil {
 		t.Fatal(err)
 	}
-	if restarted["config"] != config || restarted["privateKey"] != privateKey {
+	if restarted["config"] != config {
 		t.Fatalf("restart config mismatch: %v", restarted)
+	}
+	if restarted["privateKey"] != privateKey {
+		t.Fatalf("restart privateKey alias=%v want %q", restarted["privateKey"], privateKey)
 	}
 	// The persisted payload is encrypted and never contains plaintext material.
 	secretsList := auditRaw(t, env.testEnv)
@@ -405,8 +428,8 @@ func TestSharedVPNPeerConfigPersistsAcrossRestartAndFallback(t *testing.T) {
 		t.Fatalf("config after revoke and restart=%d", res2.StatusCode)
 	}
 
-	// Fallback: without the encrypted secret service, the in-memory cache still
-	// serves the configuration created in the current process.
+	// Without the encrypted secret service, the re-fetch cannot reveal the
+	// configuration and returns 404: no plaintext cache remains in process.
 	fallbackEnv := newVPNTestEnv(t)
 	fallbackEnv.srv.deps.Secrets = nil
 	st, fallbackCreated, _ := fallbackEnv.do("POST", fallbackEnv.readerPath, fallbackEnv.ownerToken, map[string]any{"name": "fallback"}, nil)
@@ -414,9 +437,8 @@ func TestSharedVPNPeerConfigPersistsAcrossRestartAndFallback(t *testing.T) {
 		t.Fatalf("fallback create=%d %v", st, fallbackCreated)
 	}
 	fallbackPeerID := fallbackCreated["id"].(string)
-	st, fallbackConfig, _ := fallbackEnv.do("GET", fallbackEnv.readerPath+"/"+fallbackPeerID+"/config", fallbackEnv.ownerToken, nil, nil)
-	if st != 200 || fallbackConfig["privateKey"] == "" {
-		t.Fatalf("fallback config=%d %v", st, fallbackConfig)
+	if st, _, _ := fallbackEnv.do("GET", fallbackEnv.readerPath+"/"+fallbackPeerID+"/config", fallbackEnv.ownerToken, nil, nil); st != http.StatusNotFound {
+		t.Fatalf("fallback config without secret service=%d", st)
 	}
 }
 

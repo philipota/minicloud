@@ -233,8 +233,17 @@ func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testi
 			content = f.Content
 		}
 	}
-	if content != string(setupToken) {
-		t.Fatalf("deployed secret file does not match KeyVault setup token")
+	if content != "" {
+		t.Fatalf("setup token must not be a plain file mount: %q", content)
+	}
+	foundBinding := false
+	for _, b := range spec.SecretBindings {
+		if b.Path == "corvus_setup_token" && b.Ref == SecretRefCorvusSetupToken {
+			foundBinding = true
+		}
+	}
+	if !foundBinding {
+		t.Fatalf("deployed spec must reference the KeyVault setup token via a projected binding: %+v", spec.SecretBindings)
 	}
 	// Second bootstrap is idempotent: no restart/redeploy while running with same fingerprint.
 	res2, err := mgr.Bootstrap(ctx)

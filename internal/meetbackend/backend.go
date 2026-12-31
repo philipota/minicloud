@@ -454,6 +454,14 @@ func (b *Backend) revokeRoom(room string) error {
 	if b.state.Revoked == nil {
 		b.state.Revoked = map[string]time.Time{}
 	}
+	// Scrub the room password from the persisted policy while keeping the
+	// revocation tombstone so an already-revoked room can never hand its
+	// password back out to Prosody.
+	if policy, ok := b.state.Rooms[room]; ok {
+		policy.Password = ""
+		policy.RequiresPassword = false
+		b.state.Rooms[room] = policy
+	}
 	b.state.Revoked[room] = b.now()
 	return b.saveStateLocked()
 }
@@ -878,6 +886,8 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
 }

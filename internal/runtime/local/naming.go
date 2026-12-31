@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -16,7 +17,27 @@ import (
 const (
 	localRuntimeName = "local-systemd-podman"
 	maxSecretNameLen = 200
+	// secretProjectionMount is the in-container read-only mount point where the
+	// secret-sync sidecar projects file-secret bindings for the workload.
+	secretProjectionMount = cloudruntime.SecretProjectionMount
+	// secretSyncConfigMount is the in-container read-only path of the
+	// secret-sync sidecar configuration JSON (refs/paths/modes/identity URLs,
+	// never a secret value).
+	secretSyncConfigMount = "/run/minicloud/secret-sync/config.json"
 )
+
+// projectionDirFor returns the host directory that the secret-sync sidecar
+// writes read-write and the workload mounts read-only. It is dedicated per
+// resource and mode 0700.
+func projectionDirFor(stateDir, uid string) string {
+	return filepath.Join(stateDir, "runtime", uid, "secret-projection")
+}
+
+// secretSyncConfigPathFor returns the host path of the read-only secret-sync
+// sidecar configuration JSON (mode 0600, no secret values).
+func secretSyncConfigPathFor(stateDir, uid string) string {
+	return filepath.Join(stateDir, "runtime", uid, "secret-sync.json")
+}
 
 var (
 	uidRE        = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
@@ -55,6 +76,7 @@ type deploymentNames struct {
 	App          string
 	MSI          string
 	TLS          string
+	SecretSync   string
 	Unit         string
 	DirSlug      string
 	ServiceType  string
@@ -100,7 +122,7 @@ func deploymentNamesFor(spec cloudruntime.ServiceSpec) deploymentNames {
 		base := "minicloud-" + uid
 		return deploymentNames{
 			Legacy: true, UID: uid, Base: base, App: base, Pod: base + "-pod", Infra: base + "-infra",
-			MSI: base + "-msi", TLS: base + "-tls", Unit: base + ".service", SecretPrefix: uid,
+			MSI: base + "-msi", TLS: base + "-tls", SecretSync: base + "-secret-sync", Unit: base + ".service", SecretPrefix: uid,
 		}
 	}
 	serviceType := sanitizeSegment(spec.ServiceType, 12)
@@ -132,7 +154,7 @@ func deploymentNamesFor(spec cloudruntime.ServiceSpec) deploymentNames {
 	base := "minicloud-" + serviceType + "-" + tenant + "-" + slug
 	return deploymentNames{
 		UID: uid, Base: base, App: base, Pod: base + "-pod", Infra: base + "-infra", MSI: base + "-msi",
-		TLS: base + "-tls", Unit: base + ".service", DirSlug: slug,
+		TLS: base + "-tls", SecretSync: base + "-secret-sync", Unit: base + ".service", DirSlug: slug,
 		ServiceType: serviceType, Tenant: tenant, Service: service, Instance: instance,
 		SecretPrefix: base,
 	}
@@ -267,6 +289,9 @@ func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 		if err := validateMountTarget("chemin de fichier", f.Path); err != nil {
 			return err
 		}
+		if f.Secret {
+			return fmt.Errorf("fichier secret %q: les secrets fichiers doivent passer par SecretBinding (projection secret-sync), pas FileMount.Secret", f.Path)
+		}
 	}
 	validateVolumes := func(volumes []cloudruntime.Volume) error {
 		for _, v := range volumes {
@@ -290,6 +315,9 @@ func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 			if err := validateMountTarget("chemin de fichier sidecar", f.Path); err != nil {
 				return fmt.Errorf("sidecar %s: %w", sidecar.Name, err)
 			}
+			if f.Secret {
+				return fmt.Errorf("sidecar %s: fichier secret %q: les secrets fichiers doivent passer par SecretBinding (projection secret-sync), pas FileMount.Secret", sidecar.Name, f.Path)
+			}
 		}
 	}
 	for _, p := range spec.Ports {
@@ -306,7 +334,33 @@ func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 			return fmt.Errorf("capacité invalide: %q", cap)
 		}
 	}
+	// A pod with projected file bindings must carry a complete secret-sync
+	// identity/endpoints; failing here (instead of at the pod's ExecStartPre)
+	// makes a provider omission a clear plan/apply error.
+	if hasProjectionBindings(spec) {
+		if spec.SecretProjection == nil {
+			return fmt.Errorf("ressource %s: des SecretBindings sont déclarés mais SecretProjection est absent (identité/endpoints de projection requis)", spec.ResourceUID)
+		}
+		proj := spec.SecretProjection
+		if strings.TrimSpace(proj.TokenURL) == "" || strings.TrimSpace(proj.VaultURL) == "" || strings.TrimSpace(proj.ClientID) == "" {
+			return fmt.Errorf("ressource %s: SecretProjection incomplet (tokenUrl/vaultUrl/clientId requis)", spec.ResourceUID)
+		}
+	}
 	return nil
+}
+
+// hasProjectionBindings reports whether a spec declares any projected file
+// binding on the application container or a sidecar.
+func hasProjectionBindings(spec cloudruntime.ServiceSpec) bool {
+	if len(spec.SecretBindings) > 0 {
+		return true
+	}
+	for _, sc := range spec.Sidecars {
+		if len(sc.SecretBindings) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret {
@@ -315,27 +369,16 @@ func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret 
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	plan := make([]plannedSecret, 0, len(keys)+len(spec.Files))
+	plan := make([]plannedSecret, 0, len(keys))
 	for _, key := range keys {
 		plan = append(plan, plannedSecret{
 			Name: secretName(uid, "env", key), Kind: "env", ID: key,
 			Value: spec.SecretEnv[key], Target: key, Scope: "app",
 		})
 	}
-	for i, f := range spec.Files {
-		if !f.Secret || (spec.NativeTLS && isLiveTLSFile(nativeTLSContainerDir(spec), f.Path)) {
-			continue
-		}
-		mode := os.FileMode(f.Mode)
-		if mode == 0 {
-			mode = 0o600
-		}
-		id := strconv.Itoa(i)
-		plan = append(plan, plannedSecret{
-			Name: secretName(uid, "file", id), Kind: "file", ID: id,
-			Value: f.Content, Target: f.Path, Mode: mode, Scope: "app",
-		})
-	}
+	// File secrets are no longer delivered as Podman secrets: every projected
+	// file secret must be declared as a SecretBinding and written by the
+	// secret-sync sidecar. Only env-only secrets (Podman type=env) remain here.
 	for _, sidecar := range spec.Sidecars {
 		sidecarKeys := make([]string, 0, len(sidecar.SecretEnv))
 		for key := range sidecar.SecretEnv {
@@ -346,20 +389,6 @@ func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret 
 			plan = append(plan, plannedSecret{
 				Name: secretName(uid, "sidecar-"+sidecar.Name+"-env", key), Kind: "env", ID: key,
 				Value: sidecar.SecretEnv[key], Target: key, Scope: "sidecar:" + sidecar.Name,
-			})
-		}
-		for i, f := range sidecar.Files {
-			if !f.Secret {
-				continue
-			}
-			mode := os.FileMode(f.Mode)
-			if mode == 0 {
-				mode = 0o600
-			}
-			id := strconv.Itoa(i)
-			plan = append(plan, plannedSecret{
-				Name: secretName(uid, "sidecar-"+sidecar.Name+"-file", id), Kind: "file", ID: id,
-				Value: f.Content, Target: f.Path, Mode: mode, Scope: "sidecar:" + sidecar.Name,
 			})
 		}
 	}

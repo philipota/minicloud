@@ -36,6 +36,77 @@ func resolveNotifyAdminSecrets(ctx context.Context, cfg *sharedservices.RuntimeC
 	return nil
 }
 
+// resolveSharedServiceSecretRefs resolves explicit secret:// KeyVault
+// references for every shared-service bearer/JWT token and admin password
+// field. Only explicit references are resolved: a bare value is treated as a
+// literal secret and never triggers a cross-tenant name scan, so a token name
+// can never be confused with a secret name in another tenant. Values that are
+// not explicit references are left untouched.
+func resolveSharedServiceSecretRefs(ctx context.Context, cfg *sharedservices.RuntimeConfig, st *store.Store, secretStore vpnbackend.PlatformSecretStore) error {
+	if secretStore == nil {
+		return nil
+	}
+	type field struct {
+		service string
+		get     func() string
+		set     func(string)
+	}
+	fields := []field{
+		{"chat", func() string { return cfg.Chat.HTTP.BearerToken }, func(v string) { cfg.Chat.HTTP.BearerToken = v }},
+		{"drive", func() string { return cfg.Drive.HTTP.BearerToken }, func(v string) { cfg.Drive.HTTP.BearerToken = v }},
+		{"meet", func() string { return cfg.Meet.HTTP.BearerToken }, func(v string) { cfg.Meet.HTTP.BearerToken = v }},
+		{"meet", func() string { return cfg.Meet.JWTSecret }, func(v string) { cfg.Meet.JWTSecret = v }},
+		{"git", func() string { return cfg.Git.HTTP.BearerToken }, func(v string) { cfg.Git.HTTP.BearerToken = v }},
+		{"vpn", func() string { return cfg.VPN.HTTP.BearerToken }, func(v string) { cfg.VPN.HTTP.BearerToken = v }},
+		{"gotify", func() string { return cfg.Gotify.AdminPassword }, func(v string) { cfg.Gotify.AdminPassword = v }},
+		{"ntfy", func() string { return cfg.Ntfy.AdminPassword }, func(v string) { cfg.Ntfy.AdminPassword = v }},
+	}
+	for _, f := range fields {
+		value := strings.TrimSpace(f.get())
+		if value == "" || !strings.HasPrefix(value, "secret://") {
+			continue
+		}
+		resolved, err := resolveExplicitSecretRef(ctx, value, st, secretStore)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.service, err)
+		}
+		f.set(resolved)
+	}
+	return nil
+}
+
+// resolveExplicitSecretRef resolves an explicit secret:// KeyVault reference
+// without scanning tenant KeyVault names. Non-reference values are returned
+// unchanged. Secret values are never embedded in errors.
+func resolveExplicitSecretRef(ctx context.Context, ref string, st *store.Store, secretStore vpnbackend.PlatformSecretStore) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if !strings.HasPrefix(ref, "secret://") {
+		return ref, nil
+	}
+	if st != nil {
+		if sec, err := st.GetSecret(ctx, ref); err == nil {
+			raw, rerr := secretStore.Reveal(ctx, sec.TenantUID, ref)
+			if rerr != nil {
+				return "", errors.New("secret de service illisible")
+			}
+			if value := strings.TrimSpace(string(raw)); value != "" {
+				return value, nil
+			}
+			return "", errors.New("secret de service vide")
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return "", errors.New("lecture du secret de service impossible")
+		}
+	}
+	raw, err := secretStore.Reveal(ctx, "", ref)
+	if err != nil {
+		return "", errors.New("secret de service introuvable")
+	}
+	if value := strings.TrimSpace(string(raw)); value != "" {
+		return value, nil
+	}
+	return "", errors.New("secret de service vide")
+}
+
 func resolveDeploymentSecret(ctx context.Context, name string, st *store.Store, secretStore vpnbackend.PlatformSecretStore) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {

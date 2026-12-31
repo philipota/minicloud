@@ -10,6 +10,7 @@ import (
 var sharedServiceEnvKeys = []string{
 	"MINICLOUD_CHAT_BACKEND_URL",
 	"MINICLOUD_CHAT_BEARER_TOKEN",
+	"MINICLOUD_CHAT_BEARER_TOKEN_FILE",
 	"MINICLOUD_CHAT_CA_PEM",
 	"MINICLOUD_CHAT_CA_FILE",
 	"MINICLOUD_CHAT_DOMAIN",
@@ -21,9 +22,11 @@ var sharedServiceEnvKeys = []string{
 	"MINICLOUD_CHAT_RESOURCE_UID",
 	"MINICLOUD_DRIVE_BACKEND_URL",
 	"MINICLOUD_DRIVE_BEARER_TOKEN",
+	"MINICLOUD_DRIVE_BEARER_TOKEN_FILE",
 	"MINICLOUD_DRIVE_CA_PEM",
 	"MINICLOUD_MEET_BACKEND_URL",
 	"MINICLOUD_MEET_BEARER_TOKEN",
+	"MINICLOUD_MEET_BEARER_TOKEN_FILE",
 	"MINICLOUD_MEET_CA_PEM",
 	"MINICLOUD_MEET_CA_FILE",
 	"MINICLOUD_MEET_MAX_PARTICIPANTS",
@@ -34,6 +37,7 @@ var sharedServiceEnvKeys = []string{
 	"MINICLOUD_MEET_ISSUER",
 	"MINICLOUD_MEET_DOMAIN",
 	"MINICLOUD_MEET_JWT_SECRET",
+	"MINICLOUD_MEET_JWT_SECRET_FILE",
 	"MINICLOUD_MEET_PUBLIC_URL",
 	"MINICLOUD_GOTIFY_BACKEND_URL",
 	"MINICLOUD_GOTIFY_CA_PEM",
@@ -53,6 +57,7 @@ var sharedServiceEnvKeys = []string{
 	"MINICLOUD_NTFY_PUBLIC_URL",
 	"MINICLOUD_VPN_BACKEND_URL",
 	"MINICLOUD_VPN_BEARER_TOKEN",
+	"MINICLOUD_VPN_BEARER_TOKEN_FILE",
 	"MINICLOUD_VPN_CA_PEM",
 	"MINICLOUD_VPN_ENDPOINT",
 	"MINICLOUD_VPN_SERVER_PUBLIC_KEY",
@@ -60,6 +65,10 @@ var sharedServiceEnvKeys = []string{
 	"MINICLOUD_VPN_ALLOWED_IPS",
 	"MINICLOUD_VPN_MAX_PEERS",
 	"MINICLOUD_VPN_KEEPALIVE",
+	"MINICLOUD_GIT_BACKEND_URL",
+	"MINICLOUD_GIT_BEARER_TOKEN",
+	"MINICLOUD_GIT_BEARER_TOKEN_FILE",
+	"MINICLOUD_GIT_CA_PEM",
 }
 
 func clearSharedServiceEnv(t *testing.T) {
@@ -162,6 +171,35 @@ func TestRuntimeFromEnvConfiguresNotifyAdaptersAndPasswordFile(t *testing.T) {
 	gotifyAdapter, ok := rt.Adapter(ServiceGotify)
 	if !ok || gotifyAdapter.(*GotifyAdapter).PublicURL() != "https://gotify.example.test" {
 		t.Fatalf("gotify adapter=%+v ok=%v", gotifyAdapter, ok)
+	}
+}
+
+func TestRuntimeFromEnvReadsBearerTokenAndJWTSecretFromFiles(t *testing.T) {
+	clearSharedServiceEnv(t)
+	dir := t.TempDir()
+	chatToken := filepath.Join(dir, "chat.token")
+	meetJWT := filepath.Join(dir, "meet.jwt")
+	if err := os.WriteFile(chatToken, []byte("chat-file-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(meetJWT, []byte("meet-file-jwt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_CHAT_BACKEND_URL", "https://chat.example.test")
+	t.Setenv("MINICLOUD_CHAT_BEARER_TOKEN_FILE", chatToken)
+	t.Setenv("MINICLOUD_CHAT_DOMAIN", "chat.example.test")
+	t.Setenv("MINICLOUD_CHAT_PUBLIC_URL", "https://chat.example.test")
+	t.Setenv("MINICLOUD_MEET_BACKEND_URL", "https://meet.example.test")
+	t.Setenv("MINICLOUD_MEET_JWT_SECRET_FILE", meetJWT)
+	t.Setenv("MINICLOUD_MEET_DOMAIN", "meet.example.test")
+	t.Setenv("MINICLOUD_MEET_PUBLIC_URL", "https://meet.example.test")
+
+	cfg := RuntimeConfigFromEnv()
+	if cfg.Chat.HTTP.BearerToken != "chat-file-token" {
+		t.Fatalf("chat bearer token from file=%q", cfg.Chat.HTTP.BearerToken)
+	}
+	if cfg.Meet.JWTSecret != "meet-file-jwt" {
+		t.Fatalf("meet jwt secret from file=%q", cfg.Meet.JWTSecret)
 	}
 }
 

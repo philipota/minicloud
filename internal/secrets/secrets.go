@@ -9,15 +9,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"time"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
 )
 
+// Service encrypts secret values with a versioned master-key keyring and binds
+// each ciphertext to its tenant, ref and version via AAD so a record cannot be
+// replayed under another identity.
 type Service struct {
 	store *store.Store
-	key   [32]byte
+	kr    *Keyring
+	mu    sync.RWMutex
 }
 
 func LoadOrCreateKey(path string) ([]byte, error) {
@@ -56,17 +62,28 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 	return key, nil
 }
 
+// NewService keeps the single-key constructor for existing callers: it wraps the
+// key in a keyring whose only key is "v1".
 func NewService(st *store.Store, masterKey []byte) (*Service, error) {
 	if len(masterKey) != 32 {
 		return nil, errors.New("master key must be 32 bytes")
 	}
-	var key [32]byte
-	copy(key[:], masterKey)
-	return &Service{store: st, key: key}, nil
+	kr := &Keyring{ActiveKeyID: KeyIDV1, Keys: map[string][]byte{KeyIDV1: append([]byte(nil), masterKey...)}}
+	return NewServiceWithKeyring(st, kr)
 }
 
-func (s *Service) seal(plaintext []byte) (ciphertext, nonce []byte, err error) {
-	block, err := aes.NewCipher(s.key[:])
+// secretAAD binds a ciphertext to its tenant, ref and version.
+func secretAAD(tenantUID, ref string, version int) []byte {
+	return []byte(tenantUID + "|" + ref + "|" + strconv.Itoa(version))
+}
+
+func sealWithKey(key, plaintext, aad []byte) (ciphertext, nonce []byte, err error) {
+	if len(key) != 32 {
+		return nil, nil, errors.New("master key must be 32 bytes")
+	}
+	var k [32]byte
+	copy(k[:], key)
+	block, err := aes.NewCipher(k[:])
 	if err != nil {
 		return nil, nil, err
 	}
@@ -78,11 +95,16 @@ func (s *Service) seal(plaintext []byte) (ciphertext, nonce []byte, err error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, nil, err
 	}
-	return gcm.Seal(nil, nonce, plaintext, nil), nonce, nil
+	return gcm.Seal(nil, nonce, plaintext, aad), nonce, nil
 }
 
-func (s *Service) open(ciphertext, nonce []byte) ([]byte, error) {
-	block, err := aes.NewCipher(s.key[:])
+func openWithKey(key, ciphertext, nonce, aad []byte) ([]byte, error) {
+	if len(key) != 32 {
+		return nil, errors.New("master key must be 32 bytes")
+	}
+	var k [32]byte
+	copy(k[:], key)
+	block, err := aes.NewCipher(k[:])
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +115,46 @@ func (s *Service) open(ciphertext, nonce []byte) ([]byte, error) {
 	if len(nonce) != gcm.NonceSize() {
 		return nil, errors.New("invalid secret nonce")
 	}
-	plain, err := gcm.Open(nil, nonce, ciphertext, nil)
+	plain, err := gcm.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return nil, errors.New("secret authentication failed")
 	}
 	return plain, nil
+}
+
+func (s *Service) activeKey() (string, []byte) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	keyID := s.kr.ActiveKeyID
+	return keyID, s.kr.Keys[keyID]
+}
+
+func (s *Service) keyFor(keyID string) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	key, ok := s.kr.Keys[keyID]
+	if !ok || len(key) != 32 {
+		return nil, ErrUnknownKey
+	}
+	return key, nil
+}
+
+// openRow decrypts a stored secret using the key version recorded on the row and
+// the AAD derived from its tenant, ref and version. Legacy rows (empty key id)
+// are decrypted with the v1 key and no AAD.
+func (s *Service) openRow(sec domain.Secret) ([]byte, error) {
+	if sec.KeyID == "" {
+		key, err := s.keyFor(KeyIDV1)
+		if err != nil {
+			return nil, err
+		}
+		return openWithKey(key, sec.Ciphertext, sec.Nonce, nil)
+	}
+	key, err := s.keyFor(sec.KeyID)
+	if err != nil {
+		return nil, err
+	}
+	return openWithKey(key, sec.Ciphertext, sec.Nonce, secretAAD(sec.TenantUID, sec.Ref, sec.Version))
 }
 
 func (s *Service) Put(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error) {
@@ -105,11 +162,13 @@ func (s *Service) Put(ctx context.Context, tenantUID, scopeUID, ref string, plai
 	if err != nil {
 		return domain.Secret{}, err
 	}
-	ciphertext, nonce, err := s.seal(plaintext)
+	const version = 1
+	keyID, key := s.activeKey()
+	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, version))
 	if err != nil {
 		return domain.Secret{}, err
 	}
-	sec := domain.Secret{UID: uid, TenantUID: tenantUID, ScopeUID: scopeUID, Ref: ref, Version: 1, Ciphertext: ciphertext, Nonce: nonce, CreatedAt: time.Now().UTC()}
+	sec := domain.Secret{UID: uid, TenantUID: tenantUID, ScopeUID: scopeUID, Ref: ref, Version: version, KeyID: keyID, Ciphertext: ciphertext, Nonce: nonce, CreatedAt: time.Now().UTC()}
 	if err := s.store.CreateSecret(ctx, sec); err != nil {
 		return domain.Secret{}, err
 	}
@@ -121,15 +180,21 @@ func (s *Service) Reveal(ctx context.Context, tenantUID, ref string) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	return s.open(sec.Ciphertext, sec.Nonce)
+	return s.openRow(sec)
 }
 
 func (s *Service) Rotate(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error) {
-	ciphertext, nonce, err := s.seal(plaintext)
+	existing, err := s.store.GetSecretForTenant(ctx, tenantUID, ref)
 	if err != nil {
 		return domain.Secret{}, err
 	}
-	sec, err := s.store.RotateSecretForTenant(ctx, tenantUID, ref, ciphertext, nonce)
+	newVersion := existing.Version + 1
+	keyID, key := s.activeKey()
+	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, newVersion))
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	sec, err := s.store.RotateSecretForTenant(ctx, tenantUID, ref, ciphertext, nonce, keyID, newVersion)
 	if err != nil {
 		return domain.Secret{}, fmt.Errorf("rotate secret: %w", err)
 	}
@@ -143,24 +208,52 @@ func (s *Service) Delete(ctx context.Context, tenantUID, ref string) error {
 	return nil
 }
 
-// Seal chiffre des données arbitraires avec la clé maîtresse (AES-256-GCM).
-func Seal(masterKey, plaintext []byte) (ciphertext, nonce []byte, err error) {
-	if len(masterKey) != 32 {
-		return nil, nil, errors.New("master key must be 32 bytes")
+// SealSecret encrypts plaintext for ref (with AAD bound to tenant/ref/version 1)
+// and returns the row without storing it. The caller is responsible for
+// persisting it, typically as part of an atomic multi-row transaction.
+func (s *Service) SealSecret(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error) {
+	uid, err := domain.NewUID()
+	if err != nil {
+		return domain.Secret{}, err
 	}
-	var key [32]byte
-	copy(key[:], masterKey)
-	svc := &Service{key: key}
-	return svc.seal(plaintext)
+	keyID, key := s.activeKey()
+	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, 1))
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	return domain.Secret{UID: uid, TenantUID: tenantUID, ScopeUID: scopeUID, Ref: ref, Version: 1, KeyID: keyID, Ciphertext: ciphertext, Nonce: nonce, CreatedAt: time.Now().UTC()}, nil
 }
 
-// Open déchiffre des données scellées par Seal.
-func Open(masterKey, ciphertext, nonce []byte) ([]byte, error) {
-	if len(masterKey) != 32 {
-		return nil, errors.New("master key must be 32 bytes")
+// RotateSecretSeal reads the existing row for ref and encrypts plaintext as its
+// next version, returning the updated row without storing it. The caller is
+// responsible for persisting it, typically as part of an atomic multi-row
+// transaction.
+func (s *Service) RotateSecretSeal(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error) {
+	existing, err := s.store.GetSecretForTenant(ctx, tenantUID, ref)
+	if err != nil {
+		return domain.Secret{}, err
 	}
-	var key [32]byte
-	copy(key[:], masterKey)
-	svc := &Service{key: key}
-	return svc.open(ciphertext, nonce)
+	newVersion := existing.Version + 1
+	keyID, key := s.activeKey()
+	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, newVersion))
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	existing.Ciphertext = ciphertext
+	existing.Nonce = nonce
+	existing.KeyID = keyID
+	existing.Version = newVersion
+	existing.CreatedAt = time.Now().UTC()
+	return existing, nil
+}
+
+// Seal chiffre des données arbitraires avec la clé maîtresse (AES-256-GCM),
+// sans AAD. Rétrocompatible avec le format pré-keyring.
+func Seal(masterKey, plaintext []byte) (ciphertext, nonce []byte, err error) {
+	return sealWithKey(masterKey, plaintext, nil)
+}
+
+// Open déchiffre des données scellées par Seal, sans AAD.
+func Open(masterKey, ciphertext, nonce []byte) ([]byte, error) {
+	return openWithKey(masterKey, ciphertext, nonce, nil)
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SecretReveal from "../SecretReveal.svelte";
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardConfigFilename as wireGuardFilename, wireGuardQrSvg } from "../../wireguard";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -14,8 +15,6 @@
       <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes. Le profil inclut une clé pré-partagée. Ne partagez ni le QR code ni le fichier .conf.</div></div>
       <div class="actions-row">
         <button class="btn btn-sm" disabled={!!vpnConfigError} onclick={() => actions.downloadVPNPeerConfig()}>Télécharger .conf</button>
-        <button class="btn btn-sm" disabled={!!vpnConfigError} onclick={() => actions.copy(vpnConfigText, "Configuration WireGuard")}>Copier</button>
-        <button class="btn btn-sm" onclick={() => actions.clearVPNPeerConfig()}>Masquer</button>
       </div>
     </div>
     {#if vpnConfigError}
@@ -31,7 +30,7 @@
           <div class="vpn-qr-image" role="img" aria-label="QR code de configuration WireGuard">{@html vpnQrSvg}</div>
           <p class="small muted text-center mt-1">Scannez ce QR code avec l'application WireGuard sur mobile.</p>
         </div>
-        <pre class="log">{vpnConfigText}</pre>
+        <SecretReveal value={vpnConfigText} label="Configuration WireGuard" onhide={() => actions.clearVPNPeerConfig()} />
       </div>
     {/if}
   </div>

@@ -66,6 +66,20 @@ func (_c *SecretCreate) SetNillableVersion(v *int) *SecretCreate {
 	return _c
 }
 
+// SetKeyID sets the "key_id" field.
+func (_c *SecretCreate) SetKeyID(v string) *SecretCreate {
+	_c.mutation.SetKeyID(v)
+	return _c
+}
+
+// SetNillableKeyID sets the "key_id" field if the given value is not nil.
+func (_c *SecretCreate) SetNillableKeyID(v *string) *SecretCreate {
+	if v != nil {
+		_c.SetKeyID(*v)
+	}
+	return _c
+}
+
 // SetCiphertext sets the "ciphertext" field.
 func (_c *SecretCreate) SetCiphertext(v []byte) *SecretCreate {
 	_c.mutation.SetCiphertext(v)
@@ -127,6 +141,10 @@ func (_c *SecretCreate) defaults() {
 		v := secret.DefaultVersion
 		_c.mutation.SetVersion(v)
 	}
+	if _, ok := _c.mutation.KeyID(); !ok {
+		v := secret.DefaultKeyID
+		_c.mutation.SetKeyID(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -165,6 +183,14 @@ func (_c *SecretCreate) check() error {
 	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "Secret.version"`)}
+	}
+	if _, ok := _c.mutation.KeyID(); !ok {
+		return &ValidationError{Name: "key_id", err: errors.New(`ent: missing required field "Secret.key_id"`)}
+	}
+	if v, ok := _c.mutation.KeyID(); ok {
+		if err := secret.KeyIDValidator(v); err != nil {
+			return &ValidationError{Name: "key_id", err: fmt.Errorf(`ent: validator failed for field "Secret.key_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Ciphertext(); !ok {
 		return &ValidationError{Name: "ciphertext", err: errors.New(`ent: missing required field "Secret.ciphertext"`)}
@@ -220,6 +246,10 @@ func (_c *SecretCreate) createSpec() (*Secret, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Version(); ok {
 		_spec.SetField(secret.FieldVersion, field.TypeInt, value)
 		_node.Version = value
+	}
+	if value, ok := _c.mutation.KeyID(); ok {
+		_spec.SetField(secret.FieldKeyID, field.TypeString, value)
+		_node.KeyID = value
 	}
 	if value, ok := _c.mutation.Ciphertext(); ok {
 		_spec.SetField(secret.FieldCiphertext, field.TypeBytes, value)

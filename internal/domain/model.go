@@ -299,6 +299,7 @@ type Secret struct {
 	ScopeUID   string    `json:"scopeUid"`
 	Ref        string    `json:"ref"`
 	Version    int       `json:"version"`
+	KeyID      string    `json:"-"`
 	Ciphertext []byte    `json:"-"`
 	Nonce      []byte    `json:"-"`
 	CreatedAt  time.Time `json:"createdAt"`
@@ -362,6 +363,7 @@ type PrincipalMFA struct {
 	RecoveryCodesRemaining int       `json:"recoveryCodesRemaining"`
 	LastUsedStep           int64     `json:"-"`
 	Revision               int64     `json:"-"`
+	ExpiresAt              time.Time `json:"-"`
 	CreatedAt              time.Time `json:"createdAt"`
 	UpdatedAt              time.Time `json:"updatedAt"`
 }
