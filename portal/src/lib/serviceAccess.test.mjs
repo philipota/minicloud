@@ -67,6 +67,24 @@ test("service access targets cover all shared services including ntfy SSO", () =
   assert.equal(missingNotify.label, "MiniCloud Notify Gotify indisponible");
 });
 
+test("Drive and Git access links use MiniCloud SSO relays when a tenant exists", () => {
+  for (const id of ["drive", "git"]) {
+    const target = serviceAccessTarget({ id, endpoints: [`https://${id}.acme.example.test`] }, { tenant: { name: "acme" } });
+    assert.equal(target.kind, "link");
+    assert.equal(target.href, `/api/v1/tenants/acme/shared-services/${id}/sso`);
+    assert.equal(target.label, serviceAccessLabel(id));
+  }
+  const encoded = serviceAccessTarget({ id: "drive", endpoints: ["https://drive.acme.example.test"] }, { tenant: { name: "team a/b" } });
+  assert.equal(encoded.kind, "link");
+  assert.equal(encoded.href, "/api/v1/tenants/team%20a%2Fb/shared-services/drive/sso");
+  // Without a tenant the resource/platform endpoint fallback stays available.
+  const driveResource = { name: "drive", type: "drive", provider: "storage", spec: { host: "drive.homelab.example.test" } };
+  const driveFallback = serviceAccessTarget({ id: "drive", endpoints: ["https://drive.minicloud.example.test"] }, {}, driveResource);
+  assert.equal(driveFallback.href, "https://drive.homelab.example.test");
+  const gitFallback = serviceAccessTarget({ id: "git", endpoints: ["https://git.minicloud.example.test"] }, {});
+  assert.equal(gitFallback.href, "https://git.minicloud.example.test");
+});
+
 test("MiniCloud Meet access routes to the meetings screen instead of the raw endpoint", () => {
   const target = serviceAccessTarget({ id: "meet", endpoints: ["https://meet.example.test"] }, { tenant: { name: "acme" } });
   assert.equal(target.kind, "route");

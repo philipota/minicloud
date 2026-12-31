@@ -482,6 +482,21 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		return false
 	}
 	issueOrConsent := func(principal auth.Principal) {
+		requiredPermission := strings.TrimSpace(client.RequiredPermission)
+		if requiredPermission != "" && principal.Kind == "user" {
+			az := s.loadAuthz(r.Context(), principal)
+			if !az.can(rbac.Action(requiredPermission), rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+				loc, err := redirectWithOAuthError(redirectURI, "access_denied", state)
+				if err != nil {
+					http.Error(w, "redirect_uri invalide", http.StatusBadRequest)
+					return
+				}
+				// loc est construit par redirectWithOAuthError sur le redirect_uri validé du client.
+				// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
+				http.Redirect(w, r, loc, http.StatusFound)
+				return
+			}
+		}
 		consentAction := ""
 		if r.Method == http.MethodPost {
 			consentAction = strings.TrimSpace(r.PostFormValue("consent_action"))

@@ -246,12 +246,13 @@ func (c *Client) RemoveGroupMember(ctx context.Context, tenant, groupUID, princi
 // ApplicationUpdate is a partial OIDC application patch. Pointer fields are
 // only applied when non-nil; slices replace the full list when non-nil.
 type ApplicationUpdate struct {
-	Name              *string  `json:"name,omitempty"`
-	Public            *bool    `json:"public,omitempty"`
-	RedirectURIs      []string `json:"redirectUris,omitempty"`
-	Scopes            []string `json:"scopes,omitempty"`
-	Trusted           *bool    `json:"trusted,omitempty"`
-	ClientCertificate *string  `json:"clientCertificate,omitempty"`
+	Name               *string  `json:"name,omitempty"`
+	Public             *bool    `json:"public,omitempty"`
+	RedirectURIs       []string `json:"redirectUris,omitempty"`
+	Scopes             []string `json:"scopes,omitempty"`
+	Trusted            *bool    `json:"trusted,omitempty"`
+	ClientCertificate  *string  `json:"clientCertificate,omitempty"`
+	RequiredPermission *string  `json:"requiredPermission,omitempty"`
 }
 
 func (c *Client) UpdateApplication(ctx context.Context, tenant, clientID string, patch ApplicationUpdate) (ApplicationCreated, error) {

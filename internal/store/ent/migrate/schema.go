@@ -498,6 +498,7 @@ var (
 		{Name: "redirect_uris", Type: field.TypeJSON, Nullable: true},
 		{Name: "scopes", Type: field.TypeJSON, Nullable: true},
 		{Name: "trusted", Type: field.TypeBool, Default: false},
+		{Name: "required_permission", Type: field.TypeString, Size: 128, Default: ""},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 	}

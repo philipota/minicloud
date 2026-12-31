@@ -100,6 +100,13 @@ export function serviceAccessTarget(service: any, app: any, resource?: any): { k
   if (id === "broker" && app?.tenant?.name) {
     return { kind: "link", href: brokerSSOHref(app.tenant.name), label: available };
   }
+  if ((id === "drive" || id === "git") && app?.tenant?.name) {
+    return {
+      kind: "link",
+      href: `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}/shared-services/${id}/sso`,
+      label: available,
+    };
+  }
   if (id === "dbstudio") {
     const href = app?.dbstudio?.effectiveUrl || (isResolvedEndpoint(service?.endpoints?.[0]) ? service.endpoints[0] : "");
     if (href) return { kind: "link", href: String(href), label: available };

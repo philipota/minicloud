@@ -590,6 +590,12 @@ func init() {
 	oauthclientDescTrusted := oauthclientFields[9].Descriptor()
 	// oauthclient.DefaultTrusted holds the default value on creation for the trusted field.
 	oauthclient.DefaultTrusted = oauthclientDescTrusted.Default.(bool)
+	// oauthclientDescRequiredPermission is the schema descriptor for required_permission field.
+	oauthclientDescRequiredPermission := oauthclientFields[10].Descriptor()
+	// oauthclient.DefaultRequiredPermission holds the default value on creation for the required_permission field.
+	oauthclient.DefaultRequiredPermission = oauthclientDescRequiredPermission.Default.(string)
+	// oauthclient.RequiredPermissionValidator is a validator for the "required_permission" field. It is called by the builders before save.
+	oauthclient.RequiredPermissionValidator = oauthclientDescRequiredPermission.Validators[0].(func(string) error)
 	oauthconsentFields := schema.OAuthConsent{}.Fields()
 	_ = oauthconsentFields
 	// oauthconsentDescTenantUID is the schema descriptor for tenant_uid field.

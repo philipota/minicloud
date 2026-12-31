@@ -371,7 +371,7 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 		}
 	}
 	for _, e := range b.OAuthClients {
-		c := tx.OAuthClient.Create().SetTenantUID(e.TenantUID).SetClientID(e.ClientID).SetName(e.Name).SetPublic(e.Public).SetSecretHash(e.SecretHash).SetTrusted(e.Trusted).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
+		c := tx.OAuthClient.Create().SetTenantUID(e.TenantUID).SetClientID(e.ClientID).SetName(e.Name).SetPublic(e.Public).SetSecretHash(e.SecretHash).SetTrusted(e.Trusted).SetRequiredPermission(e.RequiredPermission).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
 		if e.RedirectUris != nil {
 			c.SetRedirectUris(e.RedirectUris)
 		}

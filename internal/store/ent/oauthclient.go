@@ -38,6 +38,8 @@ type OAuthClient struct {
 	Scopes []string `json:"scopes,omitempty"`
 	// Trusted holds the value of the "trusted" field.
 	Trusted bool `json:"trusted,omitempty"`
+	// RequiredPermission holds the value of the "required_permission" field.
+	RequiredPermission string `json:"required_permission,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -56,7 +58,7 @@ func (*OAuthClient) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case oauthclient.FieldID:
 			values[i] = new(sql.NullInt64)
-		case oauthclient.FieldTenantUID, oauthclient.FieldClientID, oauthclient.FieldName, oauthclient.FieldPrincipalUID, oauthclient.FieldSecretHash, oauthclient.FieldClientCertificate:
+		case oauthclient.FieldTenantUID, oauthclient.FieldClientID, oauthclient.FieldName, oauthclient.FieldPrincipalUID, oauthclient.FieldSecretHash, oauthclient.FieldClientCertificate, oauthclient.FieldRequiredPermission:
 			values[i] = new(sql.NullString)
 		case oauthclient.FieldCreatedAt, oauthclient.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -145,6 +147,12 @@ func (_m *OAuthClient) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Trusted = value.Bool
 			}
+		case oauthclient.FieldRequiredPermission:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field required_permission", values[i])
+			} else if value.Valid {
+				_m.RequiredPermission = value.String
+			}
 		case oauthclient.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -222,6 +230,9 @@ func (_m *OAuthClient) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("trusted=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Trusted))
+	builder.WriteString(", ")
+	builder.WriteString("required_permission=")
+	builder.WriteString(_m.RequiredPermission)
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

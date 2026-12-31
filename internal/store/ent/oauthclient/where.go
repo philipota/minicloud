@@ -94,6 +94,11 @@ func Trusted(v bool) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldEQ(FieldTrusted, v))
 }
 
+// RequiredPermission applies equality check predicate on the "required_permission" field. It's identical to RequiredPermissionEQ.
+func RequiredPermission(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEQ(FieldRequiredPermission, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldEQ(FieldCreatedAt, v))
@@ -532,6 +537,71 @@ func TrustedEQ(v bool) predicate.OAuthClient {
 // TrustedNEQ applies the NEQ predicate on the "trusted" field.
 func TrustedNEQ(v bool) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldNEQ(FieldTrusted, v))
+}
+
+// RequiredPermissionEQ applies the EQ predicate on the "required_permission" field.
+func RequiredPermissionEQ(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEQ(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionNEQ applies the NEQ predicate on the "required_permission" field.
+func RequiredPermissionNEQ(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldNEQ(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionIn applies the In predicate on the "required_permission" field.
+func RequiredPermissionIn(vs ...string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldIn(FieldRequiredPermission, vs...))
+}
+
+// RequiredPermissionNotIn applies the NotIn predicate on the "required_permission" field.
+func RequiredPermissionNotIn(vs ...string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldNotIn(FieldRequiredPermission, vs...))
+}
+
+// RequiredPermissionGT applies the GT predicate on the "required_permission" field.
+func RequiredPermissionGT(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldGT(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionGTE applies the GTE predicate on the "required_permission" field.
+func RequiredPermissionGTE(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldGTE(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionLT applies the LT predicate on the "required_permission" field.
+func RequiredPermissionLT(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldLT(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionLTE applies the LTE predicate on the "required_permission" field.
+func RequiredPermissionLTE(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldLTE(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionContains applies the Contains predicate on the "required_permission" field.
+func RequiredPermissionContains(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldContains(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionHasPrefix applies the HasPrefix predicate on the "required_permission" field.
+func RequiredPermissionHasPrefix(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldHasPrefix(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionHasSuffix applies the HasSuffix predicate on the "required_permission" field.
+func RequiredPermissionHasSuffix(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldHasSuffix(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionEqualFold applies the EqualFold predicate on the "required_permission" field.
+func RequiredPermissionEqualFold(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEqualFold(FieldRequiredPermission, v))
+}
+
+// RequiredPermissionContainsFold applies the ContainsFold predicate on the "required_permission" field.
+func RequiredPermissionContainsFold(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldContainsFold(FieldRequiredPermission, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

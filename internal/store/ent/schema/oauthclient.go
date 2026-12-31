@@ -27,6 +27,7 @@ func (OAuthClient) Fields() []ent.Field {
 		field.JSON("redirect_uris", []string{}).Optional(),
 		field.JSON("scopes", []string{}).Optional(),
 		field.Bool("trusted").Default(false),
+		field.String("required_permission").MaxLen(128).Default(""),
 		field.Time("created_at"),
 		field.Time("updated_at"),
 	}

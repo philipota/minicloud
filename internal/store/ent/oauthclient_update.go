@@ -177,6 +177,20 @@ func (_u *OAuthClientUpdate) SetNillableTrusted(v *bool) *OAuthClientUpdate {
 	return _u
 }
 
+// SetRequiredPermission sets the "required_permission" field.
+func (_u *OAuthClientUpdate) SetRequiredPermission(v string) *OAuthClientUpdate {
+	_u.mutation.SetRequiredPermission(v)
+	return _u
+}
+
+// SetNillableRequiredPermission sets the "required_permission" field if the given value is not nil.
+func (_u *OAuthClientUpdate) SetNillableRequiredPermission(v *string) *OAuthClientUpdate {
+	if v != nil {
+		_u.SetRequiredPermission(*v)
+	}
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *OAuthClientUpdate) SetCreatedAt(v time.Time) *OAuthClientUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -264,6 +278,11 @@ func (_u *OAuthClientUpdate) check() error {
 			return &ValidationError{Name: "secret_hash", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.secret_hash": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.RequiredPermission(); ok {
+		if err := oauthclient.RequiredPermissionValidator(v); err != nil {
+			return &ValidationError{Name: "required_permission", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.required_permission": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -324,6 +343,9 @@ func (_u *OAuthClientUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.Trusted(); ok {
 		_spec.SetField(oauthclient.FieldTrusted, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.RequiredPermission(); ok {
+		_spec.SetField(oauthclient.FieldRequiredPermission, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(oauthclient.FieldCreatedAt, field.TypeTime, value)
@@ -499,6 +521,20 @@ func (_u *OAuthClientUpdateOne) SetNillableTrusted(v *bool) *OAuthClientUpdateOn
 	return _u
 }
 
+// SetRequiredPermission sets the "required_permission" field.
+func (_u *OAuthClientUpdateOne) SetRequiredPermission(v string) *OAuthClientUpdateOne {
+	_u.mutation.SetRequiredPermission(v)
+	return _u
+}
+
+// SetNillableRequiredPermission sets the "required_permission" field if the given value is not nil.
+func (_u *OAuthClientUpdateOne) SetNillableRequiredPermission(v *string) *OAuthClientUpdateOne {
+	if v != nil {
+		_u.SetRequiredPermission(*v)
+	}
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *OAuthClientUpdateOne) SetCreatedAt(v time.Time) *OAuthClientUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -599,6 +635,11 @@ func (_u *OAuthClientUpdateOne) check() error {
 			return &ValidationError{Name: "secret_hash", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.secret_hash": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.RequiredPermission(); ok {
+		if err := oauthclient.RequiredPermissionValidator(v); err != nil {
+			return &ValidationError{Name: "required_permission", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.required_permission": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -676,6 +717,9 @@ func (_u *OAuthClientUpdateOne) sqlSave(ctx context.Context) (_node *OAuthClient
 	}
 	if value, ok := _u.mutation.Trusted(); ok {
 		_spec.SetField(oauthclient.FieldTrusted, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.RequiredPermission(); ok {
+		_spec.SetField(oauthclient.FieldRequiredPermission, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(oauthclient.FieldCreatedAt, field.TypeTime, value)

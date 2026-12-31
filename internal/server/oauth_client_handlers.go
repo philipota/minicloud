@@ -161,6 +161,17 @@ func validateAppScopes(scopes []string) ([]string, error) {
 	return out, nil
 }
 
+func normalizeRequiredPermission(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "", nil
+	}
+	if len(value) > 128 || !rbac.PermissionForAction(rbac.Action(value)) {
+		return "", errors.New("permission requise inconnue: " + value)
+	}
+	return value, nil
+}
+
 func (s *Server) handleApplicationCreate(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	ten, ok := s.appTenant(w, r)
@@ -171,12 +182,13 @@ func (s *Server) handleApplicationCreate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		Name              string   `json:"name"`
-		Public            bool     `json:"public"`
-		RedirectURIs      []string `json:"redirectUris"`
-		Scopes            []string `json:"scopes"`
-		Trusted           bool     `json:"trusted"`
-		ClientCertificate string   `json:"clientCertificate"`
+		Name               string   `json:"name"`
+		Public             bool     `json:"public"`
+		RedirectURIs       []string `json:"redirectUris"`
+		Scopes             []string `json:"scopes"`
+		Trusted            bool     `json:"trusted"`
+		ClientCertificate  string   `json:"clientCertificate"`
+		RequiredPermission string   `json:"requiredPermission"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, 422, "validation_error", err.Error(), nil)
@@ -204,6 +216,11 @@ func (s *Server) handleApplicationCreate(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 422, "validation_error", err.Error(), nil)
 		return
 	}
+	requiredPermission, err := normalizeRequiredPermission(req.RequiredPermission)
+	if err != nil {
+		writeErr(w, 422, "validation_error", err.Error(), nil)
+		return
+	}
 	certPEM := ""
 	if strings.TrimSpace(req.ClientCertificate) != "" {
 		if _, normalized, cerr := auth.ParseClientCertificate(req.ClientCertificate); cerr != nil {
@@ -214,7 +231,7 @@ func (s *Server) handleApplicationCreate(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	clientID, _ := domain.NewUID()
-	client := domain.OAuthClient{TenantUID: ten.UID, ClientID: clientID, Name: req.Name, Public: req.Public, RedirectURIs: uris, Scopes: scopes, Trusted: req.Trusted, ClientCertificate: certPEM}
+	client := domain.OAuthClient{TenantUID: ten.UID, ClientID: clientID, Name: req.Name, Public: req.Public, RedirectURIs: uris, Scopes: scopes, Trusted: req.Trusted, ClientCertificate: certPEM, RequiredPermission: requiredPermission}
 	secret := ""
 	if !client.Public && certPEM == "" {
 		secret, err = auth.NewRandomToken(32)
@@ -261,12 +278,13 @@ func (s *Server) handleApplicationUpdate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		Name              *string  `json:"name"`
-		Public            *bool    `json:"public"`
-		RedirectURIs      []string `json:"redirectUris"`
-		Scopes            []string `json:"scopes"`
-		Trusted           *bool    `json:"trusted"`
-		ClientCertificate *string  `json:"clientCertificate"`
+		Name               *string  `json:"name"`
+		Public             *bool    `json:"public"`
+		RedirectURIs       []string `json:"redirectUris"`
+		Scopes             []string `json:"scopes"`
+		Trusted            *bool    `json:"trusted"`
+		ClientCertificate  *string  `json:"clientCertificate"`
+		RequiredPermission *string  `json:"requiredPermission"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, 422, "validation_error", err.Error(), nil)
@@ -322,6 +340,14 @@ func (s *Server) handleApplicationUpdate(w http.ResponseWriter, r *http.Request)
 			certPEM = normalized
 		}
 	}
+	requiredPermission := client.RequiredPermission
+	if req.RequiredPermission != nil {
+		requiredPermission, err = normalizeRequiredPermission(*req.RequiredPermission)
+		if err != nil {
+			writeErr(w, 422, "validation_error", err.Error(), nil)
+			return
+		}
+	}
 	secret := ""
 	secretHash := client.SecretHash
 	if !client.Public && public {
@@ -347,7 +373,7 @@ func (s *Server) handleApplicationUpdate(w http.ResponseWriter, r *http.Request)
 	} else if certPEM != "" && req.ClientCertificate != nil {
 		secretHash = ""
 	}
-	upd := domain.OAuthClient{TenantUID: ten.UID, ClientID: clientID, Name: name, Public: public, SecretHash: secretHash, ClientCertificate: certPEM, RedirectURIs: uris, Scopes: scopes, Trusted: trusted}
+	upd := domain.OAuthClient{TenantUID: ten.UID, ClientID: clientID, Name: name, Public: public, SecretHash: secretHash, ClientCertificate: certPEM, RedirectURIs: uris, Scopes: scopes, Trusted: trusted, RequiredPermission: requiredPermission}
 	if err := s.deps.Store.UpdateOAuthClient(r.Context(), ten.UID, clientID, upd); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "application existante", nil)
 		return
@@ -355,7 +381,7 @@ func (s *Server) handleApplicationUpdate(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	if !sameStringSlice(client.Scopes, scopes) || client.Public != public || client.Trusted != trusted {
+	if !sameStringSlice(client.Scopes, scopes) || client.Public != public || client.Trusted != trusted || client.RequiredPermission != requiredPermission {
 		_ = s.deps.Store.RevokeRefreshTokensForClient(r.Context(), ten.UID, clientID)
 	}
 	stored, _ := s.deps.Store.GetOAuthClient(r.Context(), ten.UID, clientID)

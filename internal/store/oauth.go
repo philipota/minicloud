@@ -21,7 +21,7 @@ func oauthClientFromEnt(e *ent.OAuthClient) domain.OAuthClient {
 		TenantUID: e.TenantUID, ClientID: e.ClientID, Name: e.Name, Public: e.Public,
 		ServicePrincipalID: e.PrincipalUID,
 		SecretHash:         e.SecretHash, ClientCertificate: e.ClientCertificate, RedirectURIs: e.RedirectUris, Scopes: e.Scopes,
-		Trusted: e.Trusted, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
+		Trusted: e.Trusted, RequiredPermission: e.RequiredPermission, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 }
 
@@ -395,7 +395,7 @@ func (s *Store) CreateOAuthClient(ctx context.Context, c domain.OAuthClient) err
 	_, err := s.client.OAuthClient.Create().
 		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).SetPrincipalUID(principalUID).
 		SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
-		SetTrusted(c.Trusted).SetCreatedAt(c.CreatedAt).SetUpdatedAt(c.UpdatedAt).Save(ctx)
+		SetTrusted(c.Trusted).SetRequiredPermission(c.RequiredPermission).SetCreatedAt(c.CreatedAt).SetUpdatedAt(c.UpdatedAt).Save(ctx)
 	if err != nil && principalUID != "" {
 		_ = s.DeletePrincipal(ctx, principalUID)
 	}
@@ -516,7 +516,7 @@ func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID strin
 	}
 	n, err := s.client.OAuthClient.Update().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
 		SetName(c.Name).SetPublic(c.Public).SetPrincipalUID(principalUID).SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).
-		SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).SetTrusted(c.Trusted).
+		SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).SetTrusted(c.Trusted).SetRequiredPermission(c.RequiredPermission).
 		SetUpdatedAt(nowUTC()).Save(ctx)
 	if err != nil {
 		return mapConstraint(err)

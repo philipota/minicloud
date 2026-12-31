@@ -14041,6 +14041,7 @@ type OAuthClientMutation struct {
 	scopes              *[]string
 	appendscopes        []string
 	trusted             *bool
+	required_permission *string
 	created_at          *time.Time
 	updated_at          *time.Time
 	clearedFields       map[string]struct{}
@@ -14565,6 +14566,42 @@ func (m *OAuthClientMutation) ResetTrusted() {
 	m.trusted = nil
 }
 
+// SetRequiredPermission sets the "required_permission" field.
+func (m *OAuthClientMutation) SetRequiredPermission(s string) {
+	m.required_permission = &s
+}
+
+// RequiredPermission returns the value of the "required_permission" field in the mutation.
+func (m *OAuthClientMutation) RequiredPermission() (r string, exists bool) {
+	v := m.required_permission
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequiredPermission returns the old "required_permission" field's value of the OAuthClient entity.
+// If the OAuthClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthClientMutation) OldRequiredPermission(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequiredPermission is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequiredPermission requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequiredPermission: %w", err)
+	}
+	return oldValue.RequiredPermission, nil
+}
+
+// ResetRequiredPermission resets all changes to the "required_permission" field.
+func (m *OAuthClientMutation) ResetRequiredPermission() {
+	m.required_permission = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *OAuthClientMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -14671,7 +14708,7 @@ func (m *OAuthClientMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OAuthClientMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.tenant_uid != nil {
 		fields = append(fields, oauthclient.FieldTenantUID)
 	}
@@ -14701,6 +14738,9 @@ func (m *OAuthClientMutation) Fields() []string {
 	}
 	if m.trusted != nil {
 		fields = append(fields, oauthclient.FieldTrusted)
+	}
+	if m.required_permission != nil {
+		fields = append(fields, oauthclient.FieldRequiredPermission)
 	}
 	if m.created_at != nil {
 		fields = append(fields, oauthclient.FieldCreatedAt)
@@ -14736,6 +14776,8 @@ func (m *OAuthClientMutation) Field(name string) (ent.Value, bool) {
 		return m.Scopes()
 	case oauthclient.FieldTrusted:
 		return m.Trusted()
+	case oauthclient.FieldRequiredPermission:
+		return m.RequiredPermission()
 	case oauthclient.FieldCreatedAt:
 		return m.CreatedAt()
 	case oauthclient.FieldUpdatedAt:
@@ -14769,6 +14811,8 @@ func (m *OAuthClientMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldScopes(ctx)
 	case oauthclient.FieldTrusted:
 		return m.OldTrusted(ctx)
+	case oauthclient.FieldRequiredPermission:
+		return m.OldRequiredPermission(ctx)
 	case oauthclient.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case oauthclient.FieldUpdatedAt:
@@ -14851,6 +14895,13 @@ func (m *OAuthClientMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTrusted(v)
+		return nil
+	case oauthclient.FieldRequiredPermission:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequiredPermission(v)
 		return nil
 	case oauthclient.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -14959,6 +15010,9 @@ func (m *OAuthClientMutation) ResetField(name string) error {
 		return nil
 	case oauthclient.FieldTrusted:
 		m.ResetTrusted()
+		return nil
+	case oauthclient.FieldRequiredPermission:
+		m.ResetRequiredPermission()
 		return nil
 	case oauthclient.FieldCreatedAt:
 		m.ResetCreatedAt()

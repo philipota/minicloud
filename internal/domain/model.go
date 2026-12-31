@@ -212,6 +212,7 @@ type OAuthClient struct {
 	RedirectURIs       []string  `json:"redirectUris"`
 	Scopes             []string  `json:"scopes"`
 	Trusted            bool      `json:"trusted"`
+	RequiredPermission string    `json:"requiredPermission"`
 	CreatedAt          time.Time `json:"createdAt"`
 	UpdatedAt          time.Time `json:"updatedAt"`
 }
