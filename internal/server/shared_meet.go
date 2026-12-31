@@ -603,18 +603,26 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", "tenant introuvable", nil)
 		return
 	}
-	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
-		return
-	}
 	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
 	includeExpired := false
 	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("includeExpired"))) {
 	case "1", "true", "yes":
 		includeExpired = true
 	}
-	if includeExpired && s.forbid(w, p, rbac.ActionSettingsManage, scope) {
+	canManage := s.allowed(p, rbac.ActionSettingsManage, scope)
+	canReadAll := s.allowed(p, rbac.ActionSettingsRead, scope) || canManage
+	canCreate := s.allowed(p, rbac.ActionSharedMeetCreate, scope)
+	if includeExpired && !canManage {
+		writeErr(w, 403, "forbidden", "permission refusée", nil)
 		return
 	}
+	if !canReadAll && !canCreate {
+		writeErr(w, 403, "forbidden", "permission refusée", nil)
+		return
+	}
+	// Users allowed only shared/meet/create keep access to their own meetings
+	// after reload, but never see other owners' meetings.
+	ownerScoped := !canReadAll
 	page, err := parsePageRequest(r)
 	if err != nil {
 		writeErr(w, 400, "invalid_request", err.Error(), nil)
@@ -629,6 +637,9 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	all := make([]domain.SharedMeeting, 0, len(items))
 	for _, item := range items {
+		if ownerScoped && item.OwnerPrincipalUID != p.UID {
+			continue
+		}
 		if s.sharedMeetingRevoked(r.Context(), ten.UID, item.UID) {
 			continue
 		}

@@ -216,8 +216,10 @@ Précisions utiles :
   `127.0.0.1:18084`, API TLS sur `127.0.0.1:18091`, JVB `10000/udp` publié et route
   ingress `meet.<host-public-url>` vers Jitsi ; voir `docs/operations/shared-services.md`.
   Routes API :
-  `POST/GET /shared-services/meet/meetings` (exclut les expirées par défaut,
-  `?includeExpired=true` réservé `settings/manage`), `GET/PATCH/DELETE .../meetings/{uid}`,
+  `POST/GET /shared-services/meet/meetings` (GET limité aux réunions propres et
+  actives avec `shared/meet/create` seul, tenant-wide avec `settings/read` ou
+  `settings/manage` ; exclut les expirées par défaut, `?includeExpired=true`
+  réservé `settings/manage`), `GET/PATCH/DELETE .../meetings/{uid}`,
   alias `POST .../{uid}/revoke`, lobby `GET .../{uid}/lobby`,
   `POST .../lobby/{requestId}/approve|deny` et `POST .../meet/meetings/cleanup`.
   Création, détail, PATCH, révocation et modération exigent un principal

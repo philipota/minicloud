@@ -834,6 +834,155 @@ func TestSharedMeetLobbyNormalOwnerModerationAndNonOwnerForbidden(t *testing.T) 
 	}
 }
 
+func TestSharedMeetListOwnerScopeForCreateOnlyUsers(t *testing.T) {
+	e := newEnv(t)
+	backend, backendSrv := newTestMeetService(t)
+	adapter, now := newTestMeetAdapter(t, backendSrv.URL)
+	e.srv.SetSharedMeetAdapter(adapter)
+	e.srv.RegisterSharedMeetRoutes()
+	meetingPath := "/api/v1/tenants/acme/shared-services/meet/meetings"
+
+	createMember := func(name, email, password string) (string, string) {
+		t.Helper()
+		st, user, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+			"name": name, "email": email, "password": password,
+		}, nil)
+		if st != 201 {
+			t.Fatalf("create user %s=%d %v", email, st, user)
+		}
+		uid := user["uid"].(string)
+		token, _, err := e.srv.deps.Tokens.Generate(context.Background(), uid, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return uid, token
+	}
+	assignRole := func(roleName string, permissions []string, userUIDs ...string) {
+		t.Helper()
+		if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+			"name": roleName, "permissions": permissions,
+		}, nil); st != 201 {
+			t.Fatalf("create role %s=%d %v", roleName, st, body)
+		}
+		for _, uid := range userUIDs {
+			if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+				"principalUid": uid, "role": roleName, "scopeType": "tenant", "scopeUid": e.ten.UID,
+			}, nil); st != 201 {
+				t.Fatalf("assign role %s to %s=%d %v", roleName, uid, st, body)
+			}
+		}
+	}
+	userAUID, tokenA := createMember("Meet Owner A", "meet.owner.a@example.test", "password123")
+	userBUID, tokenB := createMember("Meet Owner B", "meet.owner.b@example.test", "password123")
+	assignRole("meet-creator-list-only", []string{"shared/meet/create"}, userAUID, userBUID)
+
+	st, createdA, _ := e.do("POST", meetingPath, tokenA, map[string]any{
+		"title": "Owner A active", "lobby": true, "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create A=%d %v", st, createdA)
+	}
+	st, createdB, _ := e.do("POST", meetingPath, tokenB, map[string]any{
+		"title": "Owner B active", "lobby": true, "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create B=%d %v", st, createdB)
+	}
+	uidA, uidB := createdA["uid"].(string), createdB["uid"].(string)
+	roomA := createdA["room"].(string)
+	backend.seedLobby(roomA, sharedservices.MeetingLobbyRequest{
+		ID: "guest-a", Name: "Guest A", Nick: "guest-a", RequestedAt: now,
+	})
+
+	// Expired meetings owned by A and B remain hidden from normal owners.
+	expiredAUID, _ := domain.NewUID()
+	expiredBUID, _ := domain.NewUID()
+	for _, item := range []domain.SharedMeeting{
+		{UID: expiredAUID, TenantUID: e.ten.UID, OwnerPrincipalUID: userAUID, Room: "mc-a-expired", Title: "A expired", Lobby: true, ExpiresAt: now.Add(-time.Minute), CreatedAt: now.Add(-2 * time.Hour)},
+		{UID: expiredBUID, TenantUID: e.ten.UID, OwnerPrincipalUID: userBUID, Room: "mc-b-expired", Title: "B expired", Lobby: true, ExpiresAt: now.Add(-time.Minute), CreatedAt: now.Add(-2 * time.Hour)},
+	} {
+		if _, err := e.st.CreateSharedMeeting(context.Background(), item); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	listMeetingUIDs := func(token string, query string) (int, map[string]bool, map[string]any) {
+		t.Helper()
+		st, body, _ := e.do("GET", meetingPath+query, token, nil, nil)
+		ids := map[string]bool{}
+		if st == 200 {
+			for _, raw := range body["items"].([]any) {
+				ids[raw.(map[string]any)["uid"].(string)] = true
+			}
+		}
+		return st, ids, body
+	}
+
+	// shared/meet/create-only user A sees only own active meeting.
+	st, idsA, bodyA := listMeetingUIDs(tokenA, "")
+	if st != 200 || len(idsA) != 1 || !idsA[uidA] || idsA[uidB] || idsA[expiredAUID] {
+		t.Fatalf("owner A list=%d ids=%v body=%v", st, idsA, bodyA)
+	}
+	// includeExpired stays admin-only (settings/manage) for create-only users.
+	if st, _, _ := listMeetingUIDs(tokenA, "?includeExpired=true"); st != 403 {
+		t.Fatalf("owner A includeExpired=%d", st)
+	}
+	if st, _, _ := listMeetingUIDs(tokenA, "?includeExpired=1"); st != 403 {
+		t.Fatalf("owner A includeExpired=1=%d", st)
+	}
+	// A can open their own meeting detail and lobby moderation.
+	if st, detail, _ := e.do("GET", meetingPath+"/"+uidA, tokenA, nil, nil); st != 200 || detail["uid"] != uidA {
+		t.Fatalf("owner A detail=%d %v", st, detail)
+	}
+	if st, lobby, _ := e.do("GET", meetingPath+"/"+uidA+"/lobby", tokenA, nil, nil); st != 200 || lobby["available"] != true || len(lobby["requests"].([]any)) != 1 {
+		t.Fatalf("owner A lobby=%d %v", st, lobby)
+	}
+
+	// User B sees only own active meeting and cannot access A's detail/lobby.
+	st, idsB, bodyB := listMeetingUIDs(tokenB, "")
+	if st != 200 || len(idsB) != 1 || !idsB[uidB] || idsB[uidA] || idsB[expiredBUID] {
+		t.Fatalf("owner B list=%d ids=%v body=%v", st, idsB, bodyB)
+	}
+	if st, _, _ := e.do("GET", meetingPath+"/"+uidA, tokenB, nil, nil); st != 403 {
+		t.Fatalf("owner B detail A=%d", st)
+	}
+	if st, _, _ := e.do("GET", meetingPath+"/"+uidA+"/lobby", tokenB, nil, nil); st != 403 {
+		t.Fatalf("owner B lobby A=%d", st)
+	}
+	if st, _, _ := e.do("POST", meetingPath+"/"+uidA+"/lobby/guest-a/approve", tokenB, nil, nil); st != 403 {
+		t.Fatalf("owner B approve A=%d", st)
+	}
+
+	// Tenant-wide listing for settings/read is unchanged (active only), while
+	// settings/manage/admin includes expired meetings.
+	st, ownerIDs, ownerBody := listMeetingUIDs(e.ownerToken, "")
+	if st != 200 || !ownerIDs[uidA] || !ownerIDs[uidB] || ownerIDs[expiredAUID] || ownerIDs[expiredBUID] {
+		t.Fatalf("admin default list=%d ids=%v body=%v", st, ownerIDs, ownerBody)
+	}
+	st, ownerAllIDs, ownerAllBody := listMeetingUIDs(e.ownerToken, "?includeExpired=true")
+	if st != 200 || !ownerAllIDs[uidA] || !ownerAllIDs[uidB] || !ownerAllIDs[expiredAUID] || !ownerAllIDs[expiredBUID] {
+		t.Fatalf("admin includeExpired=%d ids=%v body=%v", st, ownerAllIDs, ownerAllBody)
+	}
+	st, readerIDs, readerBody := listMeetingUIDs(e.readerToken, "")
+	if st != 200 || !readerIDs[uidA] || !readerIDs[uidB] || readerIDs[expiredAUID] {
+		t.Fatalf("reader list=%d ids=%v body=%v", st, readerIDs, readerBody)
+	}
+	if st, _, _ := listMeetingUIDs(e.readerToken, "?includeExpired=true"); st != 403 {
+		t.Fatalf("reader includeExpired=%d", st)
+	}
+	// settings/manage alone is sufficient for tenant-wide listing and includeExpired.
+	manageUID, manageToken := createMember("Meet Manager", "meet.manager@example.test", "password123")
+	assignRole("meet-settings-manager", []string{"settings/manage"}, manageUID)
+	st, manageIDs, manageBody := listMeetingUIDs(manageToken, "")
+	if st != 200 || !manageIDs[uidA] || !manageIDs[uidB] || manageIDs[expiredAUID] {
+		t.Fatalf("manager default list=%d ids=%v body=%v", st, manageIDs, manageBody)
+	}
+	st, manageAllIDs, manageAllBody := listMeetingUIDs(manageToken, "?includeExpired=true")
+	if st != 200 || !manageAllIDs[uidA] || !manageAllIDs[expiredAUID] || !manageAllIDs[expiredBUID] {
+		t.Fatalf("manager includeExpired=%d ids=%v body=%v", st, manageAllIDs, manageAllBody)
+	}
+}
+
 func TestSharedMeetLobbyUnavailableFallbackAndAuthorization(t *testing.T) {
 	e := newEnv(t)
 	backend, backendSrv := newTestMeetService(t)

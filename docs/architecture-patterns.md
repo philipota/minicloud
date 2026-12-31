@@ -395,6 +395,7 @@ flowchart LR
   OWN --> MEET
   MEET --> EXP["Expiration / révocation<br/>nettoyage idempotent"]
   EXP --> PURGE["Carte et liens masqués<br/>réunions expirées purgées"]
+  OWN -. "shared/meet/create" .-> OWNLIST["Liste propriétaire<br/>réunions actives uniquement"]
   OWN -. "settings/manage" .-> LIST["Liste admin<br/>?includeExpired=true"]
   classDef cp fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff;
   classDef app fill:#15803d,stroke:#166534,color:#ffffff;

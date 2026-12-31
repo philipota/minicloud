@@ -418,15 +418,21 @@ enregistre le handler `directory-sync-shared` :
 
 - Backend interne : Jitsi Meet (Prosy, Jicofo, JVB, web) derrière un adaptateur
   injectable ou `MINICLOUD_MEET_*`.
-- Permission RBAC : `shared/meet/create` pour créer ; lecture `settings/read` pour
-  lister ; le propriétaire ou `settings/read` peut consulter le détail, le propriétaire
-  ou `settings/manage` peut révoquer.
+- Permission RBAC : `shared/meet/create` pour créer et, sans `settings/read` ni
+  `settings/manage`, pour lister uniquement ses propres réunions actives ;
+  `settings/read` ou `settings/manage` donne la liste tenant-wide ; le propriétaire
+  ou `settings/read` peut consulter le détail, le propriétaire ou
+  `settings/manage` peut révoquer.
 - Endpoints :
   - `POST /api/v1/tenants/{tenantUid}/shared-services/meet/meetings` (titre, lobby,
     mot de passe optionnel, durée 5 à 480 min, participants max selon configuration)
-  - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings` : exclut par
-    défaut les réunions expirées ; `?includeExpired=true|1|yes` les retourne
-    uniquement aux appelants autorisés `settings/manage` (`403` sinon).
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings` : sans
+    `settings/read`/`settings/manage`, un utilisateur `shared/meet/create` ne voit
+    que ses propres réunions actives ; avec `settings/read` ou `settings/manage`,
+    liste tenant-wide. Exclut par défaut les réunions expirées ;
+    `?includeExpired=true|1|yes` les retourne uniquement aux appelants
+    `settings/manage` (`settings/manage` suffit ; `403` sinon, y compris pour un
+    simple `shared/meet/create` ou `settings/read`).
   - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}` (détail sans
     mot de passe ni JWT modérateur)
   - `PATCH /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}` : modifie

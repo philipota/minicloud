@@ -273,7 +273,9 @@ Documentation complète : [docs/](README.md)
   `POST .../lobby/{requestId}/approve|deny`) ; un autre utilisateur reçoit
   `403`, un invité ne peut jamais s'auto-admettre. Un adaptateur externe sans
   capacité lobby affiche « modération native indisponible » et le lien
-  modérateur de repli. Les réunions expirées sont exclues par défaut de la
+  modérateur de repli. La liste est limitée aux réunions propres et actives
+  pour `shared/meet/create` seul, tenant-wide avec `settings/read` ou
+  `settings/manage` ; les réunions expirées sont exclues par défaut de la
   liste (`?includeExpired=true` réservé à `settings/manage`), purgées par un
   nettoyage idempotent (`POST .../meet/meetings/cleanup` et maintenance) et
   masquées côté portail dès `expiresAt`.
