@@ -2,6 +2,7 @@
   import Pagination from "../Pagination.svelte";
   import SecretReveal from "../SecretReveal.svelte";
   import { buildMeetCreatePayload, buildMeetEditDraft, buildMeetPatchPayload } from "../../platformSurfaces";
+  import { MEET_MEETINGS_SECTION_ID } from "../../serviceAccess";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -81,9 +82,9 @@
 </script>
 
 {#if service?.id === "meet"}
-  <div class="panel panel-pad" style="margin-top:1rem">
+  <div id={MEET_MEETINGS_SECTION_ID} class="panel panel-pad meet-meetings-section" role="region" aria-labelledby="meet-meetings-title" tabindex="-1" style="margin-top:1rem">
     <div class="section-head">
-      <div><p class="eyebrow">MiniCloud Meet</p><h3>Réunions</h3></div>
+      <div><p class="eyebrow">MiniCloud Meet</p><h3 id="meet-meetings-title">Réunions</h3></div>
       <span class="tag">{meetings.length}</span>
     </div>
     {#if selectedAccess?.canCreate}
@@ -199,3 +200,8 @@
     {/if}
   </div>
 {/if}
+
+<style>
+  .meet-meetings-section { scroll-margin-top: 1rem; }
+  .meet-meetings-section:focus { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+</style>

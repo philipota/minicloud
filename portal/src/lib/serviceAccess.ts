@@ -117,3 +117,90 @@ export function serviceAccessTarget(service: any, app: any, resource?: any): { k
   if (isResolvedEndpoint(endpoint)) return { kind: "link", href: endpoint, label: available };
   return unavailable;
 }
+
+export const MEET_MEETINGS_SECTION_ID = "meet-meetings";
+
+const SERVICE_SECTION_BY_ROUTE: Record<string, string> = {
+  "/platform/services?service=meet": MEET_MEETINGS_SECTION_ID,
+};
+
+export function normalizeRoutePath(raw: unknown): string {
+  let value = String(raw ?? "").trim();
+  if (!value) return "";
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const parsed = new URL(value);
+      value = `${parsed.pathname}${parsed.search}`;
+    } catch { /* keep the raw value */ }
+  }
+  const hashIndex = value.indexOf("#");
+  if (hashIndex >= 0) value = value.slice(0, hashIndex);
+  const queryIndex = value.indexOf("?");
+  const pathname = (queryIndex >= 0 ? value.slice(0, queryIndex) : value).replace(/\/+$/, "") || "/";
+  const search = queryIndex >= 0 ? value.slice(queryIndex) : "";
+  return `${pathname}${search}`;
+}
+
+export function serviceSectionIdForRoute(route: unknown): string {
+  return SERVICE_SECTION_BY_ROUTE[normalizeRoutePath(route)] || "";
+}
+
+export function revealServiceSection(route: unknown, doc: any = typeof document !== "undefined" ? document : null): boolean {
+  const id = serviceSectionIdForRoute(route);
+  if (!id || !doc || typeof doc.getElementById !== "function") return false;
+  const element = doc.getElementById(id);
+  if (!element) return false;
+  if (typeof element.scrollIntoView === "function") {
+    element.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (typeof element.focus === "function") {
+    try { element.focus({ preventScroll: true }); }
+    catch { element.focus(); }
+  }
+  return true;
+}
+
+type ServiceNavigationEnv = {
+  document?: any;
+  schedule?: (fn: () => void) => void;
+  currentPath?: () => string;
+};
+
+function defaultSchedule(fn: () => void) {
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => requestAnimationFrame(fn));
+    return;
+  }
+  if (typeof setTimeout === "function") {
+    setTimeout(fn, 0);
+    return;
+  }
+  fn();
+}
+
+export function navigateServiceTarget(
+  actions: any,
+  target: any,
+  currentPath?: string,
+  env: ServiceNavigationEnv = {},
+): "navigated" | "focused" | "none" {
+  if (!target || target.kind !== "route" || !target.route) return "none";
+  const route = normalizeRoutePath(target.route);
+  const doc = env.document !== undefined ? env.document : (typeof document !== "undefined" ? document : null);
+  const schedule = env.schedule || defaultSchedule;
+  const rawCurrent = currentPath !== undefined && currentPath !== null
+    ? currentPath
+    : (env.currentPath ? env.currentPath() : (typeof window !== "undefined" ? window.location.pathname + window.location.search : ""));
+  const sameRoute = normalizeRoutePath(rawCurrent) === route;
+  if (sameRoute) {
+    if (!revealServiceSection(route, doc)) {
+      schedule(() => revealServiceSection(route, doc));
+    }
+    return "focused";
+  }
+  actions?.navigate?.(route);
+  if (serviceSectionIdForRoute(route)) {
+    schedule(() => revealServiceSection(route, doc));
+  }
+  return "navigated";
+}

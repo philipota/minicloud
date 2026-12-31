@@ -4,7 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import StatusTag from "../components/StatusTag.svelte";
-  import { isResolvedEndpoint, serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
+  import { isResolvedEndpoint, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -141,7 +141,7 @@
                   {#if item.allowed && item.target.kind === "link"}
                     <a class="btn btn-primary btn-sm" href={item.target.href} target="_blank" rel="noopener noreferrer">{item.target.label}</a>
                   {:else if item.allowed && item.target.kind === "route"}
-                    <button class="btn btn-primary btn-sm" onclick={() => actions.navigate(item.target.route)}>{item.target.label}</button>
+                    <button class="btn btn-primary btn-sm" onclick={() => navigateServiceTarget(actions, item.target)}>{item.target.label}</button>
                   {:else if item.allowed}
                     <span class="small muted">{item.target.label}</span>
                   {:else}

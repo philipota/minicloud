@@ -232,6 +232,13 @@
     void actions.applyLocation(path);
   }
 
+  function resetRouteScroll() {
+    if (typeof window === "undefined") return;
+    if (typeof window.scrollTo === "function") {
+      try { window.scrollTo({ top: 0, left: 0 }); } catch { /* ignore */ }
+    }
+  }
+
   function resourcePath(r: any) {
     return `${base()}/projects/${encodeURIComponent(r.project)}/resourceGroups/${encodeURIComponent(r.resourceGroup)}/providers/${r.provider}/${r.type}/${encodeURIComponent(r.name)}`;
   }
@@ -1601,6 +1608,7 @@
         || previousRoute.service !== nextRoute.service
         || previousRoute.tab !== nextRoute.tab;
       if (routeChanged) { purgeSecrets(); clearError(); }
+      if (routeChanged) resetRouteScroll();
       app.route = nextRoute;
       if (nextRoute.name === "resource") {
         const allowedTabs = ["overview", "actions", "secrets", "credentials", "identity", "activity"];

@@ -442,7 +442,8 @@ test("Meet access buttons navigate to the service detail screen while preserving
   const services = read("./screens/PlatformServicesScreen.svelte");
   for (const source of [panel, services]) {
     assert.ok(source.includes('item.target.kind === "route"'), "service card must handle route targets");
-    assert.ok(source.includes("actions.navigate(item.target.route)"), "route targets must navigate in-app");
+    assert.ok(source.includes("navigateServiceTarget(actions, item.target)"), "route targets must navigate or focus the current target in-app");
+    assert.ok(!source.includes("actions.navigate(item.target.route)"), "route targets must not use a silent same-route no-op");
   }
   assert.ok(panel.includes('item.target.kind === "link"'), "link targets must remain anchors");
   const meet = read("./components/service-detail/MeetServicePanel.svelte");
