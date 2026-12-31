@@ -114,17 +114,9 @@ func (s *Server) handleAPIDocsAsset(w http.ResponseWriter, r *http.Request) {
 const apiDocsScript = `(function () {
   var body = document.body;
   var versions = JSON.parse(body.dataset.versions || "[]");
-  var selected = body.dataset.version || "";
   var specUrl = body.dataset.specUrl || "/api/v1/openapi.json";
   var select = document.getElementById("api-version");
   if (select) {
-    versions.forEach(function (item) {
-      var option = document.createElement("option");
-      option.value = item.version;
-      option.textContent = item.version;
-      option.selected = item.version === selected;
-      select.appendChild(option);
-    });
     select.addEventListener("change", function () {
       var target = versions.find(function (item) { return item.version === select.value; });
       if (target) window.location.search = "?version=" + encodeURIComponent(target.version);

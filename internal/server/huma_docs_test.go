@@ -60,6 +60,22 @@ func TestAPIDocsServesSelfHostedSwaggerUIAndVersionSelector(t *testing.T) {
 	if !strings.Contains(body, `data-versions="[{&#34;version&#34;:&#34;v1&#34;`) {
 		t.Fatalf("api docs versions attribute must be HTML-escaped: %s", body)
 	}
+	if got := strings.Count(body, `<option value="v1"`); got != 1 {
+		t.Fatalf("api docs must render exactly one v1 option, got %d", got)
+	}
+	respScript, err := http.Get(e.ts.URL + "/api/docs/assets/docs.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer respScript.Body.Close()
+	if respScript.StatusCode != http.StatusOK {
+		t.Fatalf("docs.js status=%d", respScript.StatusCode)
+	}
+	scriptRaw, _ := io.ReadAll(respScript.Body)
+	script := string(scriptRaw)
+	if strings.Contains(script, `createElement("option")`) || strings.Contains(script, `appendChild(option)`) {
+		t.Fatalf("docs.js must not append a duplicate version option from data-versions")
+	}
 	status, versions, _ := e.do("GET", "/api/docs/versions", "", nil, nil)
 	if status != http.StatusOK {
 		t.Fatalf("versions status=%d", status)
