@@ -118,7 +118,7 @@ func createServerBrokerResourceWithState(t *testing.T, e *testEnv, name, uid, st
 		Project: project.Name, ProjectUID: project.UID,
 		ResourceGroup: "default", GroupUID: groupUID,
 		Location: "local", Plan: "small",
-		Spec: json.RawMessage(`{"host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`),
+		Spec: json.RawMessage(`{"exposure":"public","host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`),
 	}
 	if err := e.st.CreateResource(ctx, resource); err != nil {
 		t.Fatal(err)
