@@ -88,19 +88,21 @@ resource "minicloud_role_assignment" "users_reader" {
 }
 
 resource "minicloud_application" "forgejo" {
-  name          = "forgejo"
-  public        = false
-  trusted       = true
-  redirect_uris = ["https://git.${var.domain}/user/oauth2/minicloud/callback"]
-  scopes        = ["openid", "profile", "email", "groups"]
+  name                = "forgejo"
+  public              = false
+  trusted             = true
+  redirect_uris       = ["https://git.${var.domain}/user/oauth2/minicloud/callback"]
+  scopes              = ["openid", "profile", "email", "groups"]
+  required_permission = "shared/git/use"
 }
 
 resource "minicloud_application" "drive" {
-  name          = "drive"
-  public        = false
-  trusted       = true
-  redirect_uris = ["https://drive.${var.domain}/api/auth/oidc/callback"]
-  scopes        = ["openid", "profile", "email", "groups"]
+  name                = "drive"
+  public              = false
+  trusted             = true
+  redirect_uris       = ["https://drive.${var.domain}/api/auth/oidc/callback"]
+  scopes              = ["openid", "profile", "email", "groups"]
+  required_permission = "shared/drive/use"
 }
 
 resource "minicloud_application_role" "forgejo_admin" {
@@ -113,6 +115,18 @@ resource "minicloud_application_role_mapping" "admins_forgejo_admin" {
   client_id = minicloud_application.forgejo.client_id
   group     = minicloud_group.admins.name
   role      = minicloud_application_role.forgejo_admin.role
+}
+
+resource "minicloud_application_role" "drive_admin" {
+  client_id   = minicloud_application.drive.client_id
+  role        = "admin"
+  description = "Administrateur Drive"
+}
+
+resource "minicloud_application_role_mapping" "admins_drive_admin" {
+  client_id = minicloud_application.drive.client_id
+  group     = minicloud_group.admins.name
+  role      = minicloud_application_role.drive_admin.role
 }
 
 # ---------------------------------------------------------------------------

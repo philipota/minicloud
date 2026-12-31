@@ -250,8 +250,11 @@ func resourceApplicationRole() *schema.Resource {
 				return diags
 			}
 			role, err := m.client.CreateApplicationRole(ctx, tenantOf(d, m), d.Get("client_id").(string), d.Get("role").(string), d.Get("description").(string))
-			if err != nil {
+			if err != nil && !errors.Is(err, ErrConflict) {
 				return diag.FromErr(err)
+			}
+			if role.Role == "" {
+				role.Role = d.Get("role").(string)
 			}
 			d.SetId(d.Get("client_id").(string) + ":" + role.Role)
 			return nil
@@ -305,7 +308,7 @@ func resourceApplicationRoleMapping() *schema.Resource {
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			if _, err := m.client.CreateApplicationRoleMapping(ctx, tenantOf(d, m), d.Get("client_id").(string), d.Get("group").(string), d.Get("role").(string)); err != nil {
+			if _, err := m.client.CreateApplicationRoleMapping(ctx, tenantOf(d, m), d.Get("client_id").(string), d.Get("group").(string), d.Get("role").(string)); err != nil && !errors.Is(err, ErrConflict) {
 				return diag.FromErr(err)
 			}
 			d.SetId(strings.Join([]string{d.Get("client_id").(string), d.Get("group").(string), d.Get("role").(string)}, ":"))
