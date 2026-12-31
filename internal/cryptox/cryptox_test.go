@@ -318,3 +318,120 @@ func TestKeySetManagerConcurrentSealOpenAndRotate(t *testing.T) {
 		t.Fatalf("rotated open old=%q err=%v", plain, err)
 	}
 }
+
+type racingKeySetStore struct {
+	mu      sync.Mutex
+	data    map[string][]byte
+	arrived int
+	ready   chan struct{}
+	once    sync.Once
+}
+
+func newRacingKeySetStore() *racingKeySetStore {
+	return &racingKeySetStore{data: map[string][]byte{}, ready: make(chan struct{})}
+}
+
+func (s *racingKeySetStore) Get(_ context.Context, name string) ([]byte, error) {
+	s.mu.Lock()
+	raw, ok := s.data[name]
+	if ok {
+		s.mu.Unlock()
+		return append([]byte(nil), raw...), nil
+	}
+	s.arrived++
+	if s.arrived >= 2 {
+		s.once.Do(func() { close(s.ready) })
+	}
+	ready := s.ready
+	s.mu.Unlock()
+	<-ready
+	return nil, cryptox.ErrKeySetNotFound
+}
+
+func (s *racingKeySetStore) Put(_ context.Context, name string, encrypted []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data[name] = append([]byte(nil), encrypted...)
+	return nil
+}
+
+func (s *racingKeySetStore) Create(_ context.Context, name string, encrypted []byte) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.data[name]; exists {
+		return false, nil
+	}
+	s.data[name] = append([]byte(nil), encrypted...)
+	return true, nil
+}
+
+func (s *racingKeySetStore) Delete(_ context.Context, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.data, name)
+	return nil
+}
+
+func (s *racingKeySetStore) List(_ context.Context) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.data))
+	for name := range s.data {
+		out = append(out, name)
+	}
+	return out, nil
+}
+
+func TestConcurrentFirstUseReloadsPersistedKeySet(t *testing.T) {
+	ctx := context.Background()
+	ring, _ := testMasterRing(t)
+	store := newRacingKeySetStore()
+	m1, err := cryptox.NewKeySetManager(ring, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m2, err := cryptox.NewKeySetManager(ring, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aeads := make([]cryptox.AEAD, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		aeads[0], errs[0] = m1.AEAD(ctx, "race")
+	}()
+	go func() {
+		defer wg.Done()
+		aeads[1], errs[1] = m2.AEAD(ctx, "race")
+	}()
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("manager %d AEAD err=%v", i, err)
+		}
+	}
+	env1, err := aeads[0].Seal(ctx, []byte("first"), []byte("aad"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env2, err := aeads[1].Seal(ctx, []byte("second"), []byte("aad"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := cryptox.NewKeySetManager(ring, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aead, err := fresh.AEAD(ctx, "race")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := aead.Open(ctx, env1, []byte("aad")); err != nil || string(got) != "first" {
+		t.Fatalf("first ciphertext unreadable after fresh load: %q err=%v", got, err)
+	}
+	if got, err := aead.Open(ctx, env2, []byte("aad")); err != nil || string(got) != "second" {
+		t.Fatalf("second ciphertext unreadable after fresh load: %q err=%v", got, err)
+	}
+}

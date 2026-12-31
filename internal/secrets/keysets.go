@@ -140,6 +140,44 @@ func (s *storeKeySetStore) Put(ctx context.Context, name string, encrypted []byt
 	})
 }
 
+// Create atomically inserts a keyset only when the name is absent. The
+// settings-table compare-and-swap ensures concurrent processes converge on a
+// single persisted keyset; a loser receives created=false and must reload the
+// persisted keyset rather than caching its own.
+func (s *storeKeySetStore) Create(ctx context.Context, name string, encrypted []byte) (bool, error) {
+	if name == "" || len(encrypted) == 0 {
+		return false, cryptox.ErrKeySetUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for attempt := 0; attempt < 8; attempt++ {
+		version, items, err := s.readLocked(ctx)
+		if err != nil {
+			return false, err
+		}
+		if _, exists := items[name]; exists {
+			return false, nil
+		}
+		items[name] = append([]byte(nil), encrypted...)
+		raw, err := encodeStoredKeySets(items)
+		if err != nil {
+			return false, err
+		}
+		setting := domain.Setting{
+			Section: keysetSettingSection, Value: json.RawMessage(raw), UpdatedBy: "cryptox",
+		}
+		err = s.st.UpdateSettingIfVersion(ctx, setting, version)
+		if err == nil {
+			return true, nil
+		}
+		if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
+			continue
+		}
+		return false, cryptox.ErrKeySetUnavailable
+	}
+	return false, cryptox.ErrKeySetUnavailable
+}
+
 func (s *storeKeySetStore) Delete(ctx context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
