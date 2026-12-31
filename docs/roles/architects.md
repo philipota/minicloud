@@ -153,4 +153,4 @@ Modélisez les flux suivants :
 
 ## Schémas de référence
 
-- [Patrons d'intégration et schémas ops/dev](architecture-patterns.md) : architecture/flux requête, identité et groupes/rôles/OIDC, comptes partagés/`directory-sync`, KeyVault/projection/rotation/audit et patrons par service.
+- [Patrons d'intégration et schémas ops/dev](../architecture-patterns.md) : architecture/flux requête, identité et groupes/rôles/OIDC, comptes partagés/`directory-sync`, KeyVault/projection/rotation/audit et patrons par service.
