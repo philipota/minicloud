@@ -23,6 +23,17 @@ test Go `internal/providers/secretenv_policy_test.go` : toute nouvelle injection
 de secret par variable d'environnement hors allowlist fait échouer
 `go test ./internal/providers`.
 
+**Périmètre exact du garde-fou** : `ValidateSecretEnvPolicy` ne surveille que les
+secrets env-only **générés par le provider** dans le conteneur principal
+(`secretEnvNames` + ajouts de `prepare()`). Les noms déclarés par l'utilisateur
+via `spec.secrets[].env` (y compris les noms fixes `office/eurooffice` `JWT_SECRET`
+et les secrets OIDC/éditeur de `storage/drive`, inventoriés ci-dessous pour
+exhaustivité) n'entrent jamais dans `generatedEnv` et ne sont **pas** surveillés
+par ce garde-fou ; ils restent un choix explicite de l'appelant (comme
+`compute/container-app`). Le secret env-only injecté dans un **sidecar** provider
+(`storage/drive` → sidecar `db`, §3) n'est pas encore couvert non plus ; sa
+vérification est un suivi de l'audit final/CI (tâche suivante).
+
 ## 1. Providers (`simpleProvider`)
 
 Allowlist `secretEnvAllowlist()` clée par `provider/type/ENV`. La source indique
@@ -51,9 +62,9 @@ comment le nom d'environnement est injecté.
 | `dbstudio/studio` | `STORAGE_POSTGRES_URL` | `prepare` | strictement env-only | true | à évaluer (DSN) |
 | `dbstudio/studio` | `STORAGE_ENCRYPTION_KEY` | `prepare` | strictement env-only | true | à évaluer |
 | `dbstudio/studio` | `JWT_SECRET` | `prepare` | strictement env-only | true | à évaluer |
-| `office/eurooffice` | `JWT_SECRET` | vault (`spec.secrets[].env`, nom imposé) | strictement env-only | true | à évaluer |
-| `storage/drive` | `SYNCIN_AUTH_OIDC_CLIENTSECRET` | vault (`spec.secrets[].env`, nom fixe) | strictement env-only | true | à évaluer |
-| `storage/drive` | `SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET` | vault (`spec.secrets[].env`, nom fixe) | strictement env-only | true | à évaluer |
+| `office/eurooffice` | `JWT_SECRET` | vault (`spec.secrets[].env`, nom imposé ; inventorié, non surveillé par le garde-fou) | strictement env-only | true | à évaluer |
+| `storage/drive` | `SYNCIN_AUTH_OIDC_CLIENTSECRET` | vault (`spec.secrets[].env`, nom fixe ; inventorié, non surveillé par le garde-fou) | strictement env-only | true | à évaluer |
+| `storage/drive` | `SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET` | vault (`spec.secrets[].env`, nom fixe ; inventorié, non surveillé par le garde-fou) | strictement env-only | true | à évaluer |
 
 ## 2. Plateformes embarquées (Chat / Meet / VPN)
 
@@ -81,8 +92,9 @@ inventoriés une seule fois.
 ## 3. Secret env-only de sidecar (provider)
 
 Inventorié séparément car injecté dans le `SecretEnv` d'un **sidecar**, pas du
-conteneur principal (non couvert par `ValidateSecretEnvPolicy` du conteneur
-principal).
+conteneur principal. Il n'est **pas couvert** par `ValidateSecretEnvPolicy`
+(qui ne porte que sur le conteneur principal) ; sa vérification/CI est un suivi
+de l'audit final (tâche suivante).
 
 | Provider/type | Sidecar | Env | Raison | restartRequired | Candidat projection fichier |
 |---|---|---|---|---|---|
@@ -93,7 +105,12 @@ principal).
 - `go test ./internal/providers -run 'SecretEnvPolicy|Allowlist' -v` valide le
   rejet d'un nom inconnu, l'acceptation des noms allowlistés, l'application de
   l'allowlist plateforme et l'absence de valeur dans les messages d'erreur.
-- Les secrets déclarés par l'utilisateur via `spec.secrets[].env` (hors noms
-  fixes ci-dessus) restent un choix explicite de l'appelant (comme
-  `compute/container-app`) et ne sont pas soumis à cette politique.
+- Le garde-fou surveille les secrets env-only **générés par le provider** dans le
+  conteneur principal (`secretEnvNames` + `prepare()`). Les noms `spec.secrets[].env`
+  déclarés par l'utilisateur — y compris les noms fixes `JWT_SECRET`
+  (`office/eurooffice`) et `SYNCIN_AUTH_OIDC_CLIENTSECRET` /
+  `SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET` (`storage/drive`) — sont
+  inventoriés mais **non surveillés** par ce garde-fou (choix explicite de
+  l'appelant, comme `compute/container-app`). Le secret env-only de sidecar (§3)
+  est un suivi de l'audit final/CI.
 - Aucune valeur de secret n'est écrite dans ce document ni dans aucun artefact.

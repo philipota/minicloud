@@ -55,9 +55,12 @@ func secretEnvAllowlist() map[string]SecretEnvException {
 		{Provider: "dbstudio", Type: "studio", Env: "STORAGE_ENCRYPTION_KEY", Reason: envOnlyReason, RestartRequired: true},
 		{Provider: "dbstudio", Type: "studio", Env: "JWT_SECRET", Reason: envOnlyReason, RestartRequired: true},
 
-		// Fixed vault-referenced env names (spec.secrets[].env) enforced by the
-		// provider: office requires exactly JWT_SECRET, drive injects its OIDC
-		// and Euro-Office editor secrets under fixed names.
+		// User-declared vault-referenced env names (spec.secrets[].env). These
+		// never enter generatedEnv, so ValidateSecretEnvPolicy does not police
+		// them; they are inventoried here only for completeness. Their fixed
+		// names are instead constrained by the caller-facing code (office
+		// requires exactly JWT_SECRET via parseOfficeSpec; drive rewrites them
+		// via withSyncInSecrets), not by this guard.
 		{Provider: "office", Type: "eurooffice", Env: "JWT_SECRET", Reason: envOnlyReason, RestartRequired: true},
 		{Provider: "storage", Type: "drive", Env: "SYNCIN_AUTH_OIDC_CLIENTSECRET", Reason: envOnlyReason, RestartRequired: true},
 		{Provider: "storage", Type: "drive", Env: "SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET", Reason: envOnlyReason, RestartRequired: true},
