@@ -32,6 +32,18 @@ if [ -f etc/bootstrap.xml ]; then
     sed -i 's|<app name="console" url="console" war="console.war"/>|<app name="console" url="console" war="console.war"/>\n           <app name="sso" url="sso" war="sso"/>|' etc/bootstrap.xml
   fi
 fi
+if [ -f etc/jolokia-access.xml ]; then
+  sed -i 's|<!--ignore-scheme/-->|<ignore-scheme/>|' etc/jolokia-access.xml
+  if [ -n "${ARTEMIS_CONSOLE_ORIGIN:-}" ] && ! grep -Fq "<allow-origin>${ARTEMIS_CONSOLE_ORIGIN}</allow-origin>" etc/jolokia-access.xml; then
+    awk -v origin="$ARTEMIS_CONSOLE_ORIGIN" '
+      { print }
+      index($0, "<allow-origin>*://0.0.0.0*</allow-origin>") > 0 {
+        print "        <allow-origin>" origin "</allow-origin>"
+      }
+    ' etc/jolokia-access.xml > etc/jolokia-access.xml.tmp
+    mv etc/jolokia-access.xml.tmp etc/jolokia-access.xml
+  fi
+fi
 if [ -f /run/minicloud/secrets/artemis-users.properties ]; then
   cp /run/minicloud/secrets/artemis-users.properties etc/artemis-users.properties
   chmod 600 etc/artemis-users.properties
@@ -214,6 +226,9 @@ func configureArtemisRuntime(sp *simpleProvider) {
 			cloudruntime.FileMount{Path: "/tmp/artemis-addresses.xml", Content: addressesXML, Mode: 0o644},
 			cloudruntime.FileMount{Path: "/tmp/artemis-start.sh", Content: artemisStartupScript, Mode: 0o755},
 		)
+		if consoleHost := strings.TrimSpace(spec.ConsoleHost); consoleHost != "" {
+			env["ARTEMIS_CONSOLE_ORIGIN"] = "https://" + consoleHost
+		}
 		ticketURL := strings.TrimRight(providerPublicURL(sp.stateDir), "/") + "/api/v1/tenants/" + url.PathEscape(r.TenantUID) + "/shared-services/broker/sso/ticket"
 		if strings.HasPrefix(ticketURL, "http://") || strings.HasPrefix(ticketURL, "https://") {
 			if page := artemisConsoleSSOPage(ticketURL); page != "" {

@@ -1,7 +1,7 @@
 # Graph Report - security-plan  (2026-12-31)
 
 ## Corpus Check
-- 1309 files · ~1,833,010 words
+- 1309 files · ~1,833,095 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 16 file(s) not represented in the graph (top: (none) 8, .example 4, .ico 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8ce22836`
+- Built from commit: `ea444097`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -975,16 +975,16 @@
 10. `JobRun` - 232 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `2. Boutons « Ouvrir »` --references--> `serviceAccessTarget()`  [INFERRED]
-  docs/superpowers/specs/2026-12-31-followup-ux-messagebroker-design.md → portal/src/lib/serviceAccess.ts
-- `6.3 Messagerie & DNS (surfaces de management HTTP)` --references--> `StoreDNSBackend`  [INFERRED]
-  docs/guide-produit-homelab.md → internal/server/dns_store.go
-- `6.4 Réglages et activité` --references--> `autonomy`  [INFERRED]
-  docs/guide-produit-homelab.md → internal/controller/controller.go
-- `Notify fédéré (Gotify et ntfy) et jetons personnels` --references--> `Service`  [INFERRED]
-  docs/operations/shared-services.md → internal/secrets/secrets.go
 - `Task 0: Matrice de conformité, matrice d’administration et harnais de tests croisés` --references--> `ResourceType`  [INFERRED]
   docs/superpowers/plans/2026-12-23-minicloud-mini-cloud-completion.md → internal/catalog/catalog.go
+- `Goals` --references--> `ServiceSpec`  [INFERRED]
+  docs/superpowers/specs/2026-12-30-security-secrets-projection-design.md → internal/runtime/runtime.go
+- `6.4 Réglages et activité` --references--> `autonomy`  [INFERRED]
+  docs/guide-produit-homelab.md → internal/controller/controller.go
+- `5. Configuration déclarative des services managés` --references--> `autonomy`  [INFERRED]
+  docs/superpowers/specs/2026-12-22-minicloud-full-opentofu-infrastructure-design.md → internal/controller/controller.go
+- `Réglages plateforme` --references--> `autonomy`  [INFERRED]
+  docs/superpowers/specs/2026-12-22-minicloud-full-opentofu-infrastructure-design.md → internal/controller/controller.go
 
 ## Import Cycles
 - None detected.
@@ -3191,16 +3191,16 @@ Nodes (30): CorvusAPIError, corvusVersion, redact(), sensitiveKey(), registerMyS
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Procédure de mise à jour` connect `Chaîne d'approvisionnement des images OCI` to `ingress.go`, `.get`?**
-  _High betweenness centrality (0.136) - this node is a cross-community bridge._
+  _High betweenness centrality (0.166) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
   _6 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `net/http.ResponseWriter` be split into smaller, more focused modules?**
   _Cohesion score 0.0605456639206307 - nodes in this community are weakly interconnected._
-- **Why does `TestCorvusLiveIntegration()` connect `ingress.go` to `testing.T`, `Service`, `go_pkg_context`, `NewManager`, `Backend`, `desiredFromStore`, `newTestSecretService`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.136) - this node is a cross-community bridge._
+- **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
+  _High betweenness centrality (0.166) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03939393939393939 - nodes in this community are weakly interconnected._
-- **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.136) - this node is a cross-community bridge._
+- **Why does `TestCorvusLiveIntegration()` connect `ingress.go` to `testing.T`, `Service`, `go_pkg_context`, `NewManager`, `Backend`, `desiredFromStore`, `newTestSecretService`, `Chaîne d'approvisionnement des images OCI`?**
+  _High betweenness centrality (0.166) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03994845360824742 - nodes in this community are weakly interconnected._
