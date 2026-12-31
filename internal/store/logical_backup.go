@@ -14,6 +14,11 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultvault"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultvaultversion"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthapprole"
@@ -51,44 +56,49 @@ import (
 // Elle est utilisée pour les bases externes/managées et les snapshots de
 // cycle de vie; SQLite continue d'utiliser son snapshot en ligne natif.
 type LogicalBackup struct {
-	Version                int                         `json:"version"`
-	CreatedAt              time.Time                   `json:"createdAt"`
-	Tenants                []*ent.Tenant               `json:"tenants"`
-	Subscriptions          []*ent.Subscription         `json:"subscriptions"`
-	Projects               []*ent.Project              `json:"projects"`
-	ResourceGroups         []*ent.ResourceGroup        `json:"resourceGroups"`
-	Resources              []*ent.Resource             `json:"resources"`
-	ResourceBackups        []*ent.ResourceBackup       `json:"resourceBackups"`
-	ResourceLocks          []*ent.ResourceLock         `json:"resourceLocks"`
-	Principals             []*ent.Principal            `json:"principals"`
-	RoleAssignments        []*ent.RoleAssignment       `json:"roleAssignments"`
-	RoleDefinitions        []*ent.RoleDefinition       `json:"roleDefinitions"`
-	Tokens                 []*ent.Token                `json:"tokens"`
-	PrincipalMFAs          []*ent.PrincipalMFA         `json:"principalMfas"`
-	PasskeyCredentials     []*ent.PasskeyCredential    `json:"passkeyCredentials"`
-	ManagedIdentities      []*ent.ManagedIdentity      `json:"managedIdentities"`
-	GroupMembers           []*ent.GroupMember          `json:"groupMembers"`
-	DirectoryBlocks        []*ent.DirectoryBlock       `json:"directoryBlocks"`
-	OAuthClients           []*ent.OAuthClient          `json:"oauthClients"`
-	OAuthConsents          []*ent.OAuthConsent         `json:"oauthConsents"`
-	OAuthRefreshTokens     []*ent.OAuthRefreshToken    `json:"oauthRefreshTokens"`
-	OAuthAppRoles          []*ent.OAuthAppRole         `json:"oauthAppRoles"`
-	OAuthRoleMappings      []*ent.OAuthAppRoleMapping  `json:"oauthRoleMappings"`
-	Settings               []*ent.Setting              `json:"settings"`
-	Secrets                []*ent.Secret               `json:"secrets"`
-	AuditEvents            []*ent.AuditEvent           `json:"auditEvents"`
-	Operations             []*ent.Operation            `json:"operations"`
-	OperationIdempotencies []*ent.OperationIdempotency `json:"operationIdempotencies"`
-	VaultSets              []*ent.VaultSet             `json:"vaultSets"`
-	VaultVersions          []*ent.VaultSetVersion      `json:"vaultVersions"`
-	TransitKeys            []*ent.TransitKey           `json:"transitKeys"`
-	TransitVersions        []*ent.TransitKeyVersion    `json:"transitVersions"`
-	WebSessions            []*ent.WebSession           `json:"webSessions"`
-	AuthFlows              []*ent.AuthFlow             `json:"authFlows"`
-	RateLimitBuckets       []*ent.RateLimitBucket      `json:"rateLimitBuckets"`
-	LeaderLeases           []*ent.LeaderLease          `json:"leaderLeases"`
-	SetupTokens            []*ent.SetupToken           `json:"setupTokens"`
-	ControlKeys            []*ent.ControlKey           `json:"controlKeys"`
+	Version                int                               `json:"version"`
+	CreatedAt              time.Time                         `json:"createdAt"`
+	Tenants                []*ent.Tenant                     `json:"tenants"`
+	Subscriptions          []*ent.Subscription               `json:"subscriptions"`
+	Projects               []*ent.Project                    `json:"projects"`
+	ResourceGroups         []*ent.ResourceGroup              `json:"resourceGroups"`
+	Resources              []*ent.Resource                   `json:"resources"`
+	ResourceBackups        []*ent.ResourceBackup             `json:"resourceBackups"`
+	ResourceLocks          []*ent.ResourceLock               `json:"resourceLocks"`
+	Principals             []*ent.Principal                  `json:"principals"`
+	RoleAssignments        []*ent.RoleAssignment             `json:"roleAssignments"`
+	RoleDefinitions        []*ent.RoleDefinition             `json:"roleDefinitions"`
+	Tokens                 []*ent.Token                      `json:"tokens"`
+	PrincipalMFAs          []*ent.PrincipalMFA               `json:"principalMfas"`
+	PasskeyCredentials     []*ent.PasskeyCredential          `json:"passkeyCredentials"`
+	ManagedIdentities      []*ent.ManagedIdentity            `json:"managedIdentities"`
+	GroupMembers           []*ent.GroupMember                `json:"groupMembers"`
+	DirectoryBlocks        []*ent.DirectoryBlock             `json:"directoryBlocks"`
+	OAuthClients           []*ent.OAuthClient                `json:"oauthClients"`
+	OAuthConsents          []*ent.OAuthConsent               `json:"oauthConsents"`
+	OAuthRefreshTokens     []*ent.OAuthRefreshToken          `json:"oauthRefreshTokens"`
+	OAuthAppRoles          []*ent.OAuthAppRole               `json:"oauthAppRoles"`
+	OAuthRoleMappings      []*ent.OAuthAppRoleMapping        `json:"oauthRoleMappings"`
+	Settings               []*ent.Setting                    `json:"settings"`
+	Secrets                []*ent.Secret                     `json:"secrets"`
+	KeyVaultVaults         []*ent.KeyVaultVault              `json:"keyVaultVaults,omitempty"`
+	KeyVaultVaultVersions  []*ent.KeyVaultVaultVersion       `json:"keyVaultVaultVersions,omitempty"`
+	KeyVaultSecretVersions []*ent.KeyVaultSecretVersion      `json:"keyVaultSecretVersions,omitempty"`
+	KeyVaultKeyVersions    []*ent.KeyVaultKeyVersion         `json:"keyVaultKeyVersions,omitempty"`
+	KeyVaultCertVersions   []*ent.KeyVaultCertificateVersion `json:"keyVaultCertificateVersions,omitempty"`
+	AuditEvents            []*ent.AuditEvent                 `json:"auditEvents"`
+	Operations             []*ent.Operation                  `json:"operations"`
+	OperationIdempotencies []*ent.OperationIdempotency       `json:"operationIdempotencies"`
+	VaultSets              []*ent.VaultSet                   `json:"vaultSets"`
+	VaultVersions          []*ent.VaultSetVersion            `json:"vaultVersions"`
+	TransitKeys            []*ent.TransitKey                 `json:"transitKeys"`
+	TransitVersions        []*ent.TransitKeyVersion          `json:"transitVersions"`
+	WebSessions            []*ent.WebSession                 `json:"webSessions"`
+	AuthFlows              []*ent.AuthFlow                   `json:"authFlows"`
+	RateLimitBuckets       []*ent.RateLimitBucket            `json:"rateLimitBuckets"`
+	LeaderLeases           []*ent.LeaderLease                `json:"leaderLeases"`
+	SetupTokens            []*ent.SetupToken                 `json:"setupTokens"`
+	ControlKeys            []*ent.ControlKey                 `json:"controlKeys"`
 }
 
 func (s *Store) ExportLogical(ctx context.Context) (*LogicalBackup, error) {
@@ -165,6 +175,21 @@ func (s *Store) ExportLogical(ctx context.Context) (*LogicalBackup, error) {
 		return nil, err
 	}
 	if b.Secrets, err = tx.Secret.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if b.KeyVaultVaults, err = tx.KeyVaultVault.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if b.KeyVaultVaultVersions, err = tx.KeyVaultVaultVersion.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if b.KeyVaultSecretVersions, err = tx.KeyVaultSecretVersion.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if b.KeyVaultKeyVersions, err = tx.KeyVaultKeyVersion.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if b.KeyVaultCertVersions, err = tx.KeyVaultCertificateVersion.Query().All(ctx); err != nil {
 		return nil, err
 	}
 	if b.AuditEvents, err = tx.AuditEvent.Query().All(ctx); err != nil {
@@ -423,7 +448,54 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 		}
 	}
 	for _, e := range b.Secrets {
-		if _, err := tx.Secret.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetScopeUID(e.ScopeUID).SetRef(e.Ref).SetVersion(e.Version).SetCiphertext(e.Ciphertext).SetNonce(e.Nonce).SetCreatedAt(e.CreatedAt).Save(ctx); err != nil {
+		if _, err := tx.Secret.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetScopeUID(e.ScopeUID).SetRef(e.Ref).SetVersion(e.Version).SetKeyID(e.KeyID).SetCiphertext(e.Ciphertext).SetNonce(e.Nonce).SetCreatedAt(e.CreatedAt).Save(ctx); err != nil {
+			return err
+		}
+	}
+	for _, e := range b.KeyVaultVaults {
+		c := tx.KeyVaultVault.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetName(e.Name).SetKind(e.Kind).SetSource(e.Source).SetBaseURL(e.BaseURL).SetVersion(e.Version).SetKeyVersion(e.KeyVersion).SetKeyFingerprint(e.KeyFingerprint).SetCreatedBy(e.CreatedBy).SetUpdatedBy(e.UpdatedBy).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
+		if _, err := c.Save(ctx); err != nil {
+			return err
+		}
+	}
+	for _, e := range b.KeyVaultVaultVersions {
+		if _, err := tx.KeyVaultVaultVersion.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetVaultUID(e.VaultUID).SetVersion(e.Version).SetReason(e.Reason).SetName(e.Name).SetKeyVersion(e.KeyVersion).SetKeyFingerprint(e.KeyFingerprint).SetEntryCount(e.EntryCount).SetCreatedBy(e.CreatedBy).SetCreatedAt(e.CreatedAt).Save(ctx); err != nil {
+			return err
+		}
+	}
+	for _, e := range b.KeyVaultSecretVersions {
+		c := tx.KeyVaultSecretVersion.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetVaultUID(e.VaultUID).SetName(e.Name).SetVersion(e.Version).SetContentType(e.ContentType).SetEnabled(e.Enabled).SetCreated(e.Created).SetUpdated(e.Updated).SetNillableNbf(e.Nbf).SetNillableExp(e.Exp)
+		if e.Tags != nil {
+			c.SetTags(e.Tags)
+		}
+		if _, err := c.Save(ctx); err != nil {
+			return err
+		}
+	}
+	for _, e := range b.KeyVaultKeyVersions {
+		c := tx.KeyVaultKeyVersion.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetVaultUID(e.VaultUID).SetName(e.Name).SetVersion(e.Version).SetKty(e.Kty).SetKeySize(e.KeySize).SetCurve(e.Curve).SetPublicN(e.PublicN).SetPublicE(e.PublicE).SetPublicCrv(e.PublicCrv).SetPublicX(e.PublicX).SetPublicY(e.PublicY).SetEnabled(e.Enabled).SetExportable(e.Exportable).SetCreated(e.Created).SetUpdated(e.Updated).SetNillableNbf(e.Nbf).SetNillableExp(e.Exp)
+		if e.KeyOps != nil {
+			c.SetKeyOps(e.KeyOps)
+		}
+		if e.Tags != nil {
+			c.SetTags(e.Tags)
+		}
+		if _, err := c.Save(ctx); err != nil {
+			return err
+		}
+	}
+	for _, e := range b.KeyVaultCertVersions {
+		c := tx.KeyVaultCertificateVersion.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetVaultUID(e.VaultUID).SetName(e.Name).SetVersion(e.Version).SetContentType(e.ContentType).SetKid(e.Kid).SetSid(e.Sid).SetEnabled(e.Enabled).SetCreated(e.Created).SetUpdated(e.Updated).SetNillableNbf(e.Nbf).SetNillableExp(e.Exp)
+		if len(e.Cer) > 0 {
+			c.SetCer(e.Cer)
+		}
+		if len(e.Policy) > 0 {
+			c.SetPolicy(e.Policy)
+		}
+		if e.Tags != nil {
+			c.SetTags(e.Tags)
+		}
+		if _, err := c.Save(ctx); err != nil {
 			return err
 		}
 	}
@@ -589,6 +661,21 @@ func clearLogical(ctx context.Context, tx *ent.Tx) error {
 		return err
 	}
 	if _, err := tx.Secret.Delete().Where(secret.IDGT(0)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.KeyVaultVault.Delete().Where(keyvaultvault.IDGT(0)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.KeyVaultVaultVersion.Delete().Where(keyvaultvaultversion.IDGT(0)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.KeyVaultSecretVersion.Delete().Where(keyvaultsecretversion.IDGT(0)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.KeyVaultKeyVersion.Delete().Where(keyvaultkeyversion.IDGT(0)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.KeyVaultCertificateVersion.Delete().Where(keyvaultcertificateversion.IDGT(0)).Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.AuditEvent.Delete().Where(auditevent.IDGT(0)).Exec(ctx); err != nil {

@@ -266,6 +266,21 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	if err := s.SyncManagedIdentityCertificates(context.Background()); err != nil {
 		return nil, err
 	}
+	if deps.Store != nil && deps.Secrets != nil {
+		// Initialize the canonical unified KeyVault repository eagerly and wire
+		// secrets.Service to it so providers, projection and secret-sync all use
+		// the same versioned vault storage from the first request. Legacy vault
+		// sets are migrated first so their entries are already unified when the
+		// secret ref migration runs.
+		if deps.Vault != nil {
+			if err := deps.Vault.Migrate(context.Background()); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := s.ensureKeyVaultRepo(); err != nil {
+			return nil, err
+		}
+	}
 	return s, nil
 }
 func (s *Server) Handler() http.Handler {

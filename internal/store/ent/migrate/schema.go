@@ -402,6 +402,79 @@ var (
 			},
 		},
 	}
+	// KeyvaultVaultsColumns holds the columns for the "keyvault_vaults" table.
+	KeyvaultVaultsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "name", Type: field.TypeString, Size: 128},
+		{Name: "kind", Type: field.TypeString, Size: 32, Default: "resource"},
+		{Name: "source", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "base_url", Type: field.TypeString, Size: 512, Default: ""},
+		{Name: "version", Type: field.TypeInt, Default: 1},
+		{Name: "key_version", Type: field.TypeInt, Default: 1},
+		{Name: "key_fingerprint", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "created_by", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "updated_by", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// KeyvaultVaultsTable holds the schema information for the "keyvault_vaults" table.
+	KeyvaultVaultsTable = &schema.Table{
+		Name:       "keyvault_vaults",
+		Columns:    KeyvaultVaultsColumns,
+		PrimaryKey: []*schema.Column{KeyvaultVaultsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "keyvaultvault_tenant_uid_uid",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultVaultsColumns[2], KeyvaultVaultsColumns[1]},
+			},
+			{
+				Name:    "keyvaultvault_tenant_uid_name",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultVaultsColumns[2], KeyvaultVaultsColumns[3]},
+			},
+			{
+				Name:    "keyvaultvault_tenant_uid_kind_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultVaultsColumns[2], KeyvaultVaultsColumns[4], KeyvaultVaultsColumns[13]},
+			},
+		},
+	}
+	// KeyvaultVaultVersionsColumns holds the columns for the "keyvault_vault_versions" table.
+	KeyvaultVaultVersionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "vault_uid", Type: field.TypeString, Size: 64},
+		{Name: "version", Type: field.TypeInt},
+		{Name: "reason", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "name", Type: field.TypeString, Size: 128},
+		{Name: "key_version", Type: field.TypeInt, Default: 1},
+		{Name: "key_fingerprint", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "entry_count", Type: field.TypeInt, Default: 0},
+		{Name: "created_by", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// KeyvaultVaultVersionsTable holds the schema information for the "keyvault_vault_versions" table.
+	KeyvaultVaultVersionsTable = &schema.Table{
+		Name:       "keyvault_vault_versions",
+		Columns:    KeyvaultVaultVersionsColumns,
+		PrimaryKey: []*schema.Column{KeyvaultVaultVersionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "keyvaultvaultversion_vault_uid_version",
+				Unique:  true,
+				Columns: []*schema.Column{KeyvaultVaultVersionsColumns[3], KeyvaultVaultVersionsColumns[4]},
+			},
+			{
+				Name:    "keyvaultvaultversion_tenant_uid_vault_uid",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultVaultVersionsColumns[2], KeyvaultVaultVersionsColumns[3]},
+			},
+		},
+	}
 	// LeaderLeasesColumns holds the columns for the "leader_leases" table.
 	LeaderLeasesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -1244,6 +1317,8 @@ var (
 		KeyvaultCertificateVersionsTable,
 		KeyvaultKeyVersionsTable,
 		KeyvaultSecretVersionsTable,
+		KeyvaultVaultsTable,
+		KeyvaultVaultVersionsTable,
 		LeaderLeasesTable,
 		ManagedIdentitiesTable,
 		OauthAppRolesTable,
@@ -1320,6 +1395,12 @@ func init() {
 	}
 	KeyvaultSecretVersionsTable.Annotation = &entsql.Annotation{
 		Table: "keyvault_secret_versions",
+	}
+	KeyvaultVaultsTable.Annotation = &entsql.Annotation{
+		Table: "keyvault_vaults",
+	}
+	KeyvaultVaultVersionsTable.Annotation = &entsql.Annotation{
+		Table: "keyvault_vault_versions",
 	}
 	LeaderLeasesTable.Annotation = &entsql.Annotation{
 		Table: "leader_leases",

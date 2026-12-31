@@ -25,6 +25,8 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultvault"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultvaultversion"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthapprole"
@@ -132,6 +134,8 @@ func checkColumn(t, c string) error {
 			keyvaultcertificateversion.Table:  keyvaultcertificateversion.ValidColumn,
 			keyvaultkeyversion.Table:          keyvaultkeyversion.ValidColumn,
 			keyvaultsecretversion.Table:       keyvaultsecretversion.ValidColumn,
+			keyvaultvault.Table:               keyvaultvault.ValidColumn,
+			keyvaultvaultversion.Table:        keyvaultvaultversion.ValidColumn,
 			leaderlease.Table:                 leaderlease.ValidColumn,
 			managedidentity.Table:             managedidentity.ValidColumn,
 			oauthapprole.Table:                oauthapprole.ValidColumn,

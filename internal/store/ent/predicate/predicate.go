@@ -45,6 +45,12 @@ type KeyVaultKeyVersion func(*sql.Selector)
 // KeyVaultSecretVersion is the predicate function for keyvaultsecretversion builders.
 type KeyVaultSecretVersion func(*sql.Selector)
 
+// KeyVaultVault is the predicate function for keyvaultvault builders.
+type KeyVaultVault func(*sql.Selector)
+
+// KeyVaultVaultVersion is the predicate function for keyvaultvaultversion builders.
+type KeyVaultVaultVersion func(*sql.Selector)
+
 // LeaderLease is the predicate function for leaderlease builders.
 type LeaderLease func(*sql.Selector)
 

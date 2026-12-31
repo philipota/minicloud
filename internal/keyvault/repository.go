@@ -18,13 +18,29 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
+// Vault kinds stored in the unified KeyVault registry.
+const (
+	VaultKindResource = "resource"
+	VaultKindPlatform = "platform"
+	VaultKindInternal = "internal"
+)
+
 // VaultRecord is the non-secret identity of a Key Vault in the canonical
 // repository.
 type VaultRecord struct {
-	UID       string `json:"uid"`
-	TenantUID string `json:"tenantUid"`
-	Name      string `json:"name"`
-	BaseURL   string `json:"baseUrl,omitempty"`
+	UID            string `json:"uid"`
+	TenantUID      string `json:"tenantUid"`
+	Name           string `json:"name"`
+	Kind           string `json:"kind,omitempty"`
+	Source         string `json:"source,omitempty"`
+	BaseURL        string `json:"baseUrl,omitempty"`
+	Version        int    `json:"version,omitempty"`
+	KeyVersion     int    `json:"keyVersion,omitempty"`
+	KeyFingerprint string `json:"keyFingerprint,omitempty"`
+	CreatedBy      string `json:"createdBy,omitempty"`
+	UpdatedBy      string `json:"updatedBy,omitempty"`
+	CreatedAt      int64  `json:"createdAt,omitempty"`
+	UpdatedAt      int64  `json:"updatedAt,omitempty"`
 }
 
 // VaultStore is the canonical Key Vault repository shared by the management
@@ -97,15 +113,169 @@ func (r *DBRepository) SetTransit(backend TransitBackend) {
 
 func (r *DBRepository) nowUnix() int64 { return r.nowFunc().Unix() }
 
-// EnsureVault resolves (or derives) the canonical vault UID for a tenant+vault
-// name. A keyvault resource registered under the same tenant and name supplies
-// its UID; otherwise a deterministic UID keeps data-plane-only vaults stable
+func vaultRecordFromStore(v store.KeyVaultVault, baseURL string) VaultRecord {
+	return VaultRecord{
+		UID: v.UID, TenantUID: v.TenantUID, Name: v.Name, Kind: v.Kind, Source: v.Source,
+		BaseURL: baseURL, Version: v.Version, KeyVersion: v.KeyVersion,
+		KeyFingerprint: v.KeyFingerprint, CreatedBy: v.CreatedBy, UpdatedBy: v.UpdatedBy,
+		CreatedAt: v.CreatedAt.Unix(), UpdatedAt: v.UpdatedAt.Unix(),
+	}
+}
+
+func storeVaultFromRecord(v VaultRecord) store.KeyVaultVault {
+	now := time.Now().UTC()
+	created := now
+	updated := now
+	if v.CreatedAt > 0 {
+		created = time.Unix(v.CreatedAt, 0).UTC()
+	}
+	if v.UpdatedAt > 0 {
+		updated = time.Unix(v.UpdatedAt, 0).UTC()
+	}
+	kind := v.Kind
+	if kind == "" {
+		kind = VaultKindResource
+	}
+	version := v.Version
+	if version <= 0 {
+		version = 1
+	}
+	keyVersion := v.KeyVersion
+	if keyVersion <= 0 {
+		keyVersion = 1
+	}
+	fp := v.KeyFingerprint
+	if fp == "" {
+		fp = vaultFingerprint(v.TenantUID, v.UID, v.Name, keyVersion)
+	}
+	return store.KeyVaultVault{
+		UID: v.UID, TenantUID: v.TenantUID, Name: v.Name, Kind: kind, Source: v.Source,
+		BaseURL: v.BaseURL, Version: version, KeyVersion: keyVersion, KeyFingerprint: fp,
+		CreatedBy: v.CreatedBy, UpdatedBy: v.UpdatedBy, CreatedAt: created, UpdatedAt: updated,
+	}
+}
+
+func vaultFingerprint(tenantUID, vaultUID, _ string, keyVersion int) string {
+	sum := sha256.Sum256([]byte(tenantUID + "|" + vaultUID + "|kv" + fmt.Sprintf("%d", keyVersion)))
+	return hex.EncodeToString(sum[:])
+}
+
+// EnsureVault resolves (or creates) the canonical vault metadata row for a
+// tenant+vault name. A security/keyvault resource supplies the UID and kind
+// "resource"; otherwise an existing platform/internal vault with that name is
+// reused, and finally a deterministic UID keeps data-plane-only vaults stable
 // across instances and restarts.
 func (r *DBRepository) EnsureVault(ctx context.Context, tenantUID, vault, baseURL string) (VaultRecord, error) {
 	if res, err := r.findVaultResource(ctx, tenantUID, vault); err == nil {
-		return VaultRecord{UID: res.UID, TenantUID: tenantUID, Name: vault, BaseURL: baseURL}, nil
+		if existing, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, res.UID); gerr == nil {
+			if existing.Kind != VaultKindResource || existing.Name != vault {
+				existing.Kind = VaultKindResource
+				existing.Name = vault
+				existing.BaseURL = baseURL
+				if uerr := r.st.UpdateKeyVaultVault(ctx, existing, 0); uerr != nil {
+					return VaultRecord{}, uerr
+				}
+			}
+			return vaultRecordFromStore(existing, baseURL), nil
+		} else if !errors.Is(gerr, store.ErrNotFound) {
+			return VaultRecord{}, gerr
+		}
+		rec := store.KeyVaultVault{
+			UID: res.UID, TenantUID: tenantUID, Name: vault, Kind: VaultKindResource,
+			Source: "security/keyvault", BaseURL: baseURL, Version: 1, KeyVersion: 1,
+			KeyFingerprint: vaultFingerprint(tenantUID, res.UID, vault, 1),
+		}
+		if err := r.st.CreateKeyVaultVault(ctx, rec); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				if existing, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, res.UID); gerr == nil {
+					return vaultRecordFromStore(existing, baseURL), nil
+				}
+			}
+			return VaultRecord{}, err
+		}
+		return vaultRecordFromStore(rec, baseURL), nil
 	}
-	return VaultRecord{UID: deterministicVaultUID(tenantUID, vault), TenantUID: tenantUID, Name: vault, BaseURL: baseURL}, nil
+
+	// Address an existing vault directly by UID as well as by name.
+	if existing, err := r.st.GetKeyVaultVault(ctx, tenantUID, vault); err == nil {
+		return vaultRecordFromStore(existing, baseURL), nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return VaultRecord{}, err
+	}
+
+	// Reuse a platform/internal vault registered under the same tenant+name
+	// (for example a platform vault created from /vault/sets and addressed via
+	// /api/v1/keyvault/{name}).
+	if rows, err := r.st.ListKeyVaultVaults(ctx, tenantUID); err == nil {
+		for _, row := range rows {
+			if row.Name == vault {
+				return vaultRecordFromStore(row, baseURL), nil
+			}
+		}
+	} else {
+		return VaultRecord{}, err
+	}
+
+	uid := deterministicVaultUID(tenantUID, vault)
+	if existing, err := r.st.GetKeyVaultVault(ctx, tenantUID, uid); err == nil {
+		return vaultRecordFromStore(existing, baseURL), nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return VaultRecord{}, err
+	}
+	rec := store.KeyVaultVault{
+		UID: uid, TenantUID: tenantUID, Name: vault, Kind: VaultKindInternal,
+		Source: "data-plane", BaseURL: baseURL, Version: 1, KeyVersion: 1,
+		KeyFingerprint: vaultFingerprint(tenantUID, uid, vault, 1),
+	}
+	if err := r.st.CreateKeyVaultVault(ctx, rec); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			if existing, gerr := r.st.GetKeyVaultVault(ctx, tenantUID, uid); gerr == nil {
+				return vaultRecordFromStore(existing, baseURL), nil
+			}
+		}
+		return VaultRecord{}, err
+	}
+	return vaultRecordFromStore(rec, baseURL), nil
+}
+
+// GetVaultByUID returns a unified vault metadata record.
+func (r *DBRepository) GetVaultByUID(ctx context.Context, tenantUID, vaultUID string) (VaultRecord, error) {
+	v, err := r.st.GetKeyVaultVault(ctx, tenantUID, vaultUID)
+	if err != nil {
+		return VaultRecord{}, err
+	}
+	return vaultRecordFromStore(v, v.BaseURL), nil
+}
+
+// ListVaults returns all unified vaults for a tenant.
+func (r *DBRepository) ListVaults(ctx context.Context, tenantUID string) ([]VaultRecord, error) {
+	rows, err := r.st.ListKeyVaultVaults(ctx, tenantUID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VaultRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, vaultRecordFromStore(row, row.BaseURL))
+	}
+	return out, nil
+}
+
+// DeleteVault removes all secret/key/certificate metadata and values plus the
+// vault metadata row and history for a tenant+vault UID.
+func (r *DBRepository) DeleteVault(ctx context.Context, tenantUID, vaultUID string) error {
+	if err := r.DeleteVaultSecrets(ctx, tenantUID, vaultUID); err != nil {
+		return err
+	}
+	if err := r.DeleteVaultKeys(ctx, tenantUID, vaultUID); err != nil {
+		return err
+	}
+	if err := r.DeleteVaultCertificates(ctx, tenantUID, vaultUID); err != nil {
+		return err
+	}
+	if err := r.st.DeleteKeyVaultVault(ctx, tenantUID, vaultUID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 func (r *DBRepository) findVaultResource(ctx context.Context, tenantUID, vault string) (vaultResource, error) {
@@ -157,11 +327,11 @@ func currentRef(vaultUID, name string) string {
 
 // putOrRotate writes value to ref, creating or rotating the central secret row.
 func (r *DBRepository) putOrRotate(ctx context.Context, tenantUID, scopeUID, ref, value string) error {
-	if _, err := r.sec.Reveal(ctx, tenantUID, ref); err == nil {
-		_, err := r.sec.Rotate(ctx, tenantUID, ref, []byte(value))
+	if _, err := r.sec.RevealDirect(ctx, tenantUID, ref); err == nil {
+		_, err := r.sec.RotateDirect(ctx, tenantUID, ref, []byte(value))
 		return err
 	} else if errors.Is(err, store.ErrNotFound) {
-		_, err := r.sec.Put(ctx, tenantUID, scopeUID, ref, []byte(value))
+		_, err := r.sec.PutDirect(ctx, tenantUID, scopeUID, ref, []byte(value))
 		return err
 	} else {
 		return err
@@ -183,7 +353,7 @@ func (r *DBRepository) putSecretVersionAtomic(ctx context.Context, tenantUID, va
 	var currentExists bool
 	if updateCurrent {
 		cref := currentRef(vaultUID, name)
-		if _, rerr := r.sec.Reveal(ctx, tenantUID, cref); rerr == nil {
+		if _, rerr := r.sec.RevealDirect(ctx, tenantUID, cref); rerr == nil {
 			cur, serr := r.sec.RotateSecretSeal(ctx, tenantUID, cref, []byte(value))
 			if serr != nil {
 				return serr
@@ -213,12 +383,12 @@ func (r *DBRepository) putSecretVersionAtomic(ctx context.Context, tenantUID, va
 // revealVersion reads a secret version's value, falling back to the current ref
 // for compatibility with legacy central refs that predate versioned refs.
 func (r *DBRepository) revealVersion(ctx context.Context, tenantUID, vaultUID, name, version string) (string, error) {
-	plain, err := r.sec.Reveal(ctx, tenantUID, versionedRef(vaultUID, name, version))
+	plain, err := r.sec.RevealDirect(ctx, tenantUID, versionedRef(vaultUID, name, version))
 	if err == nil {
 		return string(plain), nil
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		cur, cerr := r.sec.Reveal(ctx, tenantUID, currentRef(vaultUID, name))
+		cur, cerr := r.sec.RevealDirect(ctx, tenantUID, currentRef(vaultUID, name))
 		if cerr == nil {
 			return string(cur), nil
 		}
@@ -442,7 +612,7 @@ func (r *DBRepository) refreshCurrentRef(ctx context.Context, tenantUID, vaultUI
 	latest, err := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vaultUID, name, "")
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return r.sec.Delete(ctx, tenantUID, currentRef(vaultUID, name))
+			return r.sec.DeleteDirect(ctx, tenantUID, currentRef(vaultUID, name))
 		}
 		return err
 	}
@@ -454,7 +624,7 @@ func (r *DBRepository) refreshCurrentRef(ctx context.Context, tenantUID, vaultUI
 }
 
 func (r *DBRepository) deleteSecretValue(ctx context.Context, tenantUID, vaultUID, name, version string) error {
-	if err := r.sec.Delete(ctx, tenantUID, versionedRef(vaultUID, name, version)); err != nil {
+	if err := r.sec.DeleteDirect(ctx, tenantUID, versionedRef(vaultUID, name, version)); err != nil {
 		return err
 	}
 	return nil
@@ -466,11 +636,11 @@ func (r *DBRepository) deleteSecretValues(ctx context.Context, tenantUID, vaultU
 		return err
 	}
 	for _, row := range rows {
-		if err := r.sec.Delete(ctx, tenantUID, versionedRef(vaultUID, name, row.Version)); err != nil {
+		if err := r.sec.DeleteDirect(ctx, tenantUID, versionedRef(vaultUID, name, row.Version)); err != nil {
 			return err
 		}
 	}
-	return r.sec.Delete(ctx, tenantUID, currentRef(vaultUID, name))
+	return r.sec.DeleteDirect(ctx, tenantUID, currentRef(vaultUID, name))
 }
 
 // DeleteVaultSecrets removes all secret metadata rows and central secret refs
@@ -486,7 +656,7 @@ func (r *DBRepository) DeleteVaultSecrets(ctx context.Context, tenantUID, vaultU
 	}
 	for _, row := range rows {
 		if row.TenantUID == tenantUID && strings.HasPrefix(row.Ref, prefix) {
-			_ = r.sec.Delete(ctx, tenantUID, row.Ref)
+			_ = r.sec.DeleteDirect(ctx, tenantUID, row.Ref)
 		}
 	}
 	return nil
@@ -578,7 +748,7 @@ func MigrateKeyVaultSnapshots(ctx context.Context, repo *DBRepository, stateDir 
 			if name == "" || strings.Contains(name, "@") {
 				continue
 			}
-			plain, rerr := repo.sec.Reveal(ctx, tenantUID, sec.Ref)
+			plain, rerr := repo.sec.RevealDirect(ctx, tenantUID, sec.Ref)
 			if rerr != nil {
 				continue
 			}

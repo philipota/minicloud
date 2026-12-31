@@ -346,7 +346,7 @@ func (r *DBRepository) deleteKeyValue(ctx context.Context, tenantUID, vaultUID, 
 	if r.transit != nil {
 		return r.transit.DeleteKey(ctx, tenantUID, transitKeyName(vaultUID, name, version))
 	}
-	return r.sec.Delete(ctx, tenantUID, keyMaterialRef(vaultUID, name, version))
+	return r.sec.DeleteDirect(ctx, tenantUID, keyMaterialRef(vaultUID, name, version))
 }
 
 func (r *DBRepository) deleteKeyValues(ctx context.Context, tenantUID, vaultUID, name string) error {
@@ -386,7 +386,7 @@ func (r *DBRepository) DeleteVaultKeys(ctx context.Context, tenantUID, vaultUID 
 		}
 		for _, row := range rows {
 			if row.TenantUID == tenantUID && strings.HasPrefix(row.Ref, prefix) {
-				_ = r.sec.Delete(ctx, tenantUID, row.Ref)
+				_ = r.sec.DeleteDirect(ctx, tenantUID, row.Ref)
 			}
 		}
 	}
@@ -682,7 +682,7 @@ func (b *RepositoryKeyBackend) material(ctx context.Context, ref KeyRef) ([]byte
 	if b == nil || b.repo == nil || b.repo.sec == nil {
 		return nil, errors.New("key backend unavailable")
 	}
-	plain, err := b.repo.sec.Reveal(ctx, b.tenantUID, keyMaterialRef(b.vaultUID, ref.Name, ref.Version))
+	plain, err := b.repo.sec.RevealDirect(ctx, b.tenantUID, keyMaterialRef(b.vaultUID, ref.Name, ref.Version))
 	if err != nil {
 		return nil, errors.New("key material not found")
 	}

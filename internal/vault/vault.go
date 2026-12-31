@@ -2,20 +2,14 @@ package vault
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hkdf"
-	"crypto/rand"
-	"crypto/sha3"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/keyvault"
+	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -32,18 +26,42 @@ const (
 	maxEntriesJSON = 1 << 20
 )
 
+// Service is the compatibility facade for /api/v1/tenants/{tenant}/vault/sets.
+// It is backed by the unified KeyVault repository: each set is a platform
+// vault and each entry is a versioned KeyVault secret. No values are stored a
+// second time in the legacy vault_sets tables.
 type Service struct {
-	store     *store.Store
-	masterKey [32]byte
+	store  *store.Store
+	repo   *keyvault.DBRepository
+	sec    *secrets.Service
+	master [32]byte
 }
 
 func NewService(st *store.Store, masterKey []byte) (*Service, error) {
 	if len(masterKey) != 32 {
 		return nil, errors.New("master key must be 32 bytes")
 	}
+	sec, err := secrets.NewService(st, masterKey)
+	if err != nil {
+		return nil, err
+	}
 	var key [32]byte
 	copy(key[:], masterKey)
-	return &Service{store: st, masterKey: key}, nil
+	repo := keyvault.NewDBRepository(st, sec)
+	svc := &Service{store: st, repo: repo, sec: sec, master: key}
+	if err := svc.Migrate(context.Background()); err != nil {
+		return nil, err
+	}
+	return svc, nil
+}
+
+// Migrate runs the idempotent legacy vault_sets -> unified KeyVault migration.
+func (s *Service) Migrate(ctx context.Context) error {
+	if s == nil || s.repo == nil {
+		return nil
+	}
+	_, err := keyvault.MigrateVaultSetsToKeyVault(ctx, s.repo, s.master[:])
+	return err
 }
 
 func validateName(name string) (string, error) {
@@ -96,113 +114,6 @@ func normalizeEntries(entries map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
-func deriveSetKey(masterKey [32]byte, tenantUID, setUID string, keyVersion int) ([]byte, error) {
-	info := fmt.Sprintf("set/%s/%s/v%d", tenantUID, setUID, keyVersion)
-	return hkdf.Key(sha3.New256, masterKey[:], []byte("minicloud-vault/v1"), info, 32)
-}
-
-func keyFingerprint(key []byte) string {
-	sum := sha3.Sum256(key)
-	return hex.EncodeToString(sum[:16])
-}
-
-func setAAD(tenantUID, setUID, name string, keyVersion int, fingerprint string) []byte {
-	return []byte(fmt.Sprintf("minicloud-vault:v1|tenant=%s|set=%s|name=%s|keyVersion=%d|keyFingerprint=%s", tenantUID, setUID, name, keyVersion, fingerprint))
-}
-
-func (s *Service) sealEntries(tenantUID, setUID, name string, keyVersion int, entries map[string]string) (ciphertext, nonce []byte, fingerprint string, err error) {
-	normalized, err := normalizeEntries(entries)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	if normalized == nil {
-		normalized = map[string]string{}
-	}
-	key, err := deriveSetKey(s.masterKey, tenantUID, setUID, keyVersion)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	defer clear(key)
-	fingerprint = keyFingerprint(key)
-	plaintext, err := json.Marshal(normalized)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	defer clear(plaintext)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	nonce = make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, nil, "", err
-	}
-	ciphertext = gcm.Seal(nil, nonce, plaintext, setAAD(tenantUID, setUID, name, keyVersion, fingerprint))
-	return ciphertext, nonce, fingerprint, nil
-}
-
-func (s *Service) openEntries(set domain.VaultSet) (map[string]string, error) {
-	key, err := deriveSetKey(s.masterKey, set.TenantUID, set.UID, set.KeyVersion)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(key)
-	if keyFingerprint(key) != set.KeyFingerprint {
-		return nil, fmt.Errorf("%w: empreinte de clé incompatible", ErrAuthentication)
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	if len(set.Nonce) != gcm.NonceSize() {
-		return nil, fmt.Errorf("%w: nonce invalide", ErrAuthentication)
-	}
-	plaintext, err := gcm.Open(nil, set.Nonce, set.Ciphertext, setAAD(set.TenantUID, set.UID, set.Name, set.KeyVersion, set.KeyFingerprint))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrAuthentication, err)
-	}
-	defer clear(plaintext)
-	var entries map[string]string
-	if err := json.Unmarshal(plaintext, &entries); err != nil {
-		return nil, fmt.Errorf("%w: contenu invalide", ErrAuthentication)
-	}
-	if entries == nil {
-		entries = map[string]string{}
-	}
-	return entries, nil
-}
-
-func versionRecord(set domain.VaultSet, reason string) domain.VaultSetVersion {
-	return domain.VaultSetVersion{
-		UID:            mustUID(),
-		SetUID:         set.UID,
-		TenantUID:      set.TenantUID,
-		Version:        set.Version,
-		Reason:         reason,
-		Name:           set.Name,
-		KeyVersion:     set.KeyVersion,
-		KeyFingerprint: set.KeyFingerprint,
-		EntryCount:     set.EntryCount,
-		Ciphertext:     set.Ciphertext,
-		Nonce:          set.Nonce,
-		CreatedBy:      set.UpdatedBy,
-		CreatedAt:      set.UpdatedAt,
-	}
-}
-
-func mustUID() string {
-	uid, _ := domain.NewUID()
-	return uid
-}
-
 func (s *Service) Create(ctx context.Context, tenantUID, actor, name string, entries map[string]string) (domain.VaultSet, error) {
 	name, err := validateName(name)
 	if err != nil {
@@ -215,155 +126,47 @@ func (s *Service) Create(ctx context.Context, tenantUID, actor, name string, ent
 	if entries == nil {
 		entries = map[string]string{}
 	}
-	uid, err := domain.NewUID()
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	ciphertext, nonce, fingerprint, err := s.sealEntries(tenantUID, uid, name, 1, entries)
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	now := nowUTC()
-	set := domain.VaultSet{
-		UID: uid, TenantUID: tenantUID, Name: name, EntryCount: len(entries), KeyVersion: 1,
-		KeyFingerprint: fingerprint, Version: 1, Ciphertext: ciphertext, Nonce: nonce,
-		CreatedBy: actor, UpdatedBy: actor, CreatedAt: now, UpdatedAt: now,
-	}
-	set.ETag = "1"
-	if err := s.store.CreateVaultSet(ctx, set, versionRecord(set, "create")); err != nil {
-		return domain.VaultSet{}, err
-	}
-	set.Ciphertext, set.Nonce = nil, nil
-	return set, nil
+	return s.repo.CreateVaultSet(ctx, tenantUID, actor, name, entries)
 }
 
 func (s *Service) List(ctx context.Context, tenantUID string) ([]domain.VaultSet, error) {
-	return s.store.ListVaultSets(ctx, tenantUID)
+	return s.repo.ListVaultSets(ctx, tenantUID)
 }
 
 func (s *Service) Get(ctx context.Context, tenantUID, uid string) (domain.VaultSet, error) {
-	set, err := s.store.GetVaultSet(ctx, tenantUID, uid)
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	set.Ciphertext, set.Nonce = nil, nil
-	return set, nil
+	return s.repo.GetVaultSet(ctx, tenantUID, uid)
 }
 
 func (s *Service) Reveal(ctx context.Context, tenantUID, uid string) (domain.VaultSetWithEntries, error) {
-	set, err := s.store.GetVaultSet(ctx, tenantUID, uid)
-	if err != nil {
-		return domain.VaultSetWithEntries{}, err
-	}
-	entries, err := s.openEntries(set)
-	if err != nil {
-		return domain.VaultSetWithEntries{}, err
-	}
-	set.Ciphertext, set.Nonce = nil, nil
-	return domain.VaultSetWithEntries{VaultSet: set, Entries: entries}, nil
+	return s.repo.RevealVaultSet(ctx, tenantUID, uid)
 }
 
 func (s *Service) Update(ctx context.Context, tenantUID, actor, uid, name string, entries map[string]string, expectedVersion int) (domain.VaultSet, error) {
-	current, err := s.store.GetVaultSet(ctx, tenantUID, uid)
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	if expectedVersion > 0 && current.Version != expectedVersion {
-		return domain.VaultSet{}, store.ErrStaleGeneration
-	}
-	if name == "" {
-		name = current.Name
-	}
-	name, err = validateName(name)
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	var nextEntries map[string]string
-	if entries == nil {
-		nextEntries, err = s.openEntries(current)
+	if name != "" {
+		validated, err := validateName(name)
 		if err != nil {
 			return domain.VaultSet{}, err
 		}
-	} else {
-		nextEntries, err = normalizeEntries(entries)
+		name = validated
+	}
+	if entries != nil {
+		normalized, err := normalizeEntries(entries)
 		if err != nil {
 			return domain.VaultSet{}, err
 		}
+		entries = normalized
 	}
-	ciphertext, nonce, fingerprint, err := s.sealEntries(tenantUID, uid, name, current.KeyVersion, nextEntries)
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	next := current
-	next.Name = name
-	next.EntryCount = len(nextEntries)
-	next.KeyFingerprint = fingerprint
-	next.Ciphertext, next.Nonce = ciphertext, nonce
-	next.Version = current.Version + 1
-	next.UpdatedBy = actor
-	next.UpdatedAt = nowUTC()
-	next.ETag = fmt.Sprintf("%d", next.Version)
-	storeExpected := expectedVersion
-	if storeExpected <= 0 {
-		storeExpected = current.Version
-	}
-	if err := s.store.UpdateVaultSet(ctx, storeExpected, next, versionRecord(next, "update")); err != nil {
-		return domain.VaultSet{}, err
-	}
-	next.Ciphertext, next.Nonce = nil, nil
-	return next, nil
+	return s.repo.UpdateVaultSet(ctx, tenantUID, actor, uid, name, entries, expectedVersion)
 }
 
 func (s *Service) Rotate(ctx context.Context, tenantUID, actor, uid string, expectedVersion int) (domain.VaultSet, error) {
-	current, err := s.store.GetVaultSet(ctx, tenantUID, uid)
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	if expectedVersion > 0 && current.Version != expectedVersion {
-		return domain.VaultSet{}, store.ErrStaleGeneration
-	}
-	entries, err := s.openEntries(current)
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	nextKeyVersion := current.KeyVersion + 1
-	ciphertext, nonce, fingerprint, err := s.sealEntries(tenantUID, uid, current.Name, nextKeyVersion, entries)
-	if err != nil {
-		return domain.VaultSet{}, err
-	}
-	next := current
-	next.KeyVersion = nextKeyVersion
-	next.KeyFingerprint = fingerprint
-	next.EntryCount = len(entries)
-	next.Ciphertext, next.Nonce = ciphertext, nonce
-	next.Version = current.Version + 1
-	next.UpdatedBy = actor
-	next.UpdatedAt = nowUTC()
-	next.ETag = fmt.Sprintf("%d", next.Version)
-	storeExpected := expectedVersion
-	if storeExpected <= 0 {
-		storeExpected = current.Version
-	}
-	if err := s.store.UpdateVaultSet(ctx, storeExpected, next, versionRecord(next, "rotate")); err != nil {
-		return domain.VaultSet{}, err
-	}
-	next.Ciphertext, next.Nonce = nil, nil
-	return next, nil
+	return s.repo.RotateVaultSet(ctx, tenantUID, actor, uid, expectedVersion)
 }
 
 func (s *Service) Delete(ctx context.Context, tenantUID, uid string, expectedVersion int) error {
-	if expectedVersion <= 0 {
-		current, err := s.store.GetVaultSet(ctx, tenantUID, uid)
-		if err != nil {
-			return err
-		}
-		expectedVersion = current.Version
-	}
-	return s.store.DeleteVaultSet(ctx, tenantUID, uid, expectedVersion)
+	return s.repo.DeleteVaultSet(ctx, tenantUID, uid, expectedVersion)
 }
 
 func (s *Service) ListVersions(ctx context.Context, tenantUID, uid string) ([]domain.VaultSetVersion, error) {
-	return s.store.ListVaultSetVersions(ctx, tenantUID, uid)
+	return s.repo.ListVaultSetVersions(ctx, tenantUID, uid)
 }
-
-func nowUTC() time.Time { return time.Now().UTC() }

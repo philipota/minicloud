@@ -51,9 +51,7 @@ func (s *Server) cleanupDeletedResource(ctx context.Context, r domain.Resource) 
 	if r.Provider == "security" && r.Type == "keyvault" {
 		s.removeKeyVaultService(r.TenantUID, r.Name)
 		if repo, _ := s.ensureKeyVaultRepo(); repo != nil {
-			_ = repo.DeleteVaultSecrets(ctx, r.TenantUID, r.UID)
-			_ = repo.DeleteVaultKeys(ctx, r.TenantUID, r.UID)
-			_ = repo.DeleteVaultCertificates(ctx, r.TenantUID, r.UID)
+			_ = repo.DeleteVault(ctx, r.TenantUID, r.UID)
 		}
 		// Legacy snapshot file cleanup (pre-canonical-repository artifacts).
 		if snapshot := keyVaultSnapshotPath(s.cfg.StateDir, r.TenantUID, r.Name); snapshot != "" {
@@ -85,31 +83,24 @@ func (s *Server) ensureKeyVaultRepo() (*keyvault.DBRepository, error) {
 		if _, err := keyvault.MigrateKeyVaultSnapshots(context.Background(), state.repo, s.cfg.StateDir); err != nil {
 			state.initErr = err
 		}
+		if state.initErr == nil {
+			if _, err := keyvault.MigrateSecretRefsToKeyVault(context.Background(), state.repo); err != nil {
+				state.initErr = err
+			}
+		}
+		if state.initErr == nil && s.deps.Secrets != nil && state.repo != nil {
+			s.deps.Secrets.SetUnifiedStore(state.repo)
+		}
 	}
 	return state.repo, state.initErr
 }
 
 func (s *Server) keyVaultService(tenantUID, vault, baseURL string) *persistentKeyVaultService {
-	state := s.keyVaultState()
-	key := tenantUID + "|" + vault
-	state.mu.Lock()
-	if svc := state.services[key]; svc != nil {
-		state.mu.Unlock()
-		return svc
-	}
-	state.mu.Unlock()
-
+	// Resolve/build a service bound to the current vault name and base URL so
+	// a platform vault rename is reflected immediately in IDs and paths. The
+	// canonical repository itself holds all persistent state.
 	repo, initErr := s.ensureKeyVaultRepo()
-	svc := newPersistentKeyVaultService(repo, initErr, tenantUID, vault, baseURL, s.cfg.PublicURL)
-
-	state.mu.Lock()
-	if existing := state.services[key]; existing != nil {
-		state.mu.Unlock()
-		return existing
-	}
-	state.services[key] = svc
-	state.mu.Unlock()
-	return svc
+	return newPersistentKeyVaultService(repo, initErr, tenantUID, vault, baseURL, s.cfg.PublicURL)
 }
 
 // keyVaultSnapshotPath returns the per-(tenant, vault) encrypted snapshot path

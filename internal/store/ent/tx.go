@@ -38,6 +38,10 @@ type Tx struct {
 	KeyVaultKeyVersion *KeyVaultKeyVersionClient
 	// KeyVaultSecretVersion is the client for interacting with the KeyVaultSecretVersion builders.
 	KeyVaultSecretVersion *KeyVaultSecretVersionClient
+	// KeyVaultVault is the client for interacting with the KeyVaultVault builders.
+	KeyVaultVault *KeyVaultVaultClient
+	// KeyVaultVaultVersion is the client for interacting with the KeyVaultVaultVersion builders.
+	KeyVaultVaultVersion *KeyVaultVaultVersionClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
 	LeaderLease *LeaderLeaseClient
 	// ManagedIdentity is the client for interacting with the ManagedIdentity builders.
@@ -250,6 +254,8 @@ func (tx *Tx) init() {
 	tx.KeyVaultCertificateVersion = NewKeyVaultCertificateVersionClient(tx.config)
 	tx.KeyVaultKeyVersion = NewKeyVaultKeyVersionClient(tx.config)
 	tx.KeyVaultSecretVersion = NewKeyVaultSecretVersionClient(tx.config)
+	tx.KeyVaultVault = NewKeyVaultVaultClient(tx.config)
+	tx.KeyVaultVaultVersion = NewKeyVaultVaultVersionClient(tx.config)
 	tx.LeaderLease = NewLeaderLeaseClient(tx.config)
 	tx.ManagedIdentity = NewManagedIdentityClient(tx.config)
 	tx.OAuthAppRole = NewOAuthAppRoleClient(tx.config)

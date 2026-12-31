@@ -9,7 +9,7 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/store/ent"
-	"github.com/philipota/minicloud/internal/store/ent/vaultset"
+	entsecret "github.com/philipota/minicloud/internal/store/ent/secret"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -153,15 +153,28 @@ func TestVaultAADBindingTenantIsolationAndValidation(t *testing.T) {
 		}
 	}
 
-	// Direct tampering with metadata must make AEAD authentication fail.
+	// Direct tampering with the encrypted value must make AEAD authentication fail.
 	raw, err := sql.Open("sqlite", testDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.SQLite, raw)))
-	if _, err := client.VaultSet.Update().Where(vaultset.UIDEQ(a.UID)).SetName("Tampered").Save(ctx); err != nil {
+	rows, err := client.Secret.Query().Where(entsecret.RefHasPrefix("secret://" + a.UID + "/")).All(ctx)
+	if err != nil || len(rows) == 0 {
 		_ = client.Close()
-		t.Fatal(err)
+		t.Fatalf("missing encrypted secret values: rows=%d err=%v", len(rows), err)
+	}
+	for _, row := range rows {
+		tampered := append([]byte(nil), row.Ciphertext...)
+		if len(tampered) == 0 {
+			_ = client.Close()
+			t.Fatal("missing encrypted secret value")
+		}
+		tampered[0] ^= 0xff
+		if _, err := client.Secret.UpdateOneID(row.ID).SetCiphertext(tampered).Save(ctx); err != nil {
+			_ = client.Close()
+			t.Fatal(err)
+		}
 	}
 	_ = client.Close()
 	if _, err := svc.Reveal(ctx, "tenant-1", a.UID); err == nil {

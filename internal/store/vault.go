@@ -62,6 +62,21 @@ func (s *Store) CreateVaultSet(ctx context.Context, set domain.VaultSet, version
 	return tx.Commit()
 }
 
+// ListAllVaultSetsRaw returns every legacy vault set including its encrypted
+// ciphertext/nonce fields so the unified KeyVault migration can decrypt and
+// import it. It never exposes plaintext entries.
+func (s *Store) ListAllVaultSetsRaw(ctx context.Context) ([]domain.VaultSet, error) {
+	rows, err := s.client.VaultSet.Query().Order(ent.Asc(vaultset.FieldUID)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.VaultSet, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, vaultSetFromEnt(row))
+	}
+	return out, nil
+}
+
 func (s *Store) GetVaultSet(ctx context.Context, tenantUID, uid string) (domain.VaultSet, error) {
 	set, err := s.client.VaultSet.Query().Where(vaultset.TenantUIDEQ(tenantUID), vaultset.UIDEQ(uid)).Only(ctx)
 	if err != nil {
