@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -204,6 +205,9 @@ func TestSharedBrokerUnavailableWithoutProviderOrResource(t *testing.T) {
 	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/credential", aliceToken, nil, nil); st != http.StatusServiceUnavailable {
 		t.Fatalf("credential without resource=%d %v", st, body)
 	}
+	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/sso", aliceToken, nil, nil); st != http.StatusServiceUnavailable {
+		t.Fatalf("sso without resource=%d %v", st, body)
+	}
 	provider.mu.Lock()
 	opened, users := len(provider.opened), len(provider.users)
 	provider.mu.Unlock()
@@ -346,6 +350,90 @@ func TestSharedBrokerRevealRotateAndNoSecretLeak(t *testing.T) {
 	provider.mu.Unlock()
 	if consoleAfterFailure != newPassword {
 		t.Fatal("failed rotation changed the console account password")
+	}
+}
+
+func TestSharedBrokerSSORedirectsAndRedeemsSingleUseTicket(t *testing.T) {
+	e := newEnv(t)
+	provider := attachBrokerTestProvider(t, e, true)
+	aliceUID, aliceToken := createBrokerTestUser(t, e, "Alice Broker SSO", "alice.broker.sso@example.test")
+	username := sharedservices.BrokerConsoleUsername(e.ten.UID, aliceUID)
+	path := "/api/v1/tenants/acme/shared-services/broker/sso"
+
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(http.MethodGet, e.ts.URL+path, nil)
+	req.Header.Set("Authorization", "Bearer "+aliceToken)
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusFound {
+		t.Fatalf("broker sso status=%d location=%q", res.StatusCode, res.Header.Get("Location"))
+	}
+	if res.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("broker sso Cache-Control=%q", res.Header.Get("Cache-Control"))
+	}
+	location := res.Header.Get("Location")
+	parsed, err := url.Parse(location)
+	if err != nil {
+		t.Fatalf("broker sso location=%q err=%v", location, err)
+	}
+	if parsed.Scheme != "https" || parsed.Host != "broker.acme.example.test" || parsed.Path != "/sso/" {
+		t.Fatalf("broker sso target=%s%s", parsed.Scheme, parsed.Host+parsed.Path)
+	}
+	fragment, err := url.ParseQuery(parsed.Fragment)
+	if err != nil {
+		t.Fatalf("broker sso fragment=%q err=%v", parsed.Fragment, err)
+	}
+	ticket := fragment.Get("ticket")
+	if ticket == "" || fragment.Get("user") != username || fragment.Get("password") != "" {
+		t.Fatalf("broker sso fragment=%v", fragment)
+	}
+	if strings.Contains(parsed.Fragment, "password") {
+		t.Fatalf("broker sso fragment must not carry secrets: %q", parsed.Fragment)
+	}
+
+	st, body, headers := e.do("POST", path+"/ticket", "", map[string]any{"ticket": ticket}, nil)
+	if st != http.StatusOK || body["username"] != username {
+		t.Fatalf("redeem broker ticket status=%d body=%v", st, body)
+	}
+	password, _ := body["password"].(string)
+	if password == "" || password == ticket {
+		t.Fatalf("redeem broker ticket password missing or equal to ticket: %v", body)
+	}
+	if headers.Get("Cache-Control") != "no-store" || headers.Get("Pragma") != "no-cache" || headers.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("redeem broker headers cache=%q pragma=%q cors=%q", headers.Get("Cache-Control"), headers.Get("Pragma"), headers.Get("Access-Control-Allow-Origin"))
+	}
+	provider.mu.Lock()
+	applied := provider.users[username]
+	provider.mu.Unlock()
+	if applied != password {
+		t.Fatal("broker sso did not apply the console password")
+	}
+	if st, _, _ := e.do("POST", path+"/ticket", "", map[string]any{"ticket": ticket}, nil); st != http.StatusNotFound {
+		t.Fatalf("broker ticket reuse status=%d", st)
+	}
+	preflight, _, preflightHeaders := e.do("OPTIONS", path+"/ticket", "", nil, map[string]string{
+		"Origin":                        "https://broker.acme.example.test",
+		"Access-Control-Request-Method": "POST",
+	})
+	if preflight != http.StatusNoContent || preflightHeaders.Get("Access-Control-Allow-Origin") != "*" ||
+		!strings.Contains(preflightHeaders.Get("Access-Control-Allow-Headers"), "Content-Type") {
+		t.Fatalf("broker preflight=%d headers=%v", preflight, preflightHeaders)
+	}
+	if st, _, _ := e.do("GET", path, e.readerToken, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("reader broker sso status=%d", st)
+	}
+	if st, _, _ := e.do("GET", path, "", nil, nil); st != http.StatusUnauthorized {
+		t.Fatalf("anonymous broker sso status=%d", st)
+	}
+	rawAudit := auditRaw(t, e)
+	if strings.Contains(rawAudit, password) {
+		t.Fatal("audit leaked broker sso password")
+	}
+	if !strings.Contains(rawAudit, "shared.broker.sso") {
+		t.Fatalf("broker sso audit event missing: %s", rawAudit)
 	}
 }
 

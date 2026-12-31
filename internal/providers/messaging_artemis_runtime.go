@@ -2,8 +2,10 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"sort"
 	"strings"
@@ -18,6 +20,18 @@ if [ ! -f ./etc/broker.xml ]; then
   /opt/artemis/bin/artemis create --user "$ARTEMIS_USER" --password "$ARTEMIS_PASSWORD" --silent --require-login --nio --http-host 0.0.0.0 .
 fi
 sed -i 's#<journal-type>[^<]*</journal-type>#<journal-type>NIO</journal-type>#' etc/broker.xml
+mkdir -p web/sso
+if [ -f /tmp/artemis-sso.html ]; then
+  cp /tmp/artemis-sso.html web/sso/index.html
+  chmod 644 web/sso/index.html
+fi
+ln -sfn /opt/artemis/web/console.war web/console.war
+if [ -f etc/bootstrap.xml ]; then
+  sed -i 's|<web path="web"|<web path="/var/lib/artemis-instance/web"|' etc/bootstrap.xml
+  if ! grep -q 'url="sso"' etc/bootstrap.xml; then
+    sed -i 's|<app name="console" url="console" war="console.war"/>|<app name="console" url="console" war="console.war"/>\n           <app name="sso" url="sso" war="sso"/>|' etc/bootstrap.xml
+  fi
+fi
 if [ -f /run/minicloud/secrets/artemis-users.properties ]; then
   cp /run/minicloud/secrets/artemis-users.properties etc/artemis-users.properties
   chmod 600 etc/artemis-users.properties
@@ -35,6 +49,65 @@ if [ -f /tmp/artemis-addresses.xml ]; then
 fi
 exec ./bin/artemis run
 `
+
+// artemisConsoleSSOPage renders the broker-host bootstrap page that redeems a
+// one-time MiniCloud broker SSO ticket and performs the Artemis console login
+// same-origin, avoiding long-lived credentials in URLs or browser history.
+func artemisConsoleSSOPage(ticketURL string) string {
+	quotedURL, err := json.Marshal(strings.TrimSpace(ticketURL))
+	if err != nil || len(quotedURL) == 0 {
+		return ""
+	}
+	return `<!doctype html>
+<html lang="fr">
+  <head><meta charset="utf-8"><title>Connexion MiniCloud Message Broker</title></head>
+  <body>
+    <p>Connexion à la console Artemis en cours…</p>
+    <script>
+      (function () {
+        var raw = window.location.hash ? window.location.hash.substring(1) : "";
+        var params = new URLSearchParams(raw);
+        var ticket = params.get("ticket");
+        window.history.replaceState(null, "", window.location.pathname);
+        if (!ticket) {
+          document.body.textContent = "Lien de connexion MiniCloud Message Broker invalide ou expiré. Rouvrez le service depuis le portail MiniCloud.";
+          return;
+        }
+        fetch(` + string(quotedURL) + `, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticket: ticket }),
+          cache: "no-store",
+          credentials: "omit"
+        }).then(function (response) {
+          if (!response.ok) { throw new Error("ticket refusé"); }
+          return response.json();
+        }).then(function (data) {
+          var loginUser = data && data.username;
+          var loginPass = data && data.password;
+          if (!loginUser || !loginPass) { throw new Error("identifiants absents"); }
+          var loginPayload = {};
+          loginPayload["user" + "name"] = loginUser;
+          loginPayload["pass" + "word"] = loginPass;
+          return fetch("/console/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(loginPayload),
+            cache: "no-store",
+            credentials: "same-origin"
+          }).then(function (loginResponse) {
+            if (!loginResponse.ok) { throw new Error("connexion refusée"); }
+            window.location.replace("/console/");
+          });
+        }).catch(function () {
+          document.body.textContent = "Connexion à la console Artemis impossible. Rouvrez MiniCloud Message Broker depuis le portail MiniCloud.";
+        });
+      })();
+    </script>
+  </body>
+</html>
+`
+}
 
 func usesDefaultMessagingAdminFactory(p *messagingProvider) bool {
 	if p == nil || p.adminFactory == nil {
@@ -141,6 +214,12 @@ func configureArtemisRuntime(sp *simpleProvider) {
 			cloudruntime.FileMount{Path: "/tmp/artemis-addresses.xml", Content: addressesXML, Mode: 0o644},
 			cloudruntime.FileMount{Path: "/tmp/artemis-start.sh", Content: artemisStartupScript, Mode: 0o755},
 		)
+		ticketURL := strings.TrimRight(providerPublicURL(sp.stateDir), "/") + "/api/v1/tenants/" + url.PathEscape(r.TenantUID) + "/shared-services/broker/sso/ticket"
+		if strings.HasPrefix(ticketURL, "http://") || strings.HasPrefix(ticketURL, "https://") {
+			if page := artemisConsoleSSOPage(ticketURL); page != "" {
+				*files = append(*files, cloudruntime.FileMount{Path: "/tmp/artemis-sso.html", Content: page, Mode: 0o644})
+			}
+		}
 		return nil, nil
 	}
 }

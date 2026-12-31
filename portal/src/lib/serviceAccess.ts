@@ -67,6 +67,10 @@ export function serviceAccessAllowed(access: any): boolean {
   return !!(access && (access.canUse || access.canCreate || access.canConnect || access.canManageOwn));
 }
 
+export function brokerSSOHref(tenantName: string): string {
+  return `/api/v1/tenants/${encodeURIComponent(tenantName)}/shared-services/broker/sso`;
+}
+
 export function serviceAccessTarget(service: any, app: any, resource?: any): { kind: "link" | "route" | "none"; href?: string; route?: string; label: string } {
   const id = String(service?.id || "");
   const publicName = SHARED_SERVICE_SHORT_LABELS[id] || service?.name || id;
@@ -92,6 +96,9 @@ export function serviceAccessTarget(service: any, app: any, resource?: any): { k
       return { kind: "link", href: `${endpoint}/auth/oidc/login?name=${encodeURIComponent("MiniCloud")}`, label: available };
     }
     return unavailable;
+  }
+  if (id === "broker" && app?.tenant?.name) {
+    return { kind: "link", href: brokerSSOHref(app.tenant.name), label: available };
   }
   if (id === "dbstudio") {
     const href = app?.dbstudio?.effectiveUrl || (isResolvedEndpoint(service?.endpoints?.[0]) ? service.endpoints[0] : "");

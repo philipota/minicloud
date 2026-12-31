@@ -394,7 +394,9 @@ effectifs, santé plateforme et PKI interne) :
   automatiquement ; le mot de passe est chiffré dans le coffre, affiché via
   `SecretReveal` et rotatable depuis le panneau, jamais dans les listes, l'audit
   ou les journaux. Le bouton **Ouvrir MiniCloud Message Broker** ouvre la
-  console Artemis.
+  console Artemis via un ticket SSO court à usage unique et connecte
+automatiquement le compte console provisionné (la page de bootstrap échange le
+ticket puis soumet le login Artemis en même origine).
 
 ![Services MiniCloud — Chat](screenshots/minicloud-platform-chat.png)
 

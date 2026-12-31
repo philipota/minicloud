@@ -81,6 +81,10 @@ test("MiniCloud Message Broker access links to the resolved console endpoint", (
   assert.equal(target.kind, "link");
   assert.equal(target.href, "https://broker.acme.example.test");
   assert.equal(target.label, "Ouvrir MiniCloud Message Broker");
+  const withTenant = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.acme.example.test"] }, { tenant: { name: "acme" } });
+  assert.equal(withTenant.kind, "link");
+  assert.equal(withTenant.href, "/api/v1/tenants/acme/shared-services/broker/sso");
+  assert.equal(withTenant.label, "Ouvrir MiniCloud Message Broker");
   const unavailable = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.{tenantUid}.{internalDomain}"] }, {});
   assert.equal(unavailable.kind, "none");
   assert.equal(unavailable.label, "MiniCloud Message Broker indisponible");

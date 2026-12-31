@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import SecretReveal from "../SecretReveal.svelte";
+  import { brokerSSOHref } from "../../serviceAccess";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -12,6 +13,7 @@
   const brokerError = $derived(app.brokerCredentialError || brokerMe?.error || "");
   const brokerLoading = $derived(!!app.brokerCredentialLoading || !!app.brokerMeLoading);
   const consoleEndpoint = $derived(brokerMe?.endpoint || service?.endpoints?.[0] || "");
+  const consoleSsoHref = $derived(app.tenant?.name ? brokerSSOHref(app.tenant.name) : consoleEndpoint);
 
   $effect(() => {
     const sid = selectedId;
@@ -80,7 +82,7 @@
         {:else}
           <div class="row" style="margin:.75rem 0">
             {#if consoleEndpoint}
-              <a class="btn btn-primary" href={consoleEndpoint} target="_blank" rel="noopener noreferrer">Ouvrir MiniCloud Message Broker</a>
+              <a class="btn btn-primary" href={consoleSsoHref} target="_blank" rel="noopener noreferrer">Ouvrir MiniCloud Message Broker</a>
             {/if}
             <button class="btn" disabled={app.busy || brokerLoading} onclick={() => actions.revealBrokerCredential()}>
               {app.busy || app.brokerCredentialLoading ? "Chargement…" : brokerMe.hasPassword ? "Afficher le mot de passe" : "Générer le mot de passe"}
