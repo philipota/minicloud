@@ -158,7 +158,7 @@ func TestPlatformBrokerUnavailableWithoutResourceAndResolvedWithResource(t *test
 	}
 	res := domain.Resource{UID: "res-broker", ID: "acme/prod/apps/messaging/broker/broker", Name: "broker", Provider: "messaging", Type: "broker",
 		APIVersion: "v1", Tenant: "acme", TenantUID: e.ten.UID, Project: "prod", ProjectUID: projectUID, ResourceGroup: "apps", GroupUID: groupUID,
-		Plan: "small", Spec: []byte(`{"exposure":"public","host":"broker.acme.example.test"}`),
+		Plan: "small", Spec: []byte(`{"exposure":"public","host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`),
 		Status: domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}}
 	if err := e.st.CreateResource(ctx, res); err != nil {
 		t.Fatalf("create broker resource: %v", err)
@@ -262,13 +262,97 @@ func TestSharedMeetJoinURLUsesPlatformDomainAndCustomEndpoint(t *testing.T) {
 	}
 }
 
-func TestPlatformBrokerResourceEndpointPrefersConsoleHost(t *testing.T) {
-	withConsole := domain.Resource{Provider: "messaging", Type: "broker", Spec: []byte(`{"host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`)}
+func TestPlatformBrokerResourceEndpointRequiresUsableConsoleHostResource(t *testing.T) {
+	ok := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}
+	withConsole := domain.Resource{Provider: "messaging", Type: "broker", Status: ok, Spec: []byte(`{"host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`)}
 	if got := platformResourceEndpoint("broker", []domain.Resource{withConsole}); got != "https://broker.acme.example.test" {
 		t.Fatalf("broker consoleHost endpoint=%q", got)
 	}
-	withoutConsole := domain.Resource{Provider: "messaging", Type: "broker", Spec: []byte(`{"host":"broker.acme.example.test"}`)}
-	if got := platformResourceEndpoint("broker", []domain.Resource{withoutConsole}); got != "https://broker.acme.example.test" {
-		t.Fatalf("broker host fallback endpoint=%q", got)
+	withoutConsole := domain.Resource{Provider: "messaging", Type: "broker", Status: ok, Spec: []byte(`{"host":"broker.acme.example.test"}`)}
+	if got := platformResourceEndpoint("broker", []domain.Resource{withoutConsole}); got != "" {
+		t.Fatalf("broker without consoleHost must not advertise an endpoint: %q", got)
+	}
+	for _, state := range []string{domain.ProvisioningPending, domain.ProvisioningDeleting, domain.ProvisioningFailed, domain.ProvisioningUpdating} {
+		res := withConsole
+		res.Status = domain.ResourceStatus{ProvisioningState: state}
+		if got := platformResourceEndpoint("broker", []domain.Resource{res}); got != "" {
+			t.Fatalf("broker resource in state %s must not resolve an endpoint: %q", state, got)
+		}
+	}
+	other := withConsole
+	other.UID = "res-broker-2"
+	other.Name = "broker2"
+	if got := platformResourceEndpoint("broker", []domain.Resource{withConsole, other}); got != "" {
+		t.Fatalf("ambiguous broker resources must not resolve an endpoint: %q", got)
+	}
+	alias := withConsole
+	alias.Type = "artemis"
+	if got := platformResourceEndpoint("broker", []domain.Resource{alias}); got != "https://broker.acme.example.test" {
+		t.Fatalf("broker alias endpoint=%q", got)
+	}
+}
+
+func TestPlatformServicesBrokerRequiresSingleUsableResource(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	projectUID, _ := domain.NewUID()
+	if err := e.st.CreateProject(ctx, domain.Project{UID: projectUID, TenantUID: e.ten.UID, Name: "broker-state"}); err != nil {
+		t.Fatal(err)
+	}
+	groupUID, _ := domain.NewUID()
+	if err := e.st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: groupUID, ProjectUID: projectUID, Name: "apps"}); err != nil {
+		t.Fatal(err)
+	}
+	createBroker := func(uid, name, consoleHost, state string) {
+		t.Helper()
+		res := domain.Resource{UID: uid, ID: "acme/broker-state/apps/messaging/broker/" + name, Name: name, Provider: "messaging", Type: "broker",
+			APIVersion: "v1", Tenant: "acme", TenantUID: e.ten.UID, Project: "broker-state", ProjectUID: projectUID, ResourceGroup: "apps", GroupUID: groupUID,
+			Plan: "small", Spec: []byte(`{"exposure":"public","host":"mqtt.` + name + `.acme.example.test","consoleHost":"` + consoleHost + `"}`),
+			Status: domain.ResourceStatus{ProvisioningState: state}}
+		if err := e.st.CreateResource(ctx, res); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+	brokerEndpoint := func() (string, string) {
+		t.Helper()
+		st, body, _ := e.do("GET", "/api/v1/platform/services", e.readerToken, nil, nil)
+		if st != 200 {
+			t.Fatalf("platform services=%d %v", st, body)
+		}
+		item := platformServiceItem(t, body, "broker")
+		source, _ := item["endpointSource"].(string)
+		eps := stringList(item["endpoints"])
+		primary := ""
+		if len(eps) > 0 {
+			primary = eps[0]
+		}
+		return source, primary
+	}
+
+	createBroker("broker-1", "broker-one", "broker.acme.example.test", domain.ProvisioningPending)
+	if source, primary := brokerEndpoint(); source != "" || !strings.Contains(primary, "{tenantUid}") {
+		t.Fatalf("pending broker must stay unresolved: source=%q primary=%q", source, primary)
+	}
+	if _, err := e.st.UpdateResourceObserved(ctx, "broker-1", 1, domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if source, _ := brokerEndpoint(); source != "" {
+		t.Fatalf("failed broker resolved: source=%q", source)
+	}
+	if _, err := e.st.UpdateResourceObserved(ctx, "broker-1", 1, domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if source, primary := brokerEndpoint(); source != "resource" || primary != "https://broker.acme.example.test" {
+		t.Fatalf("succeeded broker endpoint: source=%q primary=%q", source, primary)
+	}
+	createBroker("broker-2", "broker-two", "broker2.acme.example.test", domain.ProvisioningSucceeded)
+	if source, primary := brokerEndpoint(); source != "" || !strings.Contains(primary, "{tenantUid}") {
+		t.Fatalf("ambiguous broker resources must stay unresolved: source=%q primary=%q", source, primary)
+	}
+	if _, err := e.st.UpdateResourceObserved(ctx, "broker-2", 1, domain.ResourceStatus{ProvisioningState: domain.ProvisioningDeleting}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if source, primary := brokerEndpoint(); source != "resource" || primary != "https://broker.acme.example.test" {
+		t.Fatalf("usable broker should resolve once other is deleting: source=%q primary=%q", source, primary)
 	}
 }

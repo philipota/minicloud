@@ -213,10 +213,30 @@ func (s *Server) platformServiceTenantEndpoint(serviceID, tenantUID string) stri
 }
 
 func platformResourceEndpoint(serviceID string, resources []domain.Resource) string {
+	if serviceID == "broker" {
+		res, ok := usableTenantBrokerResource(resources)
+		if !ok {
+			return ""
+		}
+		spec := architectureSpecMap(res)
+		host := ""
+		if value, ok := spec["consoleHost"].(string); ok {
+			host = strings.TrimSpace(value)
+		}
+		if host == "" || host == "<nil>" || strings.ContainsAny(host, " /") {
+			return ""
+		}
+		if !strings.Contains(host, "://") {
+			host = "https://" + host
+		}
+		if validSharedServiceEndpoint(host) {
+			return strings.TrimRight(host, "/")
+		}
+		return ""
+	}
 	wanted := map[string][2]string{
-		"drive":  {"storage", "drive"},
-		"git":    {"dev", "git"},
-		"broker": {"messaging", "broker"},
+		"drive": {"storage", "drive"},
+		"git":   {"dev", "git"},
 	}
 	pair, ok := wanted[serviceID]
 	if !ok {
@@ -227,15 +247,7 @@ func platformResourceEndpoint(serviceID string, resources []domain.Resource) str
 			continue
 		}
 		spec := architectureSpecMap(res)
-		host := ""
-		if serviceID == "broker" {
-			if value, ok := spec["consoleHost"].(string); ok {
-				host = strings.TrimSpace(value)
-			}
-		}
-		if host == "" {
-			host = strings.TrimSpace(fmt.Sprint(spec["host"]))
-		}
+		host := strings.TrimSpace(fmt.Sprint(spec["host"]))
 		if host != "" && host != "<nil>" && !strings.ContainsAny(host, " /") {
 			if !strings.Contains(host, "://") {
 				host = "https://" + host
@@ -251,27 +263,6 @@ func platformResourceEndpoint(serviceID string, resources []domain.Resource) str
 		}
 	}
 	return ""
-}
-
-// hasPlatformResourceFor reports whether the tenant owns the dedicated resource
-// backing a shared service. It mirrors platformResourceEndpoint's provider/type
-// mapping and is used to decide when a resource-backed service stays available.
-func hasPlatformResourceFor(serviceID string, resources []domain.Resource) bool {
-	wanted := map[string][2]string{
-		"drive":  {"storage", "drive"},
-		"git":    {"dev", "git"},
-		"broker": {"messaging", "broker"},
-	}
-	pair, ok := wanted[serviceID]
-	if !ok {
-		return false
-	}
-	for _, res := range resources {
-		if strings.EqualFold(res.Provider, pair[0]) && strings.EqualFold(res.Type, pair[1]) {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Server) resolvePlatformSharedServiceEndpoints(ctx context.Context, serviceID, tenantUID string, cfg map[string]any, resources []domain.Resource) platformServiceEndpointResolution {
@@ -294,7 +285,11 @@ func (s *Server) resolvePlatformSharedServiceEndpoints(ctx context.Context, serv
 	// still falls back to the tenant-scoped URL.
 	if serviceID == "broker" {
 		auto = ""
-		if resourceEndpoint == "" && !hasPlatformResourceFor(serviceID, resources) {
+		// The broker console is exposed only through the explicitly declared
+		// consoleHost on a single usable messaging/broker resource. Without it
+		// (or with ambiguous/non-usable resources), no endpoint is advertised;
+		// the host stays dedicated to MQTT/WSS.
+		if resourceEndpoint == "" {
 			tenantEndpoint = ""
 		}
 	}

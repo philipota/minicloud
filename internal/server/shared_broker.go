@@ -234,6 +234,31 @@ func (p *brokerPasswordStore) has(ctx context.Context, tenantUID, principalUID s
 	return err == nil
 }
 
+// usableTenantBrokerResource returns the single usable messaging/broker
+// resource from a resource list. Pending/updating/deleting/failed resources are
+// ignored; zero or multiple usable resources are refused.
+func usableTenantBrokerResource(resources []domain.Resource) (domain.Resource, bool) {
+	var matches []domain.Resource
+	for _, resource := range resources {
+		if !strings.EqualFold(strings.TrimSpace(resource.Provider), "messaging") {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(resource.Type)) {
+		case "broker", "eventbroker", "artemis":
+		default:
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(resource.Status.ProvisioningState), domain.ProvisioningSucceeded) {
+			continue
+		}
+		matches = append(matches, resource)
+	}
+	if len(matches) != 1 {
+		return domain.Resource{}, false
+	}
+	return matches[0], true
+}
+
 // resolveTenantBrokerResource finds the single usable messaging/broker resource
 // owned by a tenant. Pending/updating/deleting/failed resources are ignored;
 // ambiguous or missing usable resources are refused.
@@ -252,22 +277,16 @@ func resolveTenantBrokerResource(ctx context.Context, st *store.Store, tenantUID
 			return domain.Resource{}, providers.ErrMessagingArtemisUnavailable
 		}
 		for _, resource := range resources {
-			if strings.TrimSpace(resource.TenantUID) != tenantUID {
-				continue
+			if strings.TrimSpace(resource.TenantUID) == tenantUID {
+				matches = append(matches, resource)
 			}
-			// Only an active/provisioned broker is usable: pending, updating,
-			// deleting or failed resources must never yield credentials or an
-			// account-provisioning attempt.
-			if !strings.EqualFold(strings.TrimSpace(resource.Status.ProvisioningState), domain.ProvisioningSucceeded) {
-				continue
-			}
-			matches = append(matches, resource)
 		}
 	}
-	if len(matches) != 1 {
+	resource, ok := usableTenantBrokerResource(matches)
+	if !ok {
 		return domain.Resource{}, providers.ErrMessagingArtemisUnavailable
 	}
-	return matches[0], nil
+	return resource, nil
 }
 
 func writeSharedBrokerError(w http.ResponseWriter, err error) {

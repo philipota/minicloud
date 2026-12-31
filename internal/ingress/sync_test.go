@@ -141,8 +141,11 @@ func TestRoutesFromStoreRoutesBrokerConsolePort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := routes["broker.acme.example"]; got != "https://127.0.0.1:16001" {
-		t.Fatalf("broker public host must route to the console port, got %q (all=%v)", got, routes)
+	if got := routes["broker.acme.example"]; got != "https://127.0.0.1:16000" {
+		t.Fatalf("single-host broker must keep its host on the MQTT port, got %q (all=%v)", got, routes)
+	}
+	if _, exists := routes["console.acme.example"]; exists {
+		t.Fatalf("unexpected console route without consoleHost: %v", routes)
 	}
 }
 

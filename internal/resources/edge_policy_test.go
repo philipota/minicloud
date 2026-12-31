@@ -113,3 +113,83 @@ func TestEdgePolicyAllowsAdminOptInPlatformDomainOverlap(t *testing.T) {
 		}
 	}
 }
+
+func TestEdgePolicyValidatesBrokerConsoleHostAdmission(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:" + t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"acme", "globex"} {
+		_ = st.CreateTenant(ctx, domain.Tenant{UID: "t-" + name, Name: name})
+		_ = st.CreateProject(ctx, domain.Project{UID: "p-" + name, TenantUID: "t-" + name, Name: "prod"})
+		_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: "g-" + name, ProjectUID: "p-" + name, Name: "apps"})
+	}
+	zone := func(uid, tenantUID, tenant, domainName string) domain.Resource {
+		return domain.Resource{
+			UID: uid, ID: tenant + "/prod/apps/network/dns-zone/zone", Name: "zone",
+			Provider: "network", Type: "dns-zone", APIVersion: "v1", Tenant: tenant, TenantUID: tenantUID,
+			Project: "prod", ProjectUID: "p-" + tenant, ResourceGroup: "apps", GroupUID: "g-" + tenant,
+			Spec: json.RawMessage(`{"domain":"` + domainName + `"}`),
+		}
+	}
+	if err := st.CreateResource(ctx, zone("zone-acme", "t-acme", "acme", "acme.example")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateResource(ctx, zone("zone-globex", "t-globex", "globex", "globex.example")); err != nil {
+		t.Fatal(err)
+	}
+	existing := domain.Resource{
+		UID: "broker-globex", ID: "globex/prod/apps/messaging/broker/broker", Name: "broker",
+		Provider: "messaging", Type: "broker", APIVersion: "v1", Tenant: "globex", TenantUID: "t-globex",
+		Project: "prod", ProjectUID: "p-globex", ResourceGroup: "apps", GroupUID: "g-globex",
+		Spec: json.RawMessage(`{"exposure":"public","host":"mqtt.globex.example","consoleHost":"console.globex.example"}`),
+	}
+	if err := st.CreateResource(ctx, existing); err != nil {
+		t.Fatal(err)
+	}
+	existingAcme := domain.Resource{
+		UID: "broker-acme-existing", ID: "acme/prod/apps/messaging/broker/other", Name: "other",
+		Provider: "messaging", Type: "broker", APIVersion: "v1", Tenant: "acme", TenantUID: "t-acme",
+		Project: "prod", ProjectUID: "p-acme", ResourceGroup: "apps", GroupUID: "g-acme",
+		Spec: json.RawMessage(`{"exposure":"public","host":"host.acme.example","consoleHost":"console.acme.example"}`),
+	}
+	if err := st.CreateResource(ctx, existingAcme); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{store: st}
+	svc.EnableEdgePolicy("cloud.example.test", "home.lab")
+
+	check := func(spec string, wantErr string) {
+		t.Helper()
+		res := domain.Resource{
+			UID: "r-check", Provider: "messaging", Type: "broker", TenantUID: "t-acme",
+			Spec: json.RawMessage(spec),
+		}
+		err := svc.validateResourceHost(ctx, res)
+		if wantErr == "" {
+			if err != nil {
+				t.Fatalf("consoleHost spec %s rejected: %v", spec, err)
+			}
+			return
+		}
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Fatalf("consoleHost spec %s err=%v want containing %q", spec, err, wantErr)
+		}
+	}
+
+	check(`{"exposure":"public","host":"mqtt.acme.example","consoleHost":"broker.acme.example"}`, "")
+	check(`{"exposure":"public","host":"mqtt2.acme.example","consoleHost":"cloud.example.test"}`, "plateforme")
+	check(`{"exposure":"public","host":"mqtt3.acme.example","consoleHost":"broker.globex.example"}`, "domaine")
+	check(`{"exposure":"public","host":"mqtt4.acme.example","consoleHost":"mqtt4.acme.example"}`, "distinct")
+	// consoleHost must be globally unique against both host and consoleHost of
+	// every other resource, including another tenant's MQTT host.
+	check(`{"exposure":"public","host":"mqtt5.acme.example","consoleHost":"mqtt.globex.example"}`, "host already in use")
+	check(`{"exposure":"public","host":"mqtt6.acme.example","consoleHost":"console.globex.example"}`, "host already in use")
+	check(`{"exposure":"public","host":"mqtt7.acme.example","consoleHost":"console.acme.example"}`, "host already in use")
+	check(`{"exposure":"public","host":"console.acme.example","consoleHost":"broker2.acme.example"}`, "host already in use")
+}

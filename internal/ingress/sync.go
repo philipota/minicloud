@@ -94,14 +94,12 @@ func RoutesFromStoreWithProfiles(ctx context.Context, st *store.Store) (map[stri
 					if strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
 						consolePort := outputPort(r.Outputs["consolePort"])
 						if normalized, cerr := normalizeHost(spec.ConsoleHost); cerr == nil && normalized != "" && normalized != host && consolePort > 0 {
-							// Distinct console host: keep the MQTT host on the MQTT
-							// acceptor (MQTT over WebSocket) and serve the Artemis
-							// web console on its own hostname.
+							// The public host stays on the MQTT acceptor (MQTT over
+							// WebSocket) and the Artemis web console is served on its
+							// dedicated consoleHost. Without consoleHost the console
+							// is not exposed publicly; existing MQTT/WSS contracts
+							// remain intact.
 							consoleHost = normalized
-						} else if consolePort > 0 {
-							// Legacy single-host broker: its public HTTP host serves
-							// the Artemis web console, not the MQTT acceptor.
-							target = consolePort
 						}
 					}
 					routes[host] = RouteConfig{

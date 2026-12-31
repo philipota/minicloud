@@ -150,13 +150,13 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 	}
 }
 
-func TestArtemisConsoleURLFallsBackToHostWithoutConsoleHost(t *testing.T) {
+func TestArtemisConsoleURLRequiresConsoleHost(t *testing.T) {
 	sp := &simpleProvider{}
 	configureArtemisRuntime(sp)
 	r := domain.Resource{Spec: json.RawMessage(`{"storageGb":10,"exposure":"public","host":"mqtt.example.test"}`)}
 	outputs := sp.portOutputFn(r, map[string]int{"mqtt": 20010, "console": 20011})
-	if outputs["consoleUrl"] != "https://mqtt.example.test/console" {
-		t.Fatalf("consoleUrl fallback=%v outputs=%v", outputs["consoleUrl"], outputs)
+	if _, ok := outputs["consoleUrl"]; ok {
+		t.Fatalf("consoleUrl must not be advertised without consoleHost: %v", outputs)
 	}
 	if outputs["mqttTlsUrl"] != "mqtts://mqtt.example.test:8883" ||
 		outputs["mqttWebSocketTlsUrl"] != "wss://mqtt.example.test/mqtt" {

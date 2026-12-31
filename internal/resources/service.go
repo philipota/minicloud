@@ -61,10 +61,11 @@ func normalizeResourceHost(raw string) (string, error) {
 
 func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resource) error {
 	var spec struct {
-		Exposure string          `json:"exposure"`
-		Host     string          `json:"host"`
-		Domain   string          `json:"domain"`
-		Edge     json.RawMessage `json:"edge"`
+		Exposure    string          `json:"exposure"`
+		Host        string          `json:"host"`
+		ConsoleHost string          `json:"consoleHost"`
+		Domain      string          `json:"domain"`
+		Edge        json.RawMessage `json:"edge"`
 	}
 	if len(desired.Spec) > 0 {
 		if err := json.Unmarshal(desired.Spec, &spec); err != nil {
@@ -74,6 +75,22 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 	host, err := normalizeResourceHost(spec.Host)
 	if err != nil {
 		return err
+	}
+	consoleHost, err := normalizeResourceHost(spec.ConsoleHost)
+	if err != nil {
+		return fmt.Errorf("consoleHost invalide: %w", err)
+	}
+	if consoleHost != "" {
+		isBroker := strings.EqualFold(strings.TrimSpace(desired.Provider), "messaging") &&
+			(strings.EqualFold(strings.TrimSpace(desired.Type), "broker") ||
+				strings.EqualFold(strings.TrimSpace(desired.Type), "eventbroker") ||
+				strings.EqualFold(strings.TrimSpace(desired.Type), "artemis"))
+		if !isBroker {
+			return errors.New("consoleHost réservé aux ressources messaging/broker")
+		}
+		if consoleHost == host {
+			return errors.New("consoleHost doit être distinct de host")
+		}
 	}
 	s.edgePolicyMu.RLock()
 	edgeEnabled := s.edgePolicyEnabled
@@ -92,21 +109,29 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 	if err != nil {
 		return err
 	}
+	desiredHosts := make([]string, 0, 2)
 	if host != "" {
+		desiredHosts = append(desiredHosts, host)
+	}
+	if consoleHost != "" {
+		desiredHosts = append(desiredHosts, consoleHost)
+	}
+	if len(desiredHosts) > 0 {
 		for _, item := range items {
 			if item.UID == desired.UID || len(item.Spec) == 0 {
 				continue
 			}
 			var other struct {
-				Host string `json:"host"`
+				Host        string `json:"host"`
+				ConsoleHost string `json:"consoleHost"`
 			}
 			_ = json.Unmarshal(item.Spec, &other)
-			otherHost, herr := normalizeResourceHost(other.Host)
-			if herr != nil {
-				continue
-			}
-			if otherHost == host {
-				return fmt.Errorf("%w: %s", ErrHostConflict, host)
+			otherHost, hostErr := normalizeResourceHost(other.Host)
+			otherConsole, consoleErr := normalizeResourceHost(other.ConsoleHost)
+			for _, candidate := range desiredHosts {
+				if (hostErr == nil && otherHost == candidate) || (consoleErr == nil && otherConsole == candidate) {
+					return fmt.Errorf("%w: %s", ErrHostConflict, candidate)
+				}
 			}
 		}
 	}
@@ -114,33 +139,35 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 		return nil
 	}
 	if public {
-		if edge.IsReservedEdgeDomain(host, platformHost, internalDomain) {
-			return fmt.Errorf("hôte réservé à la plateforme: %s", host)
-		}
 		if err := edge.ValidateEdgeOverride(spec.Edge); err != nil {
 			return fmt.Errorf("spec edge invalide: %w", err)
 		}
-		owned := false
-		otherTenant := false
-		for _, item := range items {
-			if item.Provider != "network" || item.Type != "dns-zone" {
-				continue
+		for _, publicHost := range desiredHosts {
+			if edge.IsReservedEdgeDomain(publicHost, platformHost, internalDomain) {
+				return fmt.Errorf("hôte réservé à la plateforme: %s", publicHost)
 			}
-			domain := dnsZoneDomain(item)
-			if domain == "" || !resourceHostWithin(host, domain) {
-				continue
+			owned := false
+			otherTenant := false
+			for _, item := range items {
+				if item.Provider != "network" || item.Type != "dns-zone" {
+					continue
+				}
+				domain := dnsZoneDomain(item)
+				if domain == "" || !resourceHostWithin(publicHost, domain) {
+					continue
+				}
+				if item.TenantUID == desired.TenantUID {
+					owned = true
+				} else {
+					otherTenant = true
+				}
 			}
-			if item.TenantUID == desired.TenantUID {
-				owned = true
-			} else {
-				otherTenant = true
+			if otherTenant {
+				return fmt.Errorf("domaine revendiqué par plusieurs tenants: %s", publicHost)
 			}
-		}
-		if otherTenant {
-			return fmt.Errorf("domaine revendiqué par plusieurs tenants: %s", host)
-		}
-		if !owned {
-			return fmt.Errorf("domaine non possédé par le tenant %s: %s", desired.TenantUID, host)
+			if !owned {
+				return fmt.Errorf("domaine non possédé par le tenant %s: %s", desired.TenantUID, publicHost)
+			}
 		}
 	}
 	if desired.Provider == "network" && desired.Type == "dns-zone" {
