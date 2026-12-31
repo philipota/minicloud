@@ -554,9 +554,12 @@ enregistre le handler `directory-sync-shared` :
   résolveurs filtrants). Quand `MINICLOUD_VPN_DNS` (ou `DNS` de `VPNConfig`) est vide,
   l'adaptateur utilise cette liste dans la ligne `DNS = ...` des nouvelles
   configurations WireGuard ; une valeur explicite la remplace intégralement.
-  Les pairs existants doivent retélécharger leur fichier `.conf` (ou régénérer leur
-  configuration via `GET .../shared-services/vpn/peers/{peer}/config`) puis la
-  réimporter dans leur client WireGuard pour appliquer ces DNS.
+  Le changement ne s'applique qu'aux configurations générées lors de la création
+  d'un pair : la configuration persistée d'un pair existant (relue par
+  `GET .../shared-services/vpn/peers/{peer}/config`) conserve les anciens DNS.
+  Pour appliquer ces DNS à un pair existant, il faut le révoquer puis le recréer
+  (ou modifier manuellement la ligne `DNS` de son fichier `.conf`) et réimporter
+  la configuration dans le client WireGuard.
 - Mode backend embarqué (recommandé pour une installation complète) :
   `MINICLOUD_VPN_EMBEDDED=true` déploie le backend comme un pod MiniCloud
   standard géré par le runtime local, aux noms lisibles par l'ops :

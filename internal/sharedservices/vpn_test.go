@@ -440,7 +440,7 @@ func TestVPNDefaultDNSAndExplicitOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create default peer: %v", err)
 	}
-	if !strings.Contains(defaultPeer.WireGuardConfig(), wantDefault+"\n") {
+	if !strings.Contains(defaultPeer.WireGuardConfig(), "\n"+wantDefault+"\n") {
 		t.Fatalf("default config missing %q:\n%s", wantDefault, defaultPeer.WireGuardConfig())
 	}
 
