@@ -19,6 +19,7 @@
     keyVaultItemVersion,
     formatVaultTime,
     keyVaultNameValid,
+    keyVaultSecretNameValid,
     parseDnsNames,
     filterVaultAssignments,
     vaultKindBadgeTone,
@@ -88,6 +89,7 @@
   let certificateError = $state("");
 
   let loadedUid = "";
+  let lastRouteTab = "";
   let detailSeq = 0;
   let tabSeq = 0;
 
@@ -199,20 +201,30 @@
 
   $effect(() => {
     const uid = routeVaultUid;
+    const routeTab = String(app.route?.tab || "");
     if (!uid) {
       loadedUid = "";
+      lastRouteTab = "";
       detailLoading = false;
       detailError = "";
       detailErrorStatus = 0;
       return;
     }
-    if (loadedUid === uid) return;
-    loadedUid = uid;
-    const routeTab = String(app.route?.tab || "");
-    activeTab = vaultTabs.some((tab) => tab.id === routeTab) ? routeTab : "secrets";
-    resetDetailData();
-    actions.clearVaultReveal();
-    void loadDetail(uid);
+    const nextTab = vaultTabs.some((tab) => tab.id === routeTab) ? routeTab : "secrets";
+    if (loadedUid !== uid) {
+      loadedUid = uid;
+      lastRouteTab = routeTab;
+      activeTab = nextTab;
+      resetDetailData();
+      actions.clearVaultReveal();
+      void loadDetail(uid);
+      return;
+    }
+    if (lastRouteTab !== routeTab) {
+      lastRouteTab = routeTab;
+      activeTab = nextTab;
+      void loadTab(nextTab, false);
+    }
   });
 
   function openVault(v: any) {
@@ -276,7 +288,12 @@
     const vault = currentVault();
     const name = secretName.trim();
     if (!vault) return;
-    if (!keyVaultNameValid(name)) { secretError = "Nom invalide : lettres, chiffres et tirets uniquement (127 caractères max)."; return; }
+    if (!keyVaultSecretNameValid(name, vault)) {
+      secretError = vault.kind === "platform"
+        ? "Nom invalide : nom non vide, sans caractère de contrôle ni espaces en début/fin (128 caractères max)."
+        : "Nom invalide : lettres, chiffres et tirets uniquement (127 caractères max).";
+      return;
+    }
     if (!secretValue) { secretError = "Valeur requise."; return; }
     const ok = await actions.saveVaultSecret(vault, name, secretValue, secretContentType);
     if (ok) {
@@ -587,7 +604,7 @@
     {:else if activeTab === "keys"}
       <section class="panel panel-pad">
         <div class="section-head">
-          <div><h2>Clés</h2><p class="small muted">Clés symétriques versionnées (AES-256) ; aucun matériel de clé n'est affiché.</p></div>
+          <div><h2>Clés</h2><p class="small muted">Clés versionnées ; métadonnées réelles (kid, attributs, tags) sans aucun matériel de clé.</p></div>
           {#if permissions.write}<button class="btn btn-primary btn-sm" onclick={openKeyCreate}>Créer une clé</button>{/if}
         </div>
         {#if !keys.length}
@@ -598,7 +615,18 @@
             <tbody>
               {#each keys as item}
                 <tr>
-                  <td data-label="Clé"><strong class="mono break">{keyVaultItemName(item, "keys")}</strong>{#if item.key?.kty}<div class="small muted">{item.key.kty} · {item.key.key_size || item.attributes?.keySize || ""}</div>{/if}</td>
+                  <td data-label="Clé">
+                    <strong class="mono break">{keyVaultItemName(item, "keys")}</strong>
+                    {#if item.kid}<div class="small muted mono break">{item.kid}</div>{/if}
+                    <div class="small muted">
+                      Exportable : {item.attributes?.exportable ? "oui" : "non"}
+                      {#if item.attributes?.recoveryLevel} · récupération : {item.attributes.recoveryLevel}{/if}
+                      {#if item.managed} · gérée par la plateforme{/if}
+                    </div>
+                    {#if item.tags && Object.keys(item.tags).length}
+                      <div class="small muted break">Tags : {Object.entries(item.tags).map(([k, v]) => `${k}=${v}`).join(", ")}</div>
+                    {/if}
+                  </td>
                   <td data-label="Version" class="mono small">{keyVaultItemVersion(item)}</td>
                   <td data-label="Mis à jour" class="small muted">{formatVaultTime(item.attributes?.updated || item.attributes?.created)}</td>
                   <td data-label="Statut"><StatusTag status={item.attributes?.enabled === false ? "disabled" : "enabled"} label={item.attributes?.enabled === false ? "Désactivée" : "Active"} /></td>

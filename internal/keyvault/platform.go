@@ -35,6 +35,22 @@ func validatePlatformSetName(name string) (string, error) {
 	return name, nil
 }
 
+// validatePlatformEntryName preserves the legacy /vault/sets entry-name
+// grammar (for example api_key, client_secret or db.password) for platform
+// vaults, while Azure-compatible validation remains enforced for resource and
+// internal vaults.
+func validatePlatformEntryName(name string) *Error {
+	if name == "" || name != strings.TrimSpace(name) || len(name) > platformMaxEntryKey || strings.ContainsAny(name, "\x00\r\n\t") {
+		return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "name is invalid")
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "name is invalid")
+		}
+	}
+	return nil
+}
+
 func normalizePlatformEntries(entries map[string]string) (map[string]string, error) {
 	if entries == nil {
 		return map[string]string{}, nil

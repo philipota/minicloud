@@ -152,6 +152,20 @@ export function keyVaultNameValid(name: string): boolean {
   return /^[A-Za-z0-9-]{1,127}$/.test(String(name || "").trim());
 }
 
+/** Secret names: Azure grammar for resource/internal vaults, legacy entry
+ * grammar (api_key, client_secret, db.password, ...) for platform vaults. */
+export function keyVaultSecretNameValid(
+  name: string,
+  vault: Partial<KeyVaultInventoryItem> | null | undefined,
+): boolean {
+  const raw = String(name ?? "");
+  if (String(vault?.kind || "").toLowerCase() === "platform") {
+    if (!raw || raw !== raw.trim() || raw.length > 128) return false;
+    return !/[\x00-\x1f\x7f]/.test(raw);
+  }
+  return keyVaultNameValid(raw);
+}
+
 export function parseDnsNames(raw: string): string[] {
   return Array.from(new Set(String(raw || "")
     .split(/[\s,;]+/)

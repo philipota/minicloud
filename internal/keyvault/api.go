@@ -1375,11 +1375,11 @@ func cloneCertificateRecord(r *certificateRecord) *certificateRecord {
 // PutSecret creates a new version of a secret.
 func (s *Service) PutSecret(ctx context.Context, vaultURL, name string, params SecretSetParameters) (*SecretBundle, error) {
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.PutSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, params)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	if params.Value == nil {
 		return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "value is required")
@@ -1452,11 +1452,11 @@ func (s *Service) secretLocked(name, version string) (*secretRecord, *Error) {
 // GetSecret returns a secret version (latest when version is empty).
 func (s *Service) GetSecret(ctx context.Context, vaultURL, name, version string) (*SecretBundle, error) {
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.GetSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	s.mu.RLock()
 	rec, verr := s.secretLocked(name, version)
@@ -1487,11 +1487,11 @@ func checkIfMatch(ifMatch, current string) *Error {
 func (s *Service) UpdateSecret(ctx context.Context, vaultURL, name, version string, params SecretUpdateParameters) (*SecretBundle, error) {
 	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.UpdateSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version, params)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1534,11 +1534,11 @@ func (s *Service) DeleteSecretConditional(ctx context.Context, vaultURL, name, v
 
 func (s *Service) deleteSecret(ctx context.Context, vaultURL, name, version, ifMatch string) (*SecretBundle, error) {
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.DeleteSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	now := s.nowUnix()
 	s.mu.Lock()
@@ -1625,11 +1625,11 @@ func (s *Service) ListSecrets(ctx context.Context, vaultURL string) ([]SecretIte
 func (s *Service) ListSecretVersions(ctx context.Context, vaultURL, name string) ([]SecretItem, error) {
 	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.ListSecretVersions(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()

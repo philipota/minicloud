@@ -14,6 +14,7 @@ import {
   keyVaultItemName,
   keyVaultItemVersion,
   keyVaultNameValid,
+  keyVaultSecretNameValid,
   parseDnsNames,
   filterVaultAssignments,
 } from "./portalKeyVault.ts";
@@ -32,6 +33,7 @@ test("KeyVault URLs use the unified inventory and Azure-compatible data-plane en
   assert.equal(keyVaultCollectionPath(platform, "keys"), "/api/v1/keyvault/platform-gh/keys?api-version=7.4");
   assert.equal(keyVaultCollectionPath(platform, "certificates"), "/api/v1/keyvault/platform-gh/certificates?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "secrets", "db-pass"), "/api/v1/keyvault/platform-gh/secrets/db-pass?api-version=7.4");
+  assert.equal(keyVaultItemPath(platform, "secrets", "api_key"), "/api/v1/keyvault/platform-gh/secrets/api_key?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "secrets", "db-pass", { versions: true }), "/api/v1/keyvault/platform-gh/secrets/db-pass/versions?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "keys", "enc-key"), "/api/v1/keyvault/platform-gh/keys/enc-key?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "certificates", "web"), "/api/v1/keyvault/platform-gh/certificates/web?api-version=7.4");
@@ -74,6 +76,13 @@ test("Azure list entries map to names/versions without exposing values and reque
   assert.equal(keyVaultNameValid("db-pass-1"), true);
   assert.equal(keyVaultNameValid("bad_name"), false);
   assert.equal(keyVaultNameValid(""), false);
+  assert.equal(keyVaultSecretNameValid("api_key", { kind: "platform" }), true);
+  assert.equal(keyVaultSecretNameValid("client_secret", { kind: "platform" }), true);
+  assert.equal(keyVaultSecretNameValid("db.password", { kind: "platform" }), true);
+  assert.equal(keyVaultSecretNameValid(" client_secret ", { kind: "platform" }), false);
+  assert.equal(keyVaultSecretNameValid("bad\nname", { kind: "platform" }), false);
+  assert.equal(keyVaultSecretNameValid("api_key", { kind: "resource" }), false);
+  assert.equal(keyVaultSecretNameValid("api-key", { kind: "resource" }), true);
   assert.deepEqual(parseDnsNames("web.example.test, www.example.test web.example.test"), ["web.example.test", "www.example.test"]);
 });
 
@@ -161,11 +170,21 @@ test("VaultScreen lists all vault kinds, tabs, states and permission-gated actio
     "actions.loadVaultAssignments",
     "filterVaultAssignments",
     "<SecretReveal value={app.vaultReveal.value}",
+    "keyVaultSecretNameValid(name, vault)",
+    "item.kid",
+    "item.attributes?.recoveryLevel",
+    "item.attributes?.exportable",
+    "item.tags",
+    "item.managed",
+    "lastRouteTab",
+    "if (lastRouteTab !== routeTab)",
+    "void loadTab(nextTab, false);",
     "embedded",
     "vaultUid = \"\"",
   ]) {
     assert.ok(vault.includes(marker), `VaultScreen missing ${marker}`);
   }
+  assert.ok(!vault.includes("item.key?.kty") && !vault.includes("item.attributes?.keySize"), "Keys tab must use real KeyItem fields (kid/attributes/tags/managed)");
   assert.ok(!/item\.value|secret\.value|\{value\}/.test(vault), "VaultScreen list rows must never render secret values");
   assert.ok(!/vault\.value|selected\.value/.test(vault), "VaultScreen must not read a value field off list metadata");
 });

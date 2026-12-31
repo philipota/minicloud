@@ -740,6 +740,19 @@ func mapStoreNotFound(err error) error {
 	return err
 }
 
+// validateSecretName enforces Azure's strict name grammar except for legacy
+// entry names stored in platform vaults (/vault/sets compatibility). Resource
+// and internal vaults keep the strict Azure validation.
+func (r *DBRepository) validateSecretName(ctx context.Context, tenantUID, vaultUID, name string) *Error {
+	if err := validateName(name); err == nil {
+		return nil
+	}
+	if v, err := r.st.GetKeyVaultVault(ctx, tenantUID, vaultUID); err == nil && v.Kind == VaultKindPlatform {
+		return validatePlatformEntryName(name)
+	}
+	return validateName(name)
+}
+
 // ListSecrets returns the latest version metadata for every secret in a vault.
 func (r *DBRepository) ListSecrets(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL string) ([]SecretItem, error) {
 	rows, err := r.st.ListKeyVaultSecrets(ctx, tenantUID, vaultUID)
@@ -755,7 +768,7 @@ func (r *DBRepository) ListSecrets(ctx context.Context, tenantUID, vaultUID, vau
 
 // ListSecretVersions returns metadata for every version of a secret.
 func (r *DBRepository) ListSecretVersions(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string) ([]SecretItem, error) {
-	if err := validateName(name); err != nil {
+	if err := r.validateSecretName(ctx, tenantUID, vaultUID, name); err != nil {
 		return nil, err
 	}
 	rows, err := r.st.ListKeyVaultSecretVersions(ctx, tenantUID, vaultUID, name)
@@ -774,7 +787,7 @@ func (r *DBRepository) ListSecretVersions(ctx context.Context, tenantUID, vaultU
 
 // GetSecretVersion returns a secret version (latest when version is empty).
 func (r *DBRepository) GetSecretVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*SecretBundle, error) {
-	if err := validateName(name); err != nil {
+	if err := r.validateSecretName(ctx, tenantUID, vaultUID, name); err != nil {
 		return nil, err
 	}
 	meta, err := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vaultUID, name, version)
@@ -790,7 +803,7 @@ func (r *DBRepository) GetSecretVersion(ctx context.Context, tenantUID, vaultUID
 
 // PutSecretVersion creates a new version of a secret.
 func (r *DBRepository) PutSecretVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string, params SecretSetParameters) (*SecretBundle, error) {
-	if err := validateName(name); err != nil {
+	if err := r.validateSecretName(ctx, tenantUID, vaultUID, name); err != nil {
 		return nil, err
 	}
 	if params.Value == nil {
@@ -832,7 +845,7 @@ func (r *DBRepository) PutSecretVersion(ctx context.Context, tenantUID, vaultUID
 
 // UpdateSecretVersion updates metadata and attributes of a secret version.
 func (r *DBRepository) UpdateSecretVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string, params SecretUpdateParameters) (*SecretBundle, error) {
-	if err := validateName(name); err != nil {
+	if err := r.validateSecretName(ctx, tenantUID, vaultUID, name); err != nil {
 		return nil, err
 	}
 	meta, err := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vaultUID, name, version)
@@ -872,7 +885,7 @@ func (r *DBRepository) UpdateSecretVersion(ctx context.Context, tenantUID, vault
 // DeleteSecretVersion deletes a secret version, or all versions when version is
 // empty.
 func (r *DBRepository) DeleteSecretVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*SecretBundle, error) {
-	if err := validateName(name); err != nil {
+	if err := r.validateSecretName(ctx, tenantUID, vaultUID, name); err != nil {
 		return nil, err
 	}
 	meta, err := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vaultUID, name, version)

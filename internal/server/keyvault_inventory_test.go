@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/keyvault"
 )
 
 // TestKeyVaultInventoryListsAllVaultKindsRBACAndNoLeak verifies the unified
@@ -216,6 +217,132 @@ func TestKeyVaultInventoryListsAllVaultKindsRBACAndNoLeak(t *testing.T) {
 	for _, value := range []string{platformSecret, resourceSecret, internalSecret} {
 		if strings.Contains(auditJSON, value) {
 			t.Fatalf("audit leaked secret value %q", value)
+		}
+	}
+}
+
+// TestPlatformVaultLegacyEntryNamesWorkThroughUnifiedAPIAndStrictAzureNames
+// covers legacy /vault/sets entry names (api_key, client_secret, db.password)
+// through the unified Azure-compatible endpoints used by VaultScreen: list,
+// reveal, rotation (PUT) and delete must work for platform vaults, while
+// resource vaults keep the strict Azure name grammar.
+func TestPlatformVaultLegacyEntryNamesWorkThroughUnifiedAPIAndStrictAzureNames(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	const (
+		apiV1    = "legacy-api-key-v1"
+		apiV2    = "legacy-api-key-v2"
+		clientV1 = "legacy-client-secret-v1"
+		dbV1     = "legacy-db-password-v1"
+	)
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/vault/sets", e.ownerToken, map[string]any{
+		"name": "platform-legacy",
+		"entries": map[string]string{
+			"api_key":       apiV1,
+			"client_secret": clientV1,
+			"db.password":   dbV1,
+		},
+	}, nil)
+	if st != http.StatusCreated {
+		t.Fatalf("create legacy platform vault=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	base := "/api/v1/keyvault/platform-legacy"
+
+	// List metadata via the Azure-compatible unified path: all legacy names
+	// appear and no value leaks.
+	st, raw, _ := keyVaultRawRequest(t, e, http.MethodGet, base+"/secrets?api-version=7.4", e.readerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("list legacy secrets=%d body=%s", st, raw)
+	}
+	for _, value := range []string{apiV1, clientV1, dbV1} {
+		if strings.Contains(string(raw), value) {
+			t.Fatalf("legacy secret list leaked %q: %s", value, raw)
+		}
+	}
+	list := keyVaultDecode[keyvault.SecretListResult](t, raw)
+	if len(list.Value) != 3 {
+		t.Fatalf("legacy secret list len=%d body=%s", len(list.Value), raw)
+	}
+
+	// Reveal api_key through the unified path (owner allowed, reader denied).
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodGet, base+"/secrets/api_key?api-version=7.4", e.readerToken, nil, nil)
+	if st != http.StatusForbidden || strings.Contains(string(raw), apiV1) {
+		t.Fatalf("reader reveal api_key=%d body=%s", st, raw)
+	}
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodGet, base+"/secrets/api_key?api-version=7.4", e.ownerToken, nil, nil)
+	if st != http.StatusOK || keyVaultDecode[keyvault.SecretBundle](t, raw).Value != apiV1 {
+		t.Fatalf("owner reveal api_key=%d body=%s", st, raw)
+	}
+	bundleV1 := keyVaultDecode[keyvault.SecretBundle](t, raw)
+
+	// Rotate api_key through PUT (new secret version) and verify versions.
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodPut, base+"/secrets/api_key?api-version=7.4", e.ownerToken, map[string]any{"value": apiV2}, nil)
+	if st != http.StatusOK || keyVaultDecode[keyvault.SecretBundle](t, raw).Value != apiV2 {
+		t.Fatalf("owner rotate api_key=%d body=%s", st, raw)
+	}
+	bundleV2 := keyVaultDecode[keyvault.SecretBundle](t, raw)
+	if bundleV1.ID == bundleV2.ID {
+		t.Fatalf("rotation did not create a new version: %s", bundleV2.ID)
+	}
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodGet, base+"/secrets/api_key/versions?api-version=7.4", e.ownerToken, nil, nil)
+	if st != http.StatusOK || strings.Contains(string(raw), apiV1) || strings.Contains(string(raw), apiV2) {
+		t.Fatalf("api_key versions=%d body=%s", st, raw)
+	}
+	versions := keyVaultDecode[keyvault.SecretListResult](t, raw)
+	if len(versions.Value) != 2 {
+		t.Fatalf("api_key versions len=%d body=%s", len(versions.Value), raw)
+	}
+
+	// The /vault/sets facade observes the same rotated value and unchanged peers.
+	st, revealed, _ := e.do("POST", "/api/v1/tenants/acme/vault/sets/"+uid+"/reveal", e.ownerToken, nil, nil)
+	entries, _ := revealed["entries"].(map[string]any)
+	if st != http.StatusOK || entries["api_key"] != apiV2 || entries["client_secret"] != clientV1 || entries["db.password"] != dbV1 {
+		t.Fatalf("facade reveal after unified rotate=%d %v", st, revealed)
+	}
+
+	// Delete the legacy entry through the unified path; peers remain intact.
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodDelete, base+"/secrets/api_key?api-version=7.4", e.ownerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("delete api_key=%d body=%s", st, raw)
+	}
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodGet, base+"/secrets/api_key?api-version=7.4", e.ownerToken, nil, nil)
+	if st != http.StatusNotFound || strings.Contains(string(raw), apiV2) {
+		t.Fatalf("get deleted api_key=%d body=%s", st, raw)
+	}
+	st, revealed, _ = e.do("POST", "/api/v1/tenants/acme/vault/sets/"+uid+"/reveal", e.ownerToken, nil, nil)
+	entries, _ = revealed["entries"].(map[string]any)
+	if st != http.StatusOK || entries["api_key"] != nil || entries["client_secret"] != clientV1 || entries["db.password"] != dbV1 {
+		t.Fatalf("facade reveal after unified delete=%d %v", st, revealed)
+	}
+
+	// Resource vaults keep strict Azure validation for non-Azure names.
+	vaultA, _, _ := createKeyVaultResourceStore(t, e, "strict-vault")
+	strictBase := "/api/v1/keyvault/strict-vault"
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodPut, strictBase+"/secrets/api_key?api-version=7.4", e.ownerToken, map[string]any{"value": "strict-secret-value"}, nil)
+	if st != http.StatusBadRequest || strings.Contains(string(raw), "strict-secret-value") {
+		t.Fatalf("resource vault accepted invalid Azure name=%d body=%s", st, raw)
+	}
+	st, raw, _ = keyVaultRawRequest(t, e, http.MethodGet, strictBase+"/secrets/api_key?api-version=7.4", e.ownerToken, nil, nil)
+	if st != http.StatusBadRequest || strings.Contains(string(raw), "strict-secret-value") {
+		t.Fatalf("resource vault read invalid name=%d body=%s", st, raw)
+	}
+	if st, raw, _ := keyVaultRawRequest(t, e, http.MethodPut, strictBase+"/secrets/api-key?api-version=7.4", e.ownerToken, map[string]any{"value": "strict-valid-value"}, nil); st != http.StatusOK {
+		t.Fatalf("resource vault valid name=%d body=%s", st, raw)
+	}
+	if got, err := e.sec.Reveal(ctx, e.ten.UID, "secret://"+vaultA+"/api-key"); err != nil || string(got) != "strict-valid-value" {
+		t.Fatalf("strict vault ref reveal=%q err=%v", got, err)
+	}
+
+	// Audit never contains any legacy secret value.
+	events, err := e.st.ListAudit(ctx, e.ten.UID, "", 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditJSON := mustJSON(events)
+	for _, value := range []string{apiV1, apiV2, clientV1, dbV1, "strict-secret-value", "strict-valid-value"} {
+		if strings.Contains(auditJSON, value) {
+			t.Fatalf("audit leaked %q", value)
 		}
 	}
 }
