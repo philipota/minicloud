@@ -436,6 +436,21 @@ test("Meet moderator link uses the fragment form and is copied as a secret", () 
   assert.ok(!access.includes("?jwt="), "serviceAccess must never synthesize a ?jwt= query link");
 });
 
+test("Meet access buttons navigate to the service detail screen while preserving invitation links", () => {
+  const panel = read("./components/ServiceAccessPanel.svelte");
+  const services = read("./screens/PlatformServicesScreen.svelte");
+  for (const source of [panel, services]) {
+    assert.ok(source.includes('item.target.kind === "route"'), "service card must handle route targets");
+    assert.ok(source.includes("actions.navigate(item.target.route)"), "route targets must navigate in-app");
+  }
+  assert.ok(panel.includes('item.target.kind === "link"'), "link targets must remain anchors");
+  const meet = read("./components/service-detail/MeetServicePanel.svelte");
+  assert.ok(meet.includes("actions.copy(app.createdMeeting.joinUrl"), "Meet panel must keep the guest invitation link");
+  assert.ok(meet.includes("href={app.createdMeeting.moderatorUrl}"), "Meet panel must keep the moderator link");
+  const detail = read("./screens/PlatformServiceDetailScreen.svelte");
+  assert.ok(detail.includes("<MeetServicePanel"), "PlatformServiceDetailScreen must render MeetServicePanel for the route target");
+});
+
 test("Account MFA disable sends code for TOTP/recovery and password otherwise", () => {
   const account = read("./screens/AccountScreen.svelte");
   assert.ok(account.includes("isMfaCode"), "AccountScreen must detect TOTP/recovery codes");

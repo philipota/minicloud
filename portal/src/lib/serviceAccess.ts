@@ -72,6 +72,7 @@ export function serviceAccessTarget(service: any, app: any, resource?: any): { k
   const unavailable = { kind: "none" as const, label: `${publicName} indisponible` };
   const available = serviceAccessLabel(id);
   if (id === "vpn") return { kind: "route", route: "/vpn", label: available };
+  if (id === "meet") return { kind: "route", route: "/platform/services?service=meet", label: available };
   if (id === "chat" && app?.tenant?.name) {
     return {
       kind: "link",

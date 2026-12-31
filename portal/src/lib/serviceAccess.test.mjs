@@ -51,7 +51,7 @@ test("service access targets cover all shared services including ntfy SSO", () =
   assert.equal(vpn.kind, "route");
   assert.equal(vpn.route, "/vpn");
   assert.equal(vpn.label, serviceAccessLabel("vpn"));
-  for (const [id, href] of [["chat", "https://chat.example"], ["meet", "https://meet.example"], ["drive", "https://files.example"], ["git", "https://git.example"]]) {
+  for (const [id, href] of [["chat", "https://chat.example"], ["drive", "https://files.example"], ["git", "https://git.example"]]) {
     const target = serviceAccessTarget({ id, endpoints: [href] }, {});
     assert.equal(target.kind, "link");
     assert.equal(target.href, href);
@@ -63,6 +63,15 @@ test("service access targets cover all shared services including ntfy SSO", () =
   const missingNotify = serviceAccessTarget({ id: "gotify" }, { notifySelf: {} });
   assert.equal(missingNotify.kind, "none");
   assert.equal(missingNotify.label, "MiniCloud Notify Gotify indisponible");
+});
+
+test("MiniCloud Meet access routes to the meetings screen instead of the raw endpoint", () => {
+  const target = serviceAccessTarget({ id: "meet", endpoints: ["https://meet.example.test"] }, { tenant: { name: "acme" } });
+  assert.equal(target.kind, "route");
+  assert.equal(target.route, "/platform/services?service=meet");
+  assert.equal(target.label, "Ouvrir MiniCloud Meet");
+  assert.notEqual(target.href, "https://meet.example.test/");
+  assert.equal(target.href, undefined);
 });
 
 test("service links reject unresolved placeholders and use concrete Drive resources", () => {
