@@ -168,6 +168,12 @@ func (r *MasterKeyRing) rawKey(keyID string) ([]byte, error) {
 	return key, nil
 }
 
+// OpenLegacy decrypts a legacy v1 envelope using the key version recorded in
+// the envelope and the supplied AAD. It is read-only and never creates keysets.
+func (r *MasterKeyRing) OpenLegacy(env Envelope, aad []byte) ([]byte, error) {
+	return r.legacyOpen(env, aad)
+}
+
 func (r *MasterKeyRing) legacyOpen(env Envelope, aad []byte) ([]byte, error) {
 	if env.Version != EnvelopeVersionLegacy || env.Format != EnvelopeFormatLegacy {
 		return nil, ErrInvalidEnvelope

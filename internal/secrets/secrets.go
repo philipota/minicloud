@@ -389,6 +389,52 @@ func (s *Service) RotateSecretSeal(ctx context.Context, tenantUID, ref string, p
 	return existing, nil
 }
 
+// PrepareMigration warms (and creates if absent) the Tink keyset used for new
+// secret rows. Callers run it before opening an exclusive migration lock so no
+// keyset storage access happens while the write connection is held.
+func (s *Service) PrepareMigration(ctx context.Context) error {
+	_, err := s.secretsAEAD(ctx)
+	return err
+}
+
+// OpenLegacyRow decrypts a raw legacy AES-GCM row or a legacy mc-enc:v1
+// envelope without creating or touching any Tink keyset. It is used by the
+// resumable migration command and dry-run.
+func (s *Service) OpenLegacyRow(sec domain.Secret) ([]byte, error) {
+	if s == nil || s.ring == nil {
+		return nil, errors.New("secret encryption unavailable")
+	}
+	aad := secretAAD(sec.TenantUID, sec.Ref, sec.Version)
+	if sec.KeyID == "" {
+		aad = nil
+	}
+	var env cryptox.Envelope
+	if cryptox.IsEnvelope(sec.Ciphertext) {
+		parsed, err := cryptox.ParseEnvelope(sec.Ciphertext)
+		if err != nil || parsed.Version != cryptox.EnvelopeVersionLegacy {
+			return nil, mapCryptOpenError(cryptox.ErrInvalidEnvelope)
+		}
+		env = parsed
+	} else {
+		keyID := sec.KeyID
+		if keyID == "" {
+			keyID = KeyIDV1
+		}
+		env = cryptox.NewLegacyEnvelope(keyID, sec.Nonce, sec.Ciphertext)
+	}
+	plain, err := s.ring.OpenLegacy(env, aad)
+	if err != nil {
+		return nil, mapCryptOpenError(err)
+	}
+	return plain, nil
+}
+
+// SealRow encrypts plaintext with the Tink keyset for the row's existing
+// tenant/ref/version AAD without persisting it.
+func (s *Service) SealRow(ctx context.Context, sec domain.Secret, plaintext []byte) (ciphertext, nonce []byte, keyID string, err error) {
+	return s.sealSecretTink(ctx, secretAAD(sec.TenantUID, sec.Ref, sec.Version), plaintext)
+}
+
 // Seal chiffre des données arbitraires avec la clé maîtresse (AES-256-GCM),
 // sans AAD. Rétrocompatible avec le format pré-keyring.
 func Seal(masterKey, plaintext []byte) (ciphertext, nonce []byte, err error) {

@@ -39,6 +39,7 @@ var cliUsage = `usage:
   minicloudctl logout [--profile NAME]
   minicloudctl version
   minicloudctl system <install|update|rollback|status|provider|bootstrap|backup|backup-repo|restore|edge-restore> [options]
+  minicloudctl security migrate-crypto --state-dir DIR (--dry-run|--apply) [--resume] [--batch-size N] [--json]
   minicloudctl release build --version VERSION --output DIR [--os linux] [--arch amd64]
   minicloudctl vault list|show|create|update|reveal|rotate|delete|history
   minicloudctl transit keys create|list|get|rotate|delete | encrypt|decrypt|rewrap [options]
@@ -134,6 +135,8 @@ func Run(args []string, env Env) int {
 		switch args[0] {
 		case "system":
 			return RunSystem(args[1:], env)
+		case "security":
+			return runSecurity(context.Background(), &env, Globals{}, args[1:])
 		case "storage":
 			return runStorage(context.Background(), &env, Globals{}, args[1:])
 		case "config":
