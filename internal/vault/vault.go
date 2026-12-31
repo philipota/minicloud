@@ -2,10 +2,7 @@ package vault
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/hkdf"
-	"crypto/rand"
 	"crypto/sha3"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +14,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/keyvault"
@@ -140,19 +139,16 @@ func (s *Service) sealEntries(tenantUID, setUID, name string, keyVersion int, en
 		return nil, nil, "", err
 	}
 	defer clear(plaintext)
-	block, err := aes.NewCipher(key)
+	aead, err := aeadsubtle.NewAESGCM(key)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, nil, "", err
+	combined, err := aead.Encrypt(plaintext, setAAD(tenantUID, setUID, name, keyVersion, fingerprint))
+	if err != nil || len(combined) < aeadsubtle.AESGCMIVSize {
+		return nil, nil, "", errors.New("chiffrement du coffre échoué")
 	}
-	nonce = make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, nil, "", err
-	}
-	ciphertext = gcm.Seal(nil, nonce, plaintext, setAAD(tenantUID, setUID, name, keyVersion, fingerprint))
+	nonce = append([]byte(nil), combined[:aeadsubtle.AESGCMIVSize]...)
+	ciphertext = append([]byte(nil), combined[aeadsubtle.AESGCMIVSize:]...)
 	return ciphertext, nonce, fingerprint, nil
 }
 
@@ -165,18 +161,17 @@ func (s *Service) openEntries(set domain.VaultSet) (map[string]string, error) {
 	if keyFingerprint(key) != set.KeyFingerprint {
 		return nil, fmt.Errorf("%w: empreinte de clé incompatible", ErrAuthentication)
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	if len(set.Nonce) != gcm.NonceSize() {
+	if len(set.Nonce) != aeadsubtle.AESGCMIVSize {
 		return nil, fmt.Errorf("%w: nonce invalide", ErrAuthentication)
 	}
-	plaintext, err := gcm.Open(nil, set.Nonce, set.Ciphertext, setAAD(set.TenantUID, set.UID, set.Name, set.KeyVersion, set.KeyFingerprint))
+	aead, err := aeadsubtle.NewAESGCM(key)
+	if err != nil {
+		return nil, err
+	}
+	combined := make([]byte, 0, len(set.Nonce)+len(set.Ciphertext))
+	combined = append(combined, set.Nonce...)
+	combined = append(combined, set.Ciphertext...)
+	plaintext, err := aead.Decrypt(combined, setAAD(set.TenantUID, set.UID, set.Name, set.KeyVersion, set.KeyFingerprint))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrAuthentication, err)
 	}

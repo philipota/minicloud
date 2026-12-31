@@ -2,8 +2,6 @@ package keyvault
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/sha3"
 	"encoding/json"
@@ -12,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
@@ -84,18 +84,17 @@ func decryptLegacyVaultSet(masterKey []byte, set domain.VaultSet) (map[string]st
 	if legacyKeyFingerprint(derived) != set.KeyFingerprint {
 		return nil, errLegacyVaultDecrypt
 	}
-	block, err := aes.NewCipher(derived)
+	if len(set.Nonce) != aeadsubtle.AESGCMIVSize {
+		return nil, errLegacyVaultDecrypt
+	}
+	aead, err := aeadsubtle.NewAESGCM(derived)
 	if err != nil {
 		return nil, errLegacyVaultDecrypt
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, errLegacyVaultDecrypt
-	}
-	if len(set.Nonce) != gcm.NonceSize() {
-		return nil, errLegacyVaultDecrypt
-	}
-	plain, err := gcm.Open(nil, set.Nonce, set.Ciphertext, legacySetAAD(set.TenantUID, set.UID, set.Name, set.KeyVersion, set.KeyFingerprint))
+	combined := make([]byte, 0, len(set.Nonce)+len(set.Ciphertext))
+	combined = append(combined, set.Nonce...)
+	combined = append(combined, set.Ciphertext...)
+	plain, err := aead.Decrypt(combined, legacySetAAD(set.TenantUID, set.UID, set.Name, set.KeyVersion, set.KeyFingerprint))
 	if err != nil {
 		return nil, errLegacyVaultDecrypt
 	}

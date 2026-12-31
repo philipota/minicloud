@@ -2,13 +2,12 @@ package keyvault
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
+
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
@@ -43,19 +42,16 @@ func (r *DBRepository) sealLegacyVaultSetEntries(tenantUID, setUID, name string,
 		return nil, nil, "", err
 	}
 	defer clear(plain)
-	block, err := aes.NewCipher(derived)
+	aead, err := aeadsubtle.NewAESGCM(derived)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, nil, "", err
+	combined, err := aead.Encrypt(plain, legacySetAAD(tenantUID, setUID, name, keyVersion, fingerprint))
+	if err != nil || len(combined) < aeadsubtle.AESGCMIVSize {
+		return nil, nil, "", errors.New("encryption failed")
 	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, nil, "", err
-	}
-	ct := gcm.Seal(nil, nonce, plain, legacySetAAD(tenantUID, setUID, name, keyVersion, fingerprint))
+	nonce := append([]byte(nil), combined[:aeadsubtle.AESGCMIVSize]...)
+	ct := append([]byte(nil), combined[aeadsubtle.AESGCMIVSize:]...)
 	return ct, nonce, fingerprint, nil
 }
 

@@ -40,8 +40,14 @@ données existantes lisibles.
   clé dérivée du dépôt ; migrer l'implémentation vers Tink conserve exactement
   les mêmes sorties et donc la déduplication/restauration des dépôts existants.
 - **Legacy volontairement conservé pour compatibilité** : dérivation HKDF et
-  AES-GCM historique des `vault_sets` migrés (double écriture/lecture de
-  compatibilité), anciens formats wire et primitives hors périmètre ci-dessous.
+  format AES-GCM historique des `vault_sets` migrés (double écriture/lecture de
+  compatibilité, désormais exécutée avec `aead/subtle.NewAESGCM` de Tink sans
+  changer le format wire) et anciens ciphertexts/keysets non réécrits. Les
+  lecteurs legacy (lignes `secrets`, keysets KeyVault v1, Transit legacy,
+  ConfigCrypt, sauvegardes) restent en place pendant la fenêtre de
+  compatibilité : ils ne seront retirés qu'après migration complète validée,
+  sauvegarde/restauration testée et au moins une release de support ; en cas de
+  rollback binaire après migration, restaurer la sauvegarde pré-migration.
 
 ## Hors périmètre (primitives standards conservées)
 

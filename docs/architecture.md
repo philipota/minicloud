@@ -334,8 +334,10 @@ Documentation complète : [docs/](README.md)
   restent stockés sans livraison sortante. L'ancien alias `notify/gotify`
   résout vers ce même backend natif.
 - **MiniCloud KeyVault** (`security/keyvault`, backend natif sans conteneur) :
-  coffre chiffré AES-GCM **canonique** (source de vérité unique partagée par le
-  data plane HTTP et les actions provider), actions `put-secret`/`rotate-secret`
+  coffre chiffré **canonique** (enveloppes Tink AEAD AES-256-GCM avec keyset
+  protégé par la clé maître, compatibilité de lecture AES-GCM legacy ; source
+  de vérité unique partagée par le data plane HTTP et les actions provider),
+  actions `put-secret`/`rotate-secret`
   (nom + valeur), secrets versionnés consultables via `secrets/{nom}/reveal`,
   `vaultUri`/`secretCount`. Le contrat `VaultBackend` est testé par la suite
   de conformité et peut recevoir un backend alternatif (ex. OpenBao) sans
@@ -346,8 +348,9 @@ Documentation complète : [docs/](README.md)
   (archive age chiffrée, restauration complète ou sélective), dépôt
   content-addressed natif
   `minicloudctl system backup-repo init|snapshot|list|restore|check|prune`
-  (chunks chiffrés age X25519, déduplication, identifiants d'objets HMAC
-  clé-dérivée pour ne pas exposer les SHA-256 des contenus clairs, snapshots
+  (chunks chiffrés age X25519, déduplication, identifiants d'objets
+  HMAC-SHA256 clé-dérivée via Tink au format historique pour ne pas exposer
+  les SHA-256 des contenus clairs, snapshots
   vérifiables, rétention keep-last/daily/weekly/monthly) et actions provider
   `backup`/`restore`.
 - **Coffres & clés (KeyVault unifié)** (`/api/v1/keyvault/{vault}/...`,
@@ -355,8 +358,11 @@ Documentation complète : [docs/](README.md)
   `/api/v1/tenants/{tenantUid}/vault/sets`, espace portail **Coffres & clés**
   `/vault`) : dépôt canonique unique pour les coffres plateforme, les ressources
   `security/keyvault` et les coffres internes `secret://`. Secrets, clés et
-  certificats sont versionnés et chiffrés (clé maître MiniCloud, AAD liée au
-  coffre), avec contrôle de version optimiste, rotation (`keyVersion`),
+  certificats sont versionnés et chiffrés via Tink AEAD AES-256-GCM (keyset
+  `secrets` persisté chiffré, clé maître MiniCloud, AAD liée au
+  coffre/version), les lignes legacy AES-GCM restant lisibles pendant la
+  migration progressive (`minicloudctl security migrate-crypto`), avec
+  contrôle de version optimiste, rotation (`keyVersion`),
   historique métadonnées, audit sans valeurs et permissions RBAC dédiées
   (`vault/read`, `vault/write`, `vault/reveal`, portée ressource/tenant). Le
   portail liste tous les coffres visibles et expose les onglets Secrets, Clés,
@@ -370,14 +376,17 @@ Documentation complète : [docs/](README.md)
   passe. Aucun secret stocké n'a de date d'expiration.
 - **Chiffrement de configuration** (`minicloudctl config encrypt|decrypt|rotate`) :
   chiffrement par champs JSON, valeurs dotenv et scalaires YAML avec marqueurs
-  `ENC[MC1,...]`, clé de données 256 bits chiffrée age scrypt, AAD liée au
-  chemin de chaque champ et rotation de mot de passe.
+  `ENC[MC1,...]` au format wire historique, primitive Tink AEAD AES-256-GCM,
+  clé de données 256 bits chiffrée age scrypt, AAD liée au chemin de chaque
+  champ et rotation de mot de passe.
 - **Transit chiffré natif** (`/api/v1/tenants/{tenantUid}/transit/...`, inspiré
   des algorithmes OpenBao) : clés nommées versionnées (`aes128-gcm96`,
-  `aes256-gcm96`, `chacha20-poly1305`) stockées chiffrées sous la clé maître,
-  ciphertext préfixé `mc:v<version>:`, AAD liée à la clé/version, clés dérivées
-  HKDF-SHA256 par contexte, chiffrement convergent à nonce HMAC-SHA256,
-  rotation de version, `minEncryptionVersion`, `rewrap`, RBAC dédié
+  `aes256-gcm96`, `chacha20-poly1305`) stockées en keysets Tink chiffrés par
+  clé/version (`mc-tkey:v2:`), ciphertext préfixé `mc:v<version>:` avec
+  marqueur Tink interne et lecture des anciens ciphertexts, AAD liée à la
+  clé/version (contexte lié pour les clés dérivées), chiffrement convergent
+  AES-SIV déterministe pour les nouvelles écritures (anciens nonces HMAC
+  lisibles), rotation de version, `minEncryptionVersion`, `rewrap`, RBAC dédié
   (`transit/read|write|encrypt|decrypt`) et audit sans charge utile. CLI :
   `minicloudctl transit keys create|list|get|rotate|delete` et
   `minicloudctl transit encrypt|decrypt|rewrap`.

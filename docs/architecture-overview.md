@@ -169,12 +169,12 @@ et la séquence complète d'émission/utilisation des jetons.
 | Mécanisme | Usage | Clé / protection |
 | --- | --- | --- |
 | `secrets.key` | clé maître du control plane | fichier `0600` dans le state-dir |
-| KeyVault unifié | **tous** les coffres : plateforme (ex-`/vault/sets`), ressources `security/keyvault`, coffres internes `secret://` ; secrets/clés/certificats versionnés, API Azure-compatible et alias `/vault/sets` | chiffrement central via `secrets.Service`/clé maître, AAD liée au coffre/version, historique, RBAC par coffre, audit sans valeur, valeurs jamais listées |
+| KeyVault unifié | **tous** les coffres : plateforme (ex-`/vault/sets`), ressources `security/keyvault`, coffres internes `secret://` ; secrets/clés/certificats versionnés, API Azure-compatible et alias `/vault/sets` | chiffrement central Tink AEAD AES-256-GCM avec keyset chiffré/clé maître, AAD liée au coffre/version, lecture legacy AES-GCM, migration `security migrate-crypto`, historique, RBAC par coffre, audit sans valeur, valeurs jamais listées |
 | Projection `secret-sync` | secrets fichiers des workloads et secrets env-only | fichiers `/run/minicloud/secrets/...` atomiques ou Podman secrets `type=env`, côté env-only redémarrage |
-| Transit | chiffrement/déchiffrement applicatif | clés versionnées AES/ChaCha, AAD, rotation, rewrap |
+| Transit | chiffrement/déchiffrement applicatif | keysets Tink versionnés AES/ChaCha/AES-SIV convergent, AAD, rotation, rewrap, lecture legacy |
 | Enveloppe PQ | fichiers chiffrés multi-destinataires et signatures | hybride X25519 + ML-KEM-768, ML-DSA-65 |
-| Config encryption | champs JSON/dotenv/YAML | marqueurs `ENC[MC1,...]`, clé chiffrée age scrypt |
-| Sauvegardes | archives et dépôt content-addressed | age X25519/scrypt, chunks dédupliqués chiffrés |
+| Config encryption | champs JSON/dotenv/YAML | marqueurs `ENC[MC1,...]` inchangés, Tink AEAD AES-256-GCM, clé chiffrée age scrypt |
+| Sauvegardes | archives et dépôt content-addressed | age X25519/scrypt, chunks dédupliqués chiffrés, IDs d'objets Tink HMAC-SHA256 au format historique |
 
 ## 6. Runtime et cycle de vie des workloads
 
