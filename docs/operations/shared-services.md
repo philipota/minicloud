@@ -592,11 +592,13 @@ enregistre le handler `directory-sync-shared` :
 - URL : `https://git.<host-public-url>` (auto), alternative
   `https://git.<tenantUid>.<internalDomain>`, endpoint personnalisé prioritaire.
 - **Forgejo entièrement privé** : le provider applique par défaut
-  `REQUIRE_SIGNIN_VIEW=true` (service et explore), `DEFAULT_PRIVATE=private`,
-  `FORCE_PRIVATE=true`, `DEFAULT_USER_VISIBILITY=private`,
-  `DEFAULT_ORG_VISIBILITY=private`, `DEFAULT_ALLOW_CREATE_ORGANIZATION=false`
-  et `DISABLE_REGULAR_ORG_CREATION=true`. Aucune page anonyme (`/`, `/explore`,
-  `/users`, `/orgs`, dépôts) n'est visible sans connexion. À chaque `Apply`
+  `REQUIRE_SIGNIN_VIEW=true` (service et explore), `LANDING_PAGE=login`,
+  `DEFAULT_PRIVATE=private`, `FORCE_PRIVATE=true`,
+  `DEFAULT_USER_VISIBILITY=private`, `DEFAULT_ORG_VISIBILITY=private`,
+  `DEFAULT_ALLOW_CREATE_ORGANIZATION=false` et
+  `DISABLE_REGULAR_ORG_CREATION=true`. `/` redirige vers `/user/login` et
+  aucune page anonyme (`/explore`, `/users`, `/orgs`, dépôts) n'est visible
+  sans connexion. À chaque `Apply`
   avec `spec.admin`, une réconciliation idempotente passe les dépôts,
   organisations et utilisateurs existants en privé via l'API admin Forgejo
   (avec retry/backoff sur erreurs transitoires, échec immédiat sur 4xx, erreurs

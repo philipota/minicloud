@@ -262,6 +262,7 @@ func TestGitProviderForgejoPrivateEnvDefaults(t *testing.T) {
 	}
 	env := gitProv.env(domain.Resource{Spec: json.RawMessage(`{"host":"git.acme.example"}`)})
 	for key, want := range map[string]string{
+		"FORGEJO__server__LANDING_PAGE":                       "login",
 		"FORGEJO__service__REQUIRE_SIGNIN_VIEW":               "true",
 		"FORGEJO__explore__REQUIRE_SIGNIN_VIEW":               "true",
 		"FORGEJO__service_0X2E_explore__REQUIRE_SIGNIN_VIEW":  "true",
@@ -456,6 +457,7 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 		t.Fatalf("forgejo public env/registration mismatch: %v", gitSpec.Env)
 	}
 	for key, want := range map[string]string{
+		"FORGEJO__server__LANDING_PAGE":                       "login",
 		"FORGEJO__service__REQUIRE_SIGNIN_VIEW":               "true",
 		"FORGEJO__explore__REQUIRE_SIGNIN_VIEW":               "true",
 		"FORGEJO__service_0X2E_explore__REQUIRE_SIGNIN_VIEW":  "true",
