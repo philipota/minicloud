@@ -75,6 +75,9 @@ func (s *Server) ensureKeyVaultRepo() (*keyvault.DBRepository, error) {
 	defer state.mu.Unlock()
 	if state.repo == nil {
 		state.repo = keyvault.NewDBRepository(s.deps.Store, s.deps.Secrets)
+		if s.deps.Vault != nil {
+			s.deps.Vault.ConfigureKeyVaultRepository(state.repo)
+		}
 		if s.pki != nil {
 			state.repo.SetCertificateBackend(newPKICertificateBackend(s.pki))
 		}

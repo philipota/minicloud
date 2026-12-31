@@ -40,11 +40,19 @@ func validatePlatformSetName(name string) (string, error) {
 // vaults, while Azure-compatible validation remains enforced for resource and
 // internal vaults.
 func validatePlatformEntryName(name string) *Error {
-	if name == "" || name != strings.TrimSpace(name) || len(name) > platformMaxEntryKey || strings.ContainsAny(name, "\x00\r\n\t") {
+	if name == "" || name != strings.TrimSpace(name) || len(name) > platformMaxEntryKey || strings.ContainsAny(name, "\x00\r\n\t\\") {
 		return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "name is invalid")
 	}
 	for _, r := range name {
 		if r < 0x20 || r == 0x7f {
+			return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "name is invalid")
+		}
+	}
+	if strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.Contains(name, "//") {
+		return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "name is invalid")
+	}
+	for _, segment := range strings.Split(name, "/") {
+		if segment == "" || segment == "." || segment == ".." {
 			return NewError(http.StatusBadRequest, ErrorCodeBadParameter, "name is invalid")
 		}
 	}

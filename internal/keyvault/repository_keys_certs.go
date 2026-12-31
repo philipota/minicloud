@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/philipota/minicloud/internal/store"
@@ -61,8 +62,9 @@ func keyBundleFromMeta(baseURL string, m store.KeyVaultKeyVersion) *KeyBundle {
 		crv = m.Curve
 	}
 	return &KeyBundle{
+		Name: m.Name,
 		Key: KeyData{
-			Kid:    base + "/keys/" + m.Name + "/" + m.Version,
+			Kid:    base + "/keys/" + url.PathEscape(m.Name) + "/" + m.Version,
 			Kty:    m.Kty,
 			KeyOps: cloneStringSlice(m.KeyOps),
 			N:      m.PublicN,
@@ -86,7 +88,8 @@ func keyBundleFromMeta(baseURL string, m store.KeyVaultKeyVersion) *KeyBundle {
 
 func keyItemFromMeta(baseURL string, m store.KeyVaultKeyVersion) KeyItem {
 	return KeyItem{
-		Kid: keyBaseURL(baseURL) + "/keys/" + m.Name + "/" + m.Version,
+		Name: m.Name,
+		Kid:  keyBaseURL(baseURL) + "/keys/" + url.PathEscape(m.Name) + "/" + m.Version,
 		Attributes: KeyAttributes{
 			Enabled:       m.Enabled,
 			Created:       m.Created,
@@ -155,6 +158,9 @@ func (r *DBRepository) ListKeyVersions(ctx context.Context, tenantUID, vaultUID,
 // GetKeyVersion returns a key version (latest when version is empty).
 func (r *DBRepository) GetKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*KeyBundle, error) {
 	if err := validateName(name); err != nil {
+		return nil, err
+	}
+	if err := validateVersionToken(version); err != nil {
 		return nil, err
 	}
 	meta, err := r.st.GetKeyVaultKeyVersion(ctx, tenantUID, vaultUID, name, version)
@@ -277,6 +283,9 @@ func (r *DBRepository) UpdateKeyVersion(ctx context.Context, tenantUID, vaultUID
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if err := validateVersionToken(version); err != nil {
+		return nil, err
+	}
 	meta, err := r.st.GetKeyVaultKeyVersion(ctx, tenantUID, vaultUID, name, version)
 	if err != nil {
 		return nil, mapKeyNotFound(err)
@@ -318,6 +327,9 @@ func (r *DBRepository) DeleteKeyVersion(ctx context.Context, tenantUID, vaultUID
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if err := validateVersionToken(version); err != nil {
+		return nil, err
+	}
 	meta, err := r.st.GetKeyVaultKeyVersion(ctx, tenantUID, vaultUID, name, version)
 	if err != nil {
 		return nil, mapKeyNotFound(err)
@@ -339,7 +351,7 @@ func (r *DBRepository) DeleteKeyVersion(ctx context.Context, tenantUID, vaultUID
 	}
 	now := r.nowUnix()
 	out := keyBundleFromMeta(baseURL, meta)
-	out.RecoveryID = keyBaseURL(baseURL) + "/deletedkeys/" + name + "/" + meta.Version
+	out.RecoveryID = keyBaseURL(baseURL) + "/deletedkeys/" + url.PathEscape(name) + "/" + meta.Version
 	out.DeletedDate = now
 	out.ScheduledPurgeDate = now
 	return out, nil
@@ -408,7 +420,8 @@ func certificateBundleFromMeta(baseURL string, m store.KeyVaultCertificateVersio
 		}
 	}
 	b := &CertificateBundle{
-		ID:          keyBaseURL(baseURL) + "/certificates/" + m.Name + "/" + m.Version,
+		ID:          keyBaseURL(baseURL) + "/certificates/" + url.PathEscape(m.Name) + "/" + m.Version,
+		Name:        m.Name,
 		Kid:         m.Kid,
 		Sid:         m.Sid,
 		ContentType: m.ContentType,
@@ -431,7 +444,8 @@ func certificateBundleFromMeta(baseURL string, m store.KeyVaultCertificateVersio
 
 func certificateItemFromMeta(baseURL string, m store.KeyVaultCertificateVersion) CertificateItem {
 	return CertificateItem{
-		ID: keyBaseURL(baseURL) + "/certificates/" + m.Name + "/" + m.Version,
+		Name: m.Name,
+		ID:   keyBaseURL(baseURL) + "/certificates/" + url.PathEscape(m.Name) + "/" + m.Version,
 		Attributes: CertificateAttributes{
 			Enabled:       m.Enabled,
 			Created:       m.Created,
@@ -509,6 +523,9 @@ func (r *DBRepository) ListCertificateVersions(ctx context.Context, tenantUID, v
 // empty). The bundle contains only the public certificate.
 func (r *DBRepository) GetCertificateVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*CertificateBundle, error) {
 	if err := validateName(name); err != nil {
+		return nil, err
+	}
+	if err := validateVersionToken(version); err != nil {
 		return nil, err
 	}
 	meta, err := r.st.GetKeyVaultCertificateVersion(ctx, tenantUID, vaultUID, name, version)
@@ -604,6 +621,9 @@ func (r *DBRepository) UpdateCertificateVersion(ctx context.Context, tenantUID, 
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if err := validateVersionToken(version); err != nil {
+		return nil, err
+	}
 	meta, err := r.st.GetKeyVaultCertificateVersion(ctx, tenantUID, vaultUID, name, version)
 	if err != nil {
 		return nil, mapCertNotFound(err)
@@ -639,6 +659,9 @@ func (r *DBRepository) DeleteCertificateVersion(ctx context.Context, tenantUID, 
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if err := validateVersionToken(version); err != nil {
+		return nil, err
+	}
 	meta, err := r.st.GetKeyVaultCertificateVersion(ctx, tenantUID, vaultUID, name, version)
 	if err != nil {
 		return nil, mapCertNotFound(err)
@@ -648,7 +671,7 @@ func (r *DBRepository) DeleteCertificateVersion(ctx context.Context, tenantUID, 
 	}
 	now := r.nowUnix()
 	out := certificateBundleFromMeta(baseURL, meta, false)
-	out.RecoveryID = keyBaseURL(baseURL) + "/deletedcertificates/" + name + "/" + meta.Version
+	out.RecoveryID = keyBaseURL(baseURL) + "/deletedcertificates/" + url.PathEscape(name) + "/" + meta.Version
 	out.DeletedDate = now
 	out.ScheduledPurgeDate = now
 	return out, nil

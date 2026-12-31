@@ -152,16 +152,20 @@ export function keyVaultNameValid(name: string): boolean {
   return /^[A-Za-z0-9-]{1,127}$/.test(String(name || "").trim());
 }
 
-/** Secret names: Azure grammar for resource/internal vaults, legacy entry
- * grammar (api_key, client_secret, db.password, ...) for platform vaults. */
+/** Secret names: strict Azure grammar for resource vaults, legacy/extended
+ * grammar (api_key, client_secret, db.password, slash-separated internal names)
+ * for platform and internal vaults. */
 export function keyVaultSecretNameValid(
   name: string,
   vault: Partial<KeyVaultInventoryItem> | null | undefined,
 ): boolean {
   const raw = String(name ?? "");
-  if (String(vault?.kind || "").toLowerCase() === "platform") {
+  const kind = String(vault?.kind || "").toLowerCase();
+  if (kind === "platform" || kind === "internal") {
     if (!raw || raw !== raw.trim() || raw.length > 128) return false;
-    return !/[\x00-\x1f\x7f]/.test(raw);
+    if (/[\x00-\x1f\x7f\\]/.test(raw)) return false;
+    if (raw.startsWith("/") || raw.endsWith("/") || raw.includes("//")) return false;
+    return raw.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
   }
   return keyVaultNameValid(raw);
 }

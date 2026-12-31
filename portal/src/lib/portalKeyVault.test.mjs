@@ -34,6 +34,7 @@ test("KeyVault URLs use the unified inventory and Azure-compatible data-plane en
   assert.equal(keyVaultCollectionPath(platform, "certificates"), "/api/v1/keyvault/platform-gh/certificates?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "secrets", "db-pass"), "/api/v1/keyvault/platform-gh/secrets/db-pass?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "secrets", "api_key"), "/api/v1/keyvault/platform-gh/secrets/api_key?api-version=7.4");
+  assert.equal(keyVaultItemPath(platform, "secrets", "shared-services/meet/meetings/m1/metadata"), "/api/v1/keyvault/platform-gh/secrets/shared-services%2Fmeet%2Fmeetings%2Fm1%2Fmetadata?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "secrets", "db-pass", { versions: true }), "/api/v1/keyvault/platform-gh/secrets/db-pass/versions?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "keys", "enc-key"), "/api/v1/keyvault/platform-gh/keys/enc-key?api-version=7.4");
   assert.equal(keyVaultItemPath(platform, "certificates", "web"), "/api/v1/keyvault/platform-gh/certificates/web?api-version=7.4");
@@ -71,7 +72,16 @@ test("Azure list entries map to names/versions without exposing values and reque
   const secret = { id: "https://vault.example/api/v1/keyvault/platform-gh/secrets/db-pass/abc123", attributes: { enabled: true } };
   assert.equal(keyVaultItemName(secret, "secrets"), "db-pass");
   assert.equal(keyVaultItemVersion(secret), "abc123");
+  const slashSecret = {
+    id: "https://vault.example/api/v1/keyvault/platform-gh/secrets/shared-services%2Fmeet%2Fmeetings%2Fm1%2Fmetadata/abc123",
+    name: "shared-services/meet/meetings/m1/metadata",
+    attributes: { enabled: true },
+  };
+  assert.equal(keyVaultItemName(slashSecret, "secrets"), "shared-services/meet/meetings/m1/metadata");
+  assert.equal(keyVaultItemVersion(slashSecret), "abc123");
+  assert.equal(keyVaultItemName({ kid: "https://vault.example/api/v1/keyvault/v/keys/enc-key/v1", name: "enc-key" }, "keys"), "enc-key");
   assert.equal(keyVaultItemName({ kid: "https://vault.example/api/v1/keyvault/v/keys/enc-key/v1" }, "keys"), "enc-key");
+  assert.equal(keyVaultItemName({ id: "https://vault.example/api/v1/keyvault/v/certificates/web/v1", name: "web" }, "certificates"), "web");
   assert.equal(keyVaultItemName({ id: "https://vault.example/api/v1/keyvault/v/certificates/web/v1" }, "certificates"), "web");
   assert.equal(keyVaultNameValid("db-pass-1"), true);
   assert.equal(keyVaultNameValid("bad_name"), false);
@@ -81,6 +91,12 @@ test("Azure list entries map to names/versions without exposing values and reque
   assert.equal(keyVaultSecretNameValid("db.password", { kind: "platform" }), true);
   assert.equal(keyVaultSecretNameValid(" client_secret ", { kind: "platform" }), false);
   assert.equal(keyVaultSecretNameValid("bad\nname", { kind: "platform" }), false);
+  assert.equal(keyVaultSecretNameValid("shared-services/meet/meetings/m1/metadata", { kind: "platform" }), true);
+  assert.equal(keyVaultSecretNameValid("shared-services/meet/meetings/m1/metadata", { kind: "internal" }), true);
+  assert.equal(keyVaultSecretNameValid("a/../b", { kind: "internal" }), false);
+  assert.equal(keyVaultSecretNameValid("/leading", { kind: "platform" }), false);
+  assert.equal(keyVaultSecretNameValid("a//b", { kind: "platform" }), false);
+  assert.equal(keyVaultSecretNameValid("shared-services/meet/metadata", { kind: "resource" }), false);
   assert.equal(keyVaultSecretNameValid("api_key", { kind: "resource" }), false);
   assert.equal(keyVaultSecretNameValid("api-key", { kind: "resource" }), true);
   assert.deepEqual(parseDnsNames("web.example.test, www.example.test web.example.test"), ["web.example.test", "www.example.test"]);

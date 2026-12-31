@@ -143,6 +143,7 @@ func MigrateVaultSetsToKeyVault(ctx context.Context, repo *DBRepository, masterK
 	if repo == nil || repo.st == nil {
 		return report, nil
 	}
+	repo.SetLegacyVaultKey(masterKey)
 	var details []MigrationConflict
 	addConflict := func(tenant, id string) {
 		report.Conflicts = append(report.Conflicts, id)

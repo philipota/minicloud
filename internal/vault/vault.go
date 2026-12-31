@@ -88,6 +88,15 @@ func (s *Service) Migrate(ctx context.Context) error {
 	return nil
 }
 
+// ConfigureKeyVaultRepository wires this service's legacy vault master key
+// into a shared KeyVault repository so Azure data-plane mutations keep
+// migrated legacy vault_sets rows in sync.
+func (s *Service) ConfigureKeyVaultRepository(repo *keyvault.DBRepository) {
+	if s != nil && repo != nil {
+		repo.SetLegacyVaultKey(s.master[:])
+	}
+}
+
 // MigrationReport returns the last sanitized legacy vault-set migration report.
 func (s *Service) MigrationReport() keyvault.VaultSetMigrationReport {
 	if s == nil {
