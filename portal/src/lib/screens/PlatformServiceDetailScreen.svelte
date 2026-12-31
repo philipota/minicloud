@@ -3,6 +3,8 @@
   import PageHeader from "../components/PageHeader.svelte";
   import SectionTabs from "../components/SectionTabs.svelte";
   import StatusTag from "../components/StatusTag.svelte";
+  import CopyValue from "../components/CopyValue.svelte";
+  import QrButton from "../components/QrButton.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
   import SharedAccountsPanel from "../components/service-detail/SharedAccountsPanel.svelte";
   import SharedServiceConfigPanel from "../components/service-detail/SharedServiceConfigPanel.svelte";
@@ -107,6 +109,14 @@
         {/if}
       {/each}
     </div>
+    {#if selectedEndpoint && isResolvedEndpoint(selectedEndpoint)}
+      <div class="row mt-1" style="justify-content:space-between;align-items:center">
+        <div class="guide-connection">
+          <CopyValue value={selectedEndpoint} label="Endpoint sélectionné" />
+          <QrButton value={selectedEndpoint} label="Endpoint sélectionné" />
+        </div>
+      </div>
+    {/if}
     {#if selected.alternativeEndpoints?.length}
       <h3 class="mt-2">URLs alternatives</h3>
       <div class="stack gap-0">

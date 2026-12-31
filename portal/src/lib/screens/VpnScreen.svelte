@@ -7,6 +7,9 @@
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardConfigFilename as wireGuardFilename, wireGuardQrSvg } from "../wireguard";
   import VpnPeerList from "../components/VpnPeerList.svelte";
   import SecretReveal from "../components/SecretReveal.svelte";
+  import CopyValue from "../components/CopyValue.svelte";
+  import QrButton from "../components/QrButton.svelte";
+  import ServiceGuide from "../components/ServiceGuide.svelte";
 
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -66,10 +69,18 @@
       <dt>Connexion</dt><dd><StatusTag status={vpnAccess?.canConnect ? "active" : "denied"} label={vpnAccess?.canConnect ? "Autorisée" : "Refusée"} /></dd>
       <dt>Gestion de mes accès</dt><dd><StatusTag status={vpnAccess?.canManageOwn ? "active" : "denied"} label={vpnAccess?.canManageOwn ? "Autorisée" : "Refusée"} /></dd>
       <dt>Compte VPN</dt><dd>{#if vpnAccounts.length}{#each vpnAccounts as account}<StatusTag status={account.status || ""} label={account.status || "Inconnu"} /> {/each}{:else}<StatusTag status="required" label="Aucun compte" />{/if}</dd>
-      {#if vpnService?.endpoints?.length}<dt>Endpoint</dt><dd class="mono small break">{vpnService.endpoints[0]}</dd>{/if}
+      {#if vpnService?.endpoints?.length}
+        <dt>Endpoint</dt>
+        <dd>
+          <div class="guide-connection">
+            <CopyValue value={vpnService.endpoints[0]} label="Endpoint VPN" />
+            <QrButton value={vpnService.endpoints[0]} label="Endpoint VPN" />
+          </div>
+        </dd>
+      {/if}
     </dl>
     {#if vpnAccounts.length}
-      <p class="small muted mono mt-1">{vpnAccounts[0].externalId || "—"}</p>
+      <div class="mt-1"><CopyValue value={vpnAccounts[0].externalId || ""} label="Identifiant externe VPN" /></div>
     {/if}
   </section>
 
@@ -91,6 +102,8 @@
     </div>
   </section>
 </div>
+
+<ServiceGuide serviceId="vpn" context={{ endpoint: vpnService?.endpoints?.[0] || "" }} />
 
 {#if isUser && vpnAccess?.canConnect}
   <section class="panel panel-pad mt-2">

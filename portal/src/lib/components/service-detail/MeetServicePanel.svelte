@@ -1,6 +1,9 @@
 <script lang="ts">
+  import CopyValue from "../CopyValue.svelte";
   import Pagination from "../Pagination.svelte";
+  import QrButton from "../QrButton.svelte";
   import SecretReveal from "../SecretReveal.svelte";
+  import ServiceGuide from "../ServiceGuide.svelte";
   import { buildMeetCreatePayload, buildMeetEditDraft, buildMeetPatchPayload } from "../../platformSurfaces";
   import { MEET_MEETINGS_SECTION_ID } from "../../serviceAccess";
   import { MeetingExpiryWatcher, filterActiveMeetings, isMeetingExpired, isMeetingOwner, lobbyRequestLabel, moderatorFallbackUrl } from "../../meetLobby";
@@ -19,6 +22,9 @@
   const lobbyRequests = $derived(Array.isArray(lobbyState?.requests) ? lobbyState.requests : []);
   const lobbyUnavailable = $derived(!!lobbyState?.loaded && lobbyState?.available === false);
   const fallbackModeratorUrl = $derived(moderatorFallbackUrl(lobbyMeeting, app.createdMeeting));
+  const meetGuideContext = $derived({
+    meetingUrl: app.createdMeeting?.joinUrl || app.selectedMeeting?.joinUrl || "",
+  });
   const displayNow = () => Math.max(nowMs, Date.now());
   const visibleMeetings = $derived(filterActiveMeetings(meetings, displayNow()));
   const createdMeetingActive = $derived(!!app.createdMeeting && !isMeetingExpired(app.createdMeeting, displayNow()));
@@ -165,7 +171,10 @@
         {#if app.createdMeeting.joinUrl}
           <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:.5rem">
             <div><span class="small muted">Lien invité</span><div class="mono small break">{app.createdMeeting.joinUrl}</div></div>
-            <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.joinUrl, "Lien de réunion")}>Copier le lien invité</button>
+            <div class="actions-row">
+              <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.joinUrl, "Lien de réunion")}>Copier le lien invité</button>
+              <QrButton value={app.createdMeeting.joinUrl} label="Lien invité" />
+            </div>
           </div>
         {/if}
         {#if app.createdMeeting.moderatorUrl}
@@ -248,8 +257,8 @@
             <div class="small muted">Salle <span class="mono">{meeting.room}</span> · expire le {formatDate(meeting.expiresAt)}</div>
             {#if meeting.joinUrl}
               <div class="row" style="margin-top:.5rem;justify-content:space-between;align-items:center">
-                <span class="mono small break">{meeting.joinUrl}</span>
-                <button class="btn btn-sm" onclick={() => actions.copy(meeting.joinUrl, "Lien de réunion")}>Copier</button>
+                <CopyValue value={meeting.joinUrl} label="Lien de réunion" />
+                <QrButton value={meeting.joinUrl} label="Lien de réunion" />
               </div>
             {/if}
             <div class="actions-row" style="margin-top:.5rem">
@@ -269,7 +278,17 @@
         </div>
         <dl class="kv">
           <dt>Salle</dt><dd class="mono">{app.selectedMeeting.room}</dd>
-          <dt>Lien invité</dt><dd class="mono small break">{app.selectedMeeting.joinUrl || "—"}</dd>
+          <dt>Lien invité</dt>
+          <dd>
+            {#if app.selectedMeeting.joinUrl}
+              <div class="guide-connection">
+                <CopyValue value={app.selectedMeeting.joinUrl} label="Lien invité" />
+                <QrButton value={app.selectedMeeting.joinUrl} label="Lien invité" />
+              </div>
+            {:else}
+              <span class="small muted">—</span>
+            {/if}
+          </dd>
           <dt>Lobby</dt><dd>{app.selectedMeeting.lobby ? "Activé" : "Désactivé"}</dd>
           <dt>Mot de passe</dt><dd>{app.selectedMeeting.hasPassword ? "Défini (jamais réaffiché)" : "Aucun"}</dd>
           <dt>Expire</dt><dd>{formatDate(app.selectedMeeting.expiresAt)}</dd>
@@ -296,6 +315,7 @@
         <p class="small muted">Modifier la durée relance l'expiration à partir de maintenant (5 à 480 minutes) ; sans modification de ce champ, l'expiration existante est conservée. Le mot de passe n'est jamais réaffiché. La révocation appelle DELETE par uid ; le JWT modérateur n'est renvoyé qu'à la création et n'est jamais listé ici.</p>
       </div>
     {/if}
+    <ServiceGuide serviceId="meet" context={meetGuideContext} />
   </div>
 {/if}
 

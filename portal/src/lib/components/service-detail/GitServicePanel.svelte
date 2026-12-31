@@ -1,4 +1,7 @@
 <script lang="ts">
+  import CopyValue from "../CopyValue.svelte";
+  import QrButton from "../QrButton.svelte";
+  import ServiceGuide from "../ServiceGuide.svelte";
   import { serviceAccessAllowed, serviceAccessTarget } from "../../serviceAccess";
   let { ctrl, service, endpoint = "" }: { ctrl: any; service: any; endpoint?: string } = $props();
   const app = $derived(ctrl.app);
@@ -18,8 +21,13 @@
       <div class="row">
         <a class="btn btn-primary" href={target.href} target="_blank" rel="noopener noreferrer">{target.label}</a>
       </div>
+      <div class="guide-connection mt-1">
+        <CopyValue value={target.href} label="Lien MiniCloud Git" />
+        <QrButton value={target.href} label="Lien MiniCloud Git" />
+      </div>
     {:else if !allowed}
       <p class="small muted">Permission <code>shared/git/use</code> requise.</p>
     {/if}
+    <ServiceGuide serviceId="git" context={{ endpoint: target.kind === "link" ? target.href || "" : endpoint || service?.endpoints?.[0] || "" }} />
   </div>
 {/if}

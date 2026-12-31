@@ -2,6 +2,9 @@
   import { untrack } from "svelte";
   import StatusTag from "../StatusTag.svelte";
   import VpnPeerList from "../VpnPeerList.svelte";
+  import CopyValue from "../CopyValue.svelte";
+  import QrButton from "../QrButton.svelte";
+  import ServiceGuide from "../ServiceGuide.svelte";
   import WireGuardConfigPanel from "./WireGuardConfigPanel.svelte";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
@@ -44,7 +47,16 @@
       <dt>Compte VPN</dt><dd>{#if vpnAccounts.length}{#each vpnAccounts as account}<StatusTag status={account.status || ""} label={account.status || "Inconnu"} /> {/each}{:else}<StatusTag status="required" label="Aucun compte" />{/if}</dd>
     </dl>
     {#if vpnAccounts.length}
-      <p class="small muted mono mt-1">{vpnAccounts[0].externalId || "—"}</p>
+      <div class="mt-1"><CopyValue value={vpnAccounts[0].externalId || ""} label="Identifiant externe VPN" /></div>
+    {/if}
+    {#if service?.endpoints?.length}
+      <div class="mt-1">
+        <div class="small muted">Endpoint</div>
+        <div class="guide-connection">
+          <CopyValue value={service.endpoints[0]} label="Endpoint VPN" />
+          <QrButton value={service.endpoints[0]} label="Endpoint VPN" />
+        </div>
+      </div>
     {/if}
     {#if app.me?.kind !== "user"}
       <div class="alert mt-1" role="status">
@@ -72,5 +84,6 @@
     {:else}
       <p class="small muted mt-1">La gestion de vos pairs VPN requiert la permission <code>shared/vpn/connect</code>.</p>
     {/if}
+    <ServiceGuide serviceId="vpn" context={{ endpoint: service?.endpoints?.[0] || "" }} />
   </div>
 {/if}

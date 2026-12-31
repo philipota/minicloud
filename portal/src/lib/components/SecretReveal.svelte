@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { copyText } from "../clipboard";
 
   let {
     value,
@@ -54,7 +55,8 @@
   async function copySecret() {
     if (!copyTarget) return;
     try {
-      await navigator.clipboard.writeText(copyTarget);
+      const ok = await copyText(copyTarget);
+      if (!ok) return;
       copied = true;
       cancelClipboardTimer();
       // Overwrite the clipboard after 45s so the secret does not linger.

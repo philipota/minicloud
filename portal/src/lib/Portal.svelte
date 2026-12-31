@@ -34,6 +34,7 @@
   import AccountScreen from "./screens/AccountScreen.svelte";
   import { passkeysSupported, prepareRequestOptions, credentialToJSON } from "./webauthn";
   import { AsyncCache } from "./portalCache";
+  import { copyText } from "./clipboard";
   import { applyThemePreference, initThemePreference, type ThemePreference } from "./theme";
   import {
     buildMeetCreatePayload,
@@ -1743,7 +1744,8 @@
     },
     async copy(value: string, label: string, secret = false) {
       try {
-        await navigator.clipboard.writeText(value);
+        const ok = await copyText(value);
+        if (!ok) { setError("Copie impossible dans ce navigateur"); return; }
         app.notice = `${label} copié`;
         if (secret) scheduleClipboardOverwrite();
       } catch { setError("Copie impossible dans ce navigateur"); }

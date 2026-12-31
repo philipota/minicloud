@@ -71,6 +71,71 @@ export function brokerSSOHref(tenantName: string): string {
   return `/api/v1/tenants/${encodeURIComponent(tenantName)}/shared-services/broker/sso`;
 }
 
+export type BrokerConnectionEndpoints = {
+  consoleUrl: string;
+  mqttUrl: string;
+  mqttWebSocketUrl: string;
+  amqpUrl: string;
+};
+
+function endpointValue(raw: unknown): string {
+  const value = String(raw ?? "").trim();
+  if (!value || PLACEHOLDER_RE.test(value) || !/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return "";
+  return value;
+}
+
+function firstEndpoint(candidates: unknown[]): string {
+  for (const candidate of candidates) {
+    const value = endpointValue(candidate);
+    if (value) return value;
+  }
+  return "";
+}
+
+/**
+ * Extracts broker connection endpoints strictly from data already returned by
+ * the API. Never synthesizes a hostname: when a protocol endpoint is not
+ * published, the value stays empty and the UI shows an honest unavailable state.
+ */
+export function brokerConnectionEndpoints(service: any, brokerMe: any = null): BrokerConnectionEndpoints {
+  const serviceEndpoints = [
+    ...(Array.isArray(service?.endpoints) ? service.endpoints : []),
+    ...(Array.isArray(service?.alternativeEndpoints) ? service.alternativeEndpoints : []),
+  ].map(endpointValue).filter(Boolean);
+  const pickServiceByScheme = (pattern: RegExp) => serviceEndpoints.find((value) => pattern.test(value)) || "";
+  const sources = [brokerMe || {}, service || {}];
+  const read = (fields: string[]) => {
+    const candidates: unknown[] = [];
+    for (const source of sources) {
+      for (const field of fields) {
+        const path = field.split(".");
+        let current: any = source;
+        for (const part of path) current = current?.[part];
+        candidates.push(current);
+      }
+    }
+    return candidates;
+  };
+  const consoleUrl = firstEndpoint([
+    brokerMe?.endpoint,
+    brokerMe?.consoleUrl,
+    ...serviceEndpoints.filter((value) => /^https?:\/\//i.test(value)),
+  ]);
+  const mqttUrl = firstEndpoint([
+    ...read(["mqttUrl", "mqttTlsUrl", "mqttsUrl", "endpointUrls.mqtt5", "endpointUrls.mqtt", "protocolEndpoints.mqtt5.url", "protocolEndpoints.mqtt5"]),
+    pickServiceByScheme(/^mqtts?:\/\//i),
+  ]);
+  const mqttWebSocketUrl = firstEndpoint([
+    ...read(["mqttWebSocketUrl", "mqttWebSocketTlsUrl", "mqttWssUrl", "endpointUrls.mqttws", "endpointUrls.mqttWebSocket", "endpointUrls.wss", "protocolEndpoints.mqttWebSocket.url", "protocolEndpoints.mqtt5WebSocket.url"]),
+    pickServiceByScheme(/^wss?:\/\//i),
+  ]);
+  const amqpUrl = firstEndpoint([
+    ...read(["amqpUrl", "amqpTlsUrl", "amqpsUrl", "endpointUrls.amqp", "endpointUrls.amqp10", "protocolEndpoints.amqp.url"]),
+    pickServiceByScheme(/^amqps?:\/\//i),
+  ]);
+  return { consoleUrl, mqttUrl, mqttWebSocketUrl, amqpUrl };
+}
+
 function safeAdminUrl(raw: unknown): string {
   const value = String(raw || "").trim();
   if (!value || !value.startsWith("/") || value.startsWith("//")) return "";

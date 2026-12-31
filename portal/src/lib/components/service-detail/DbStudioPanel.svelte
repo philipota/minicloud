@@ -1,8 +1,12 @@
 <script lang="ts">
+  import CopyValue from "../CopyValue.svelte";
+  import QrButton from "../QrButton.svelte";
+  import ServiceGuide from "../ServiceGuide.svelte";
   import { serviceAccessLabel } from "../../serviceAccess";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === service?.id));
+  const dbstudioUrl = $derived(app.dbstudio?.effectiveUrl || service.endpoints?.[0] || "");
 </script>
 
 {#if service?.id === "dbstudio"}
@@ -13,7 +17,17 @@
     </div>
     <p class="small muted">LibreDB Studio déployé par MiniCloud en mode gouvernance : connexions en lecture seule dérivées des droits RBAC, credentials scellés côté serveur.</p>
     <dl class="kv">
-      <dt>URL publique</dt><dd class="mono small break">{app.dbstudio?.effectiveUrl || service.endpoints?.[0] || "—"}</dd>
+      <dt>URL publique</dt>
+      <dd>
+        {#if dbstudioUrl}
+          <div class="guide-connection">
+            <CopyValue value={dbstudioUrl} label="URL Database Studio" />
+            <QrButton value={dbstudioUrl} label="URL Database Studio" />
+          </div>
+        {:else}
+          <span class="small muted">—</span>
+        {/if}
+      </dd>
       <dt>Gouvernance</dt><dd>{app.dbstudio?.config?.governanceSchema || "bridge"}</dd>
       <dt>Statut</dt><dd>{app.dbstudio?.status?.message || (app.dbstudio?.config?.enabled ? "configuré" : "désactivé")}</dd>
       <dt>Canari</dt><dd>{app.dbstudio?.status?.canaryOk ? "OK" : "non vérifié"}</dd>
@@ -45,5 +59,6 @@
     {:else if !selectedAccess?.canUse}
       <p class="small muted" style="margin-top:.75rem">Permission <code>shared/dbstudio/use</code> requise.</p>
     {/if}
+    <ServiceGuide serviceId="dbstudio" context={{ endpoint: dbstudioUrl }} />
   </div>
 {/if}
