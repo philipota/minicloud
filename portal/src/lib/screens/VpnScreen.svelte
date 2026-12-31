@@ -10,6 +10,7 @@
   import CopyValue from "../components/CopyValue.svelte";
   import QrButton from "../components/QrButton.svelte";
   import ServiceGuide from "../components/ServiceGuide.svelte";
+  import { resolvePublicUrl } from "../urlSafety";
 
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -18,6 +19,7 @@
   const isUser = $derived(app.me?.kind === "user");
   const vpnAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === "vpn"));
   const vpnService = $derived((app.platformServices || []).find((s: any) => s.id === "vpn"));
+  const vpnEndpoint = $derived(resolvePublicUrl(vpnService?.endpoints?.[0] || "", app.publicOrigin));
   const vpnAccounts = $derived((app.sharedAccounts && app.sharedAccounts.vpn) || []);
   const vpnPeers = $derived(app.vpnPeers || []);
   const activePeerCount = $derived(vpnPeers.filter((peer: any) => peer?.active === true || peer?.status === "active").length);
@@ -69,12 +71,12 @@
       <dt>Connexion</dt><dd><StatusTag status={vpnAccess?.canConnect ? "active" : "denied"} label={vpnAccess?.canConnect ? "Autorisée" : "Refusée"} /></dd>
       <dt>Gestion de mes accès</dt><dd><StatusTag status={vpnAccess?.canManageOwn ? "active" : "denied"} label={vpnAccess?.canManageOwn ? "Autorisée" : "Refusée"} /></dd>
       <dt>Compte VPN</dt><dd>{#if vpnAccounts.length}{#each vpnAccounts as account}<StatusTag status={account.status || ""} label={account.status || "Inconnu"} /> {/each}{:else}<StatusTag status="required" label="Aucun compte" />{/if}</dd>
-      {#if vpnService?.endpoints?.length}
+      {#if vpnEndpoint}
         <dt>Endpoint</dt>
         <dd>
           <div class="guide-connection">
-            <CopyValue value={vpnService.endpoints[0]} label="Endpoint VPN" />
-            <QrButton value={vpnService.endpoints[0]} label="Endpoint VPN" />
+            <CopyValue value={vpnEndpoint} label="Endpoint VPN" />
+            <QrButton value={vpnEndpoint} label="Endpoint VPN" />
           </div>
         </dd>
       {/if}
@@ -103,7 +105,7 @@
   </section>
 </div>
 
-<ServiceGuide serviceId="vpn" context={{ endpoint: vpnService?.endpoints?.[0] || "" }} />
+<ServiceGuide serviceId="vpn" context={{ endpoint: vpnEndpoint, publicOrigin: app.publicOrigin || "" }} />
 
 {#if isUser && vpnAccess?.canConnect}
   <section class="panel panel-pad mt-2">

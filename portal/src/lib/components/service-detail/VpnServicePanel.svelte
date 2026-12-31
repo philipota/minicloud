@@ -5,6 +5,7 @@
   import CopyValue from "../CopyValue.svelte";
   import QrButton from "../QrButton.svelte";
   import ServiceGuide from "../ServiceGuide.svelte";
+  import { resolvePublicUrl } from "../../urlSafety";
   import WireGuardConfigPanel from "./WireGuardConfigPanel.svelte";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
@@ -12,6 +13,7 @@
   const vpnAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === "vpn"));
   const vpnAccounts = $derived((app.sharedAccounts && app.sharedAccounts.vpn) || []);
   const vpnPeers = $derived(app.vpnPeers || []);
+  const vpnEndpoint = $derived(resolvePublicUrl(service?.endpoints?.[0] || "", app.publicOrigin));
   let vpnPeerName = $state("");
 
   $effect(() => {
@@ -49,12 +51,12 @@
     {#if vpnAccounts.length}
       <div class="mt-1"><CopyValue value={vpnAccounts[0].externalId || ""} label="Identifiant externe VPN" /></div>
     {/if}
-    {#if service?.endpoints?.length}
+    {#if vpnEndpoint}
       <div class="mt-1">
         <div class="small muted">Endpoint</div>
         <div class="guide-connection">
-          <CopyValue value={service.endpoints[0]} label="Endpoint VPN" />
-          <QrButton value={service.endpoints[0]} label="Endpoint VPN" />
+          <CopyValue value={vpnEndpoint} label="Endpoint VPN" />
+          <QrButton value={vpnEndpoint} label="Endpoint VPN" />
         </div>
       </div>
     {/if}
@@ -84,6 +86,6 @@
     {:else}
       <p class="small muted mt-1">La gestion de vos pairs VPN requiert la permission <code>shared/vpn/connect</code>.</p>
     {/if}
-    <ServiceGuide serviceId="vpn" context={{ endpoint: service?.endpoints?.[0] || "" }} />
+    <ServiceGuide serviceId="vpn" context={{ endpoint: vpnEndpoint, publicOrigin: app.publicOrigin || "" }} />
   </div>
 {/if}

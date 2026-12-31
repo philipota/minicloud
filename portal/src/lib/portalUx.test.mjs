@@ -5,6 +5,7 @@ import { copyText, scheduleClipboardClear } from "./clipboard.ts";
 import { qrAllowed, qrSvg } from "./qrCode.ts";
 import { serviceGuide } from "./serviceGuides.ts";
 import { brokerConnectionEndpoints } from "./serviceAccess.ts";
+import { hasUnresolvedPlaceholder, isAbsoluteResolvedUrl, isCopyableValue, resolvePublicUrl } from "./urlSafety.ts";
 
 /** @param {string} path */
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -14,6 +15,7 @@ function fakeDocument(execResult = true) {
   /** @type {any[]} */
   const appended = [];
   let execCommand = "";
+  const focusTarget = { focusCount: 0, focus() { this.focusCount += 1; } };
   /** @type {any} */
   const textarea = {
     value: "",
@@ -35,16 +37,17 @@ function fakeDocument(execResult = true) {
   function appendChild(node) { appended.push(node); }
   /** @type {any} */
   const document = {
+    activeElement: focusTarget,
     /** @param {string} tag */
     createElement(tag) { assert.equal(tag, "textarea"); return textarea; },
     body: { appendChild },
     /** @param {string} command */
     execCommand(command) { execCommand = command; return execResult; },
   };
-  return { document, textarea, appended, exec: () => execCommand };
+  return { document, textarea, appended, focusTarget, exec: () => execCommand };
 }
 
-test("CopyValue clipboard helper uses Clipboard API and falls back to execCommand", async () => {
+test("copyText uses Clipboard API, falls back with focus restore, and refuses secret fallback", async () => {
   /** @type {string[]} */
   const writes = [];
   const env = {
@@ -57,6 +60,8 @@ test("CopyValue clipboard helper uses Clipboard API and falls back to execComman
   };
   assert.equal(await copyText("https://chat.example.test", env), true);
   assert.deepEqual(writes, ["https://chat.example.test"]);
+  assert.equal(await copyText("secret-value", { ...env, secret: true }), true);
+  assert.deepEqual(writes, ["https://chat.example.test", "secret-value"]);
 
   const fallback = fakeDocument(true);
   assert.equal(await copyText("fallback-value", { navigator: null, document: fallback.document }), true);
@@ -68,6 +73,19 @@ test("CopyValue clipboard helper uses Clipboard API and falls back to execComman
   assert.deepEqual(fallback.appended, [fallback.textarea]);
   assert.equal(fallback.textarea.removed, true);
   assert.equal(fallback.textarea.attrs.readonly, "");
+  assert.equal(fallback.focusTarget.focusCount, 1, "focus must return to the trigger after fallback copy");
+
+  // Secret copies never use the legacy fallback: without Clipboard API they
+  // are refused instead of leaving the secret on the clipboard indefinitely.
+  const secretFallback = fakeDocument(true);
+  assert.equal(await copyText("secret-value", { secret: true, navigator: null, document: secretFallback.document }), false);
+  assert.equal(secretFallback.appended.length, 0, "secret fallback must not touch the legacy clipboard");
+  assert.equal(await copyText("secret-value", {
+    secret: true,
+    navigator: { clipboard: { writeText: async () => { throw new Error("permission denied"); } } },
+    document: secretFallback.document,
+  }), false);
+  assert.equal(secretFallback.appended.length, 0, "denied Clipboard API must not fall back for secrets");
 
   const rejected = fakeDocument(true);
   assert.equal(
@@ -78,10 +96,12 @@ test("CopyValue clipboard helper uses Clipboard API and falls back to execComman
     true,
   );
   assert.equal(rejected.textarea.value, "after-denial");
+  assert.equal(rejected.focusTarget.focusCount, 1);
 
   const failed = fakeDocument(false);
   assert.equal(await copyText("cannot-copy", { navigator: null, document: failed.document }), false);
   assert.equal(failed.textarea.removed, true);
+  assert.equal(failed.focusTarget.focusCount, 1);
   assert.equal(await copyText("", env), false);
   assert.equal(await copyText("no-browser", { navigator: null, document: null }), false);
 });
@@ -114,15 +134,15 @@ test("Secret copies schedule and cancel clipboard clearing", () => {
   assert.deepEqual(cleared, [1]);
 });
 
-test("CopyValue component exposes accessible copy feedback and fallback", () => {
+test("CopyValue component exposes accessible copy feedback, safe secret handling and URL guards", () => {
   const source = read("./components/CopyValue.svelte");
   for (const marker of [
-    "copyText(text)",
+    "copyText(text, { secret })",
     "scheduleClipboardClear(45000)",
     "onDestroy",
     "onclick={copyValue}",
     'type="button"',
-    "disabled={!text}",
+    "disabled={!text || !copyable}",
     "Copié",
     'role="status"',
     'aria-live="polite"',
@@ -130,13 +150,45 @@ test("CopyValue component exposes accessible copy feedback and fallback", () => 
     "selectValue()",
     "secret",
     "showValue",
+    "isCopyableValue(text)",
+    "Copie sécurisée impossible : presse-papiers indisponible",
+    "Copie impossible — sélectionnez la valeur.",
   ]) {
     assert.ok(source.includes(marker), `CopyValue.svelte missing ${marker}`);
   }
   assert.ok(!source.includes("tabindex={text ? 0"), "CopyValue must not add a noninteractive tab stop");
+
+  const reveal = read("./components/SecretReveal.svelte");
+  assert.ok(reveal.includes("copyText(copyTarget, { secret: true })"), "SecretReveal must use the secret clipboard path");
+  assert.ok(reveal.includes("Copie sécurisée impossible"), "SecretReveal must show clear feedback when secure copy is refused");
 });
 
-test("QR helper generates scannable SVG and blocks secret QR until explicit confirmation", () => {
+test("URL safety rejects relative paths/placeholders and resolves relay paths against origin", () => {
+  assert.equal(hasUnresolvedPlaceholder("https://drive.{tenantUid}.{internalDomain}"), true);
+  assert.equal(isAbsoluteResolvedUrl("https://chat.example.test/"), true);
+  assert.equal(isAbsoluteResolvedUrl("wss://chat.example.test/xmpp-websocket"), true);
+  assert.equal(isAbsoluteResolvedUrl("mqtts://mqtt.example.test:8883"), true);
+  assert.equal(isAbsoluteResolvedUrl("amqps://mqtt.example.test:5671"), true);
+  assert.equal(isAbsoluteResolvedUrl("/api/v1/tenants/acme/shared-services/chat/sso"), false);
+  assert.equal(isAbsoluteResolvedUrl("//evil.example/path"), false);
+  assert.equal(isAbsoluteResolvedUrl("javascript:alert(1)"), false);
+  assert.equal(isAbsoluteResolvedUrl("https://drive.{tenantUid}.{internalDomain}"), false);
+  assert.equal(isAbsoluteResolvedUrl(""), false);
+
+  assert.equal(resolvePublicUrl("https://chat.example.test/", "https://portal.example"), "https://chat.example.test/");
+  assert.equal(resolvePublicUrl("/api/v1/x", "https://portal.example"), "https://portal.example/api/v1/x");
+  assert.equal(resolvePublicUrl("/api/v1/x", ""), "", "relative path without origin must be omitted");
+  assert.equal(resolvePublicUrl("//evil.example/x", "https://portal.example"), "");
+  assert.equal(resolvePublicUrl("https://drive.{tenantUid}.{internalDomain}", "https://portal.example"), "");
+
+  assert.equal(isCopyableValue("alice@chat.example.test"), true);
+  assert.equal(isCopyableValue("sudo nmcli connection import type wireguard file x.conf"), true);
+  assert.equal(isCopyableValue("/api/v1/relative"), false);
+  assert.equal(isCopyableValue("https://drive.{tenantUid}.{internalDomain}"), false);
+  assert.equal(isCopyableValue(""), false);
+});
+
+test("QR helper generates scannable SVG and QrButton only operates on absolute URLs with secret confirmation", () => {
   assert.equal(qrSvg(""), "");
   const svg = qrSvg("https://chat.example.test/");
   assert.ok(svg.includes("<svg"));
@@ -157,6 +209,10 @@ test("QR helper generates scannable SVG and blocks secret QR until explicit conf
   for (const marker of [
     "secret = false",
     "warning = \"\"",
+    "isAbsoluteResolvedUrl(text)",
+    "const eligible = $derived(isAbsoluteResolvedUrl(text))",
+    "{#if eligible}",
+    "qrAllowed(text, { secret, confirmed: !secret || confirmed })",
     'role="dialog"',
     'aria-modal="true"',
     "aria-labelledby={titleId}",
@@ -164,7 +220,6 @@ test("QR helper generates scannable SVG and blocks secret QR until explicit conf
     'event.key === "Escape"',
     'event.key !== "Tab"',
     "previousFocus",
-    "qrAllowed(text, { secret, confirmed: !secret || confirmed })",
     'mode = $state<"closed" | "warning" | "qr">("closed")',
     'mode === "warning"',
     "confirmSecret",
@@ -176,7 +231,7 @@ test("QR helper generates scannable SVG and blocks secret QR until explicit conf
   assert.ok(source.indexOf('mode === "warning"') < source.indexOf("{:else if svg}"), "Secret warning must precede QR rendering");
 });
 
-test("Service guides cover each shared service and use real context without secrets", () => {
+test("Service guides cover each shared service, dedupe rows and filter relative/template endpoints", () => {
   const chat = serviceGuide("chat", {
     jid: "alice@chat.example.test",
     server: "chat.example.test",
@@ -193,8 +248,9 @@ test("Service guides cover each shared service and use real context without secr
   assert.ok(chat.clients.some((client) => /Snikket/.test(client.name) && /Android/.test(client.platform)));
   assert.ok(chat.clients.some((client) => /Gajim/.test(client.name)));
   assert.ok(chat.clients.some((client) => /web/i.test(client.name)));
-  assert.ok(chat.connections.some((item) => item.label === "JID XMPP" && item.value === "alice@chat.example.test" && item.qr === true));
+  assert.ok(chat.connections.some((item) => item.label === "JID XMPP" && item.value === "alice@chat.example.test"));
   assert.ok(chat.connections.some((item) => item.label.includes("WebSocket") && item.value.includes("wss://")));
+  assert.equal(new Set(chat.connections.map((item) => item.value)).size, chat.connections.length, "guide rows must be deduplicated by value");
   assert.ok(chat.security.length > 0);
   assert.ok(!/password/i.test(JSON.stringify(chat)), "Chat guide must not mention raw password fields");
 
@@ -213,11 +269,21 @@ test("Service guides cover each shared service and use real context without secr
   assert.ok(broker.connections.some((item) => /MQTT TLS/.test(item.label) && item.value === "mqtts://mqtt.example.test:8883"));
   assert.ok(broker.connections.some((item) => /WebSocket/.test(item.label) && item.value === "wss://mqtt.example.test/mqtt"));
   assert.ok(broker.connections.some((item) => /AMQP/.test(item.label) && item.value === "amqps://mqtt.example.test:5671"));
+  assert.ok(!broker.connections.some((item) => /Console Artemis/.test(item.label)), "Standard users must not get the admin console row in the guide");
+  assert.match(broker.intro + broker.security.join(" "), /réservée aux administrateurs/);
   assert.ok(broker.security.length > 0);
+
+  const adminBroker = serviceGuide("broker", { canAdmin: true, consoleUrl: "https://broker.example.test", mqttUrl: "mqtts://mqtt.example.test:8883" });
+  assert.ok(adminBroker.connections.some((item) => /Console Artemis/.test(item.label)), "Admin guide may document the admin console row");
 
   const emptyBroker = serviceGuide("broker", {});
   assert.deepEqual(emptyBroker.connections, [], "Broker guide must not invent endpoints when none are provided");
   assert.ok(emptyBroker.commands.every((item) => item.command.includes("<hôte-mqtt>")));
+
+  const relativeGuide = serviceGuide("drive", { endpoint: "/api/relay/drive", publicOrigin: "https://portal.example" });
+  assert.ok(relativeGuide.connections.some((item) => item.value === "https://portal.example/api/relay/drive"));
+  assert.deepEqual(serviceGuide("drive", { endpoint: "/api/relay/drive" }).connections, [], "Relative guide endpoints without origin must be omitted");
+  assert.deepEqual(serviceGuide("drive", { endpoint: "https://drive.{tenantUid}.{internalDomain}" }).connections, [], "Template guide endpoints must be omitted");
 
   for (const id of ["meet", "vpn", "drive", "git", "gotify", "ntfy", "dbstudio"]) {
     const guide = serviceGuide(id, {});
@@ -231,7 +297,7 @@ test("Service guides cover each shared service and use real context without secr
   assert.ok(serviceGuide("meet", {}).security.join(" ").includes("modérateur"));
 });
 
-test("Broker connection endpoints only use API-provided values and never synthesize hosts", () => {
+test("Broker connection endpoints use API data, resolve relay paths and never synthesize hosts", () => {
   assert.deepEqual(brokerConnectionEndpoints({}, null), { consoleUrl: "", mqttUrl: "", mqttWebSocketUrl: "", amqpUrl: "" });
   const fromService = brokerConnectionEndpoints({
     endpoints: ["https://broker.example.test", "wss://mqtt.example.test/mqtt", "mqtts://mqtt.example.test:8883", "amqps://mqtt.example.test:5671"],
@@ -252,11 +318,29 @@ test("Broker connection endpoints only use API-provided values and never synthes
   assert.equal(fromApi.mqttWebSocketUrl, "wss://mqtt.example.test/mqtt");
   assert.equal(fromApi.amqpUrl, "amqps://mqtt.example.test:5671");
 
+  const relay = brokerConnectionEndpoints({}, { endpoint: "/api/v1/tenants/acme/shared-services/broker/sso" }, "https://portal.example");
+  assert.equal(relay.consoleUrl, "https://portal.example/api/v1/tenants/acme/shared-services/broker/sso");
+  assert.equal(brokerConnectionEndpoints({}, { endpoint: "/api/v1/relative" }).consoleUrl, "", "Relative paths without origin must be omitted");
+
   const placeholderOnly = brokerConnectionEndpoints({ endpoints: ["https://broker.{tenantUid}.{internalDomain}"] }, {});
   assert.equal(placeholderOnly.consoleUrl, "", "Placeholder endpoints must not be copied or shown as resolved");
 });
 
-test("Chat, Broker and other panels integrate CopyValue, QR and guides without secret QR", () => {
+test("Chat, Broker and other panels use persistent metadata, resolved URLs, CopyValue/QR and guides", () => {
+  const portal = read("./Portal.svelte");
+  for (const marker of [
+    'import { copyText } from "./clipboard"',
+    'import { currentPublicOrigin, isCopyableValue } from "./urlSafety"',
+    "chatMe: null",
+    "loadChatMe",
+    "/shared-services/chat/me",
+    "chatMeLoading",
+    "chatMeError",
+    "copyText(value, { secret })",
+    "currentPublicOrigin()",
+  ]) {
+    assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
+  }
   const chat = read("./components/service-detail/ChatServicePanel.svelte");
   for (const marker of [
     "CopyValue",
@@ -266,13 +350,16 @@ test("Chat, Broker and other panels integrate CopyValue, QR and guides without s
     '<ServiceGuide serviceId="chat"',
     'adminTarget.kind === "link"',
     "Administration Snikket",
-    "chatDisplay.jid",
-    "chatDisplay.websocketUrl",
-    "chatDisplay.boshUrl",
+    "actions.loadChatMe()",
+    "app.chatMe",
+    "chatIdentity?.jid",
+    "resolvePublicUrl",
+    "publicOrigin: app.publicOrigin",
   ]) {
     assert.ok(chat.includes(marker), `ChatServicePanel missing ${marker}`);
   }
   assert.ok(!/<QrButton[^>]*password/i.test(chat), "Chat panel must not render a QR button for the password");
+  assert.ok(!/<QrButton[^>]*jid/i.test(chat), "Chat JID is not an absolute URL and must not get a QR button");
   assert.ok(chat.indexOf('adminTarget.kind === "link"') < chat.indexOf("selectedAccess?.canUse}"), "Chat admin link must sit outside the canUse branch");
 
   const broker = read("./components/service-detail/MessageBrokerPanel.svelte");
@@ -282,14 +369,16 @@ test("Chat, Broker and other panels integrate CopyValue, QR and guides without s
     "ServiceGuide",
     "SecretReveal",
     '<ServiceGuide serviceId="broker"',
-    "brokerConnectionEndpoints",
+    "brokerConnectionEndpoints(service || {}, brokerMe, app.publicOrigin",
+    "brokerMe?.summary",
+    "brokerAddresses",
+    "canAdmin: brokerAdmin",
     "brokerAdmin && adminTarget.kind === \"link\"",
     "Administration Artemis",
     "MQTT TLS",
     "MQTT over WebSocket TLS",
     "AMQP 1.0",
     "Console Artemis",
-    "SecretReveal",
     "Rotationner le mot de passe",
     "shared/broker/use",
     "messaging/broker",
@@ -299,41 +388,41 @@ test("Chat, Broker and other panels integrate CopyValue, QR and guides without s
   ]) {
     assert.ok(broker.includes(marker), `MessageBrokerPanel missing ${marker}`);
   }
+  assert.ok(!broker.includes("app.messagingBrokerQueues") && !broker.includes("app.messagingBrokerTopics"), "Broker panel must use broker /me summary instead of stale MessagingDNS state");
   assert.ok(!/<QrButton[^>]*password/i.test(broker), "Broker panel must not render a QR button for the password");
   assert.ok(broker.indexOf('brokerAdmin && adminTarget.kind === "link"') < broker.indexOf("selectedAccess?.canUse}"), "Broker admin link must sit outside the canUse branch");
 
   const notify = read("./components/service-detail/NotifyServicePanel.svelte");
-  for (const marker of ["CopyValue", "QrButton", "ServiceGuide", "<ServiceGuide serviceId={selectedId}", "SecretReveal"]) {
+  for (const marker of ["CopyValue", "QrButton", "ServiceGuide", "<ServiceGuide serviceId={selectedId}", "SecretReveal", "resolvePublicUrl", "notifyEndpoint", "notifySsoUrl"]) {
     assert.ok(notify.includes(marker), `NotifyServicePanel missing ${marker}`);
   }
   assert.ok(!/<QrButton[^>]*password/i.test(notify), "Notify panel must not render a QR button for passwords or tokens");
 
   const meet = read("./components/service-detail/MeetServicePanel.svelte");
-  for (const marker of ["CopyValue", "QrButton", "ServiceGuide", '<ServiceGuide serviceId="meet"', 'actions.copy(app.createdMeeting.joinUrl, "Lien de réunion")', 'actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur", true)']) {
+  for (const marker of ["CopyValue", "QrButton", "ServiceGuide", '<ServiceGuide serviceId="meet"', "CopyValue value={createdJoinUrl}", "resolvePublicUrl"]) {
     assert.ok(meet.includes(marker), `MeetServicePanel missing ${marker}`);
   }
+  assert.ok(!meet.includes("actions.copy(app.createdMeeting.joinUrl"), "Meet created-meeting guest link must use CopyValue");
   assert.ok(!/<QrButton[^>]*moderatorUrl/i.test(meet), "Meet panel must not render a QR button for the secret moderator link");
 
-  for (const [path, serviceId] of [
-    ["./screens/VpnScreen.svelte", "vpn"],
-    ["./components/service-detail/VpnServicePanel.svelte", "vpn"],
-    ["./components/service-detail/DriveServicePanel.svelte", "drive"],
-    ["./components/service-detail/GitServicePanel.svelte", "git"],
-    ["./components/service-detail/DbStudioPanel.svelte", "dbstudio"],
+  for (const [path, serviceId, endpointName] of [
+    ["./screens/VpnScreen.svelte", "vpn", "vpnEndpoint"],
+    ["./components/service-detail/VpnServicePanel.svelte", "vpn", "vpnEndpoint"],
+    ["./components/service-detail/DriveServicePanel.svelte", "drive", "driveUrl"],
+    ["./components/service-detail/GitServicePanel.svelte", "git", "gitUrl"],
+    ["./components/service-detail/DbStudioPanel.svelte", "dbstudio", "dbstudioUrl"],
   ]) {
     const source = read(path);
-    for (const marker of ["CopyValue", "QrButton", "ServiceGuide", `serviceId="${serviceId}"`]) {
+    for (const marker of ["CopyValue", "QrButton", "ServiceGuide", `serviceId="${serviceId}"`, "resolvePublicUrl", endpointName]) {
       assert.ok(source.includes(marker), `${path} missing ${marker}`);
     }
   }
 
   const guideComponent = read("./components/ServiceGuide.svelte");
-  for (const marker of ["CopyValue", "QrButton", "serviceGuide(serviceId, context)", "aria-labelledby={headingId}", "Rappels de sécurité", "Applications clientes"]) {
+  for (const marker of ["CopyValue", "QrButton", "serviceGuide(serviceId, context)", "aria-labelledby={headingId}", "Rappels de sécurité", "Applications clientes", "isAbsoluteResolvedUrl(item.value)"]) {
     assert.ok(guideComponent.includes(marker), `ServiceGuide.svelte missing ${marker}`);
   }
 
-  const portal = read("./Portal.svelte");
-  assert.ok(portal.includes('import { copyText } from "./clipboard"') && portal.includes("const ok = await copyText(value)"), "Portal copy action must use the fallback helper");
   const css = read("../app.css");
   for (const selector of [".copy-value", ".qr-modal", ".service-guide", ".guide-connection"]) {
     assert.ok(css.includes(selector), `app.css missing ${selector}`);

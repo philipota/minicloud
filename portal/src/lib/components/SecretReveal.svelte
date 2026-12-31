@@ -19,6 +19,7 @@
   const revealedValue = $derived(value ?? "");
   const copyTarget = $derived(copyValue ?? revealedValue);
   let copied = $state(false);
+  let copyFailed = $state(false);
   let autoHideTimer: ReturnType<typeof setTimeout> | null = null;
   let clipboardTimer: ReturnType<typeof setTimeout> | null = null;
   let copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -54,9 +55,14 @@
 
   async function copySecret() {
     if (!copyTarget) return;
+    copyFailed = false;
     try {
-      const ok = await copyText(copyTarget);
-      if (!ok) return;
+      const ok = await copyText(copyTarget, { secret: true });
+      if (!ok) {
+        copied = false;
+        copyFailed = true;
+        return;
+      }
       copied = true;
       cancelClipboardTimer();
       // Overwrite the clipboard after 45s so the secret does not linger.
@@ -83,4 +89,7 @@
     <button class="btn btn-sm" onclick={copySecret}>{copied ? "Copié" : "Copier"}</button>
     <button class="btn btn-sm" onclick={mask}>Masquer</button>
   </div>
+  {#if copyFailed}
+    <div class="small danger-text" role="alert">Copie sécurisée impossible : presse-papiers indisponible. Sélectionnez le secret manuellement.</div>
+  {/if}
 </div>

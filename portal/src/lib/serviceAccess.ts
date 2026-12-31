@@ -1,3 +1,5 @@
+import { resolvePublicUrl } from "./urlSafety.ts";
+
 export const SHARED_SERVICE_ORDER = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio", "broker"];
 
 // Meet moderator links are issued by the server in URL-fragment form (`#jwt=`)
@@ -78,15 +80,13 @@ export type BrokerConnectionEndpoints = {
   amqpUrl: string;
 };
 
-function endpointValue(raw: unknown): string {
-  const value = String(raw ?? "").trim();
-  if (!value || PLACEHOLDER_RE.test(value) || !/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return "";
-  return value;
+function endpointValue(raw: unknown, origin = ""): string {
+  return resolvePublicUrl(raw, origin);
 }
 
-function firstEndpoint(candidates: unknown[]): string {
+function firstEndpoint(candidates: unknown[], origin = ""): string {
   for (const candidate of candidates) {
-    const value = endpointValue(candidate);
+    const value = endpointValue(candidate, origin);
     if (value) return value;
   }
   return "";
@@ -97,11 +97,11 @@ function firstEndpoint(candidates: unknown[]): string {
  * the API. Never synthesizes a hostname: when a protocol endpoint is not
  * published, the value stays empty and the UI shows an honest unavailable state.
  */
-export function brokerConnectionEndpoints(service: any, brokerMe: any = null): BrokerConnectionEndpoints {
+export function brokerConnectionEndpoints(service: any, brokerMe: any = null, origin = ""): BrokerConnectionEndpoints {
   const serviceEndpoints = [
     ...(Array.isArray(service?.endpoints) ? service.endpoints : []),
     ...(Array.isArray(service?.alternativeEndpoints) ? service.alternativeEndpoints : []),
-  ].map(endpointValue).filter(Boolean);
+  ].map((value) => endpointValue(value, origin)).filter(Boolean);
   const pickServiceByScheme = (pattern: RegExp) => serviceEndpoints.find((value) => pattern.test(value)) || "";
   const sources = [brokerMe || {}, service || {}];
   const read = (fields: string[]) => {
@@ -119,20 +119,21 @@ export function brokerConnectionEndpoints(service: any, brokerMe: any = null): B
   const consoleUrl = firstEndpoint([
     brokerMe?.endpoint,
     brokerMe?.consoleUrl,
+    brokerMe?.endpoints?.consoleUrl,
     ...serviceEndpoints.filter((value) => /^https?:\/\//i.test(value)),
-  ]);
+  ], origin);
   const mqttUrl = firstEndpoint([
-    ...read(["mqttUrl", "mqttTlsUrl", "mqttsUrl", "endpointUrls.mqtt5", "endpointUrls.mqtt", "protocolEndpoints.mqtt5.url", "protocolEndpoints.mqtt5"]),
+    ...read(["mqttUrl", "mqttTlsUrl", "mqttsUrl", "endpointUrls.mqtt5", "endpointUrls.mqtt", "endpoints.mqttUrl", "endpoints.mqttTlsUrl", "protocolEndpoints.mqtt5.url", "protocolEndpoints.mqtt5"]),
     pickServiceByScheme(/^mqtts?:\/\//i),
-  ]);
+  ], origin);
   const mqttWebSocketUrl = firstEndpoint([
-    ...read(["mqttWebSocketUrl", "mqttWebSocketTlsUrl", "mqttWssUrl", "endpointUrls.mqttws", "endpointUrls.mqttWebSocket", "endpointUrls.wss", "protocolEndpoints.mqttWebSocket.url", "protocolEndpoints.mqtt5WebSocket.url"]),
+    ...read(["mqttWebSocketUrl", "mqttWebSocketTlsUrl", "mqttWssUrl", "endpointUrls.mqttws", "endpointUrls.mqttWebSocket", "endpointUrls.wss", "endpoints.mqttWebSocketUrl", "endpoints.mqttWebSocketTlsUrl", "protocolEndpoints.mqttWebSocket.url", "protocolEndpoints.mqtt5WebSocket.url"]),
     pickServiceByScheme(/^wss?:\/\//i),
-  ]);
+  ], origin);
   const amqpUrl = firstEndpoint([
-    ...read(["amqpUrl", "amqpTlsUrl", "amqpsUrl", "endpointUrls.amqp", "endpointUrls.amqp10", "protocolEndpoints.amqp.url"]),
+    ...read(["amqpUrl", "amqpTlsUrl", "amqpsUrl", "endpointUrls.amqp", "endpointUrls.amqp10", "endpoints.amqpUrl", "endpoints.amqpTlsUrl", "protocolEndpoints.amqp.url"]),
     pickServiceByScheme(/^amqps?:\/\//i),
-  ]);
+  ], origin);
   return { consoleUrl, mqttUrl, mqttWebSocketUrl, amqpUrl };
 }
 

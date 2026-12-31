@@ -35,6 +35,7 @@
   import { passkeysSupported, prepareRequestOptions, credentialToJSON } from "./webauthn";
   import { AsyncCache } from "./portalCache";
   import { copyText } from "./clipboard";
+  import { currentPublicOrigin, isCopyableValue } from "./urlSafety";
   import { applyThemePreference, initThemePreference, type ThemePreference } from "./theme";
   import {
     buildMeetCreatePayload,
@@ -55,8 +56,9 @@
       subscriptions: [], subscription: null, projects: [],
       catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, meetLobby: { uid: "", available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false, loading: false }, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
       notifySelf: {} as Record<string, any>, notifyTokenSecret: null, notifyAppPassword: null, notifyInbox: null, notifyInboxLoading: false, notifyInboxError: "",
-      chatCredential: null, chatCredentialError: "", chatCredentialLoading: false,
+      chatCredential: null, chatCredentialError: "", chatCredentialLoading: false, chatMe: null, chatMeLoading: false, chatMeError: "",
       brokerMe: null, brokerMeLoading: false, brokerCredential: null, brokerCredentialError: "", brokerCredentialLoading: false,
+      publicOrigin: "",
       messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
       dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
       platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, vpnLoaded: false, dbstudio: null, dbstudioConnections: [],
@@ -157,6 +159,9 @@
     app.chatCredential = null;
     app.chatCredentialError = "";
     app.chatCredentialLoading = false;
+    app.chatMe = null;
+    app.chatMeError = "";
+    app.chatMeLoading = false;
     app.brokerCredential = null;
     app.brokerCredentialError = "";
     app.brokerCredentialLoading = false;
@@ -182,6 +187,9 @@
     app.applicationRoles = [];
     app.applicationMappings = [];
     app.settingsDoc = null;
+    app.chatMe = null;
+    app.chatMeError = "";
+    app.chatMeLoading = false;
     app.brokerMe = null;
     app.brokerMeLoading = false;
   }
@@ -194,6 +202,7 @@
       if (!(key in fresh)) delete app[key];
     }
     Object.assign(app, fresh);
+    app.publicOrigin = currentPublicOrigin();
     resetConfirmState();
   }
   const api = new PortalApi({
@@ -1166,6 +1175,28 @@
       app.chatCredentialError = "";
       app.chatCredentialLoading = false;
     },
+    async loadChatMe(force = false) {
+      if (!app.tenant || app.me?.kind !== "user") return null;
+      if (app.chatMeLoading || (app.chatMe && !force)) return app.chatMe;
+      app.chatMeLoading = true;
+      app.chatMeError = "";
+      const scope = captureSecretRequest("chat");
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/chat/me`);
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("chat"), () => {
+          app.chatMe = out || null;
+        });
+        return applied ? app.chatMe : null;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "chat")) return null;
+        app.chatMe = null;
+        app.chatMeError = describeChatCredentialError(e);
+        return null;
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.chatMeLoading = false;
+      }
+    },
     clearBrokerCredential() {
       secretRequestGuard.invalidate();
       app.brokerCredential = null;
@@ -1743,9 +1774,13 @@
       navigatePath(query.trim() ? `/resources?q=${encodeURIComponent(query.trim())}` : "/resources");
     },
     async copy(value: string, label: string, secret = false) {
+      if (!isCopyableValue(value)) { setError("Valeur relative ou modèle non résolu : copie désactivée"); return; }
       try {
-        const ok = await copyText(value);
-        if (!ok) { setError("Copie impossible dans ce navigateur"); return; }
+        const ok = await copyText(value, { secret });
+        if (!ok) {
+          setError(secret ? "Copie sécurisée impossible : presse-papiers indisponible. Sélectionnez la valeur manuellement." : "Copie impossible dans ce navigateur");
+          return;
+        }
         app.notice = `${label} copié`;
         if (secret) scheduleClipboardOverwrite();
       } catch { setError("Copie impossible dans ce navigateur"); }
@@ -2618,6 +2653,7 @@
   const ctrl = { app, actions, api };
 
   onMount(() => {
+    app.publicOrigin = currentPublicOrigin();
     if (new URLSearchParams(window.location.search).get("auth") === "unconfigured") app.loginNote = "Aucun tenant n'est encore initialisé.";
     const onPop = () => { if (app.me) void actions.applyLocation().catch((e: any) => { setError(e); }); };
     window.addEventListener("popstate", onPop);

@@ -5,6 +5,11 @@ export type ClipboardEnvironment = {
   clearTimeout?: (id: any) => void;
 };
 
+export type ClipboardOptions = ClipboardEnvironment & {
+  /** Secret copies require the async Clipboard API so the clipboard can be cleared safely. */
+  secret?: boolean;
+};
+
 function resolveNavigator(env: ClipboardEnvironment): any {
   if (env.navigator !== undefined) return env.navigator;
   return typeof navigator !== "undefined" ? navigator : null;
@@ -15,14 +20,31 @@ function resolveDocument(env: ClipboardEnvironment): any {
   return typeof document !== "undefined" ? document : null;
 }
 
+function restoreFocus(doc: any, previous: any) {
+  if (!previous || typeof previous.focus !== "function") return;
+  try {
+    if (typeof previous.isConnected === "boolean" && !previous.isConnected) return;
+    previous.focus({ preventScroll: true });
+  } catch {
+    try { previous.focus(); } catch { /* ignore */ }
+  }
+}
+
 /**
  * Copies text with the async Clipboard API and falls back to a temporary
  * textarea + execCommand("copy") when the API is unavailable or rejected
  * (insecure context, denied permission, older browsers).
+ *
+ * Secret copies never use the legacy fallback: without the Clipboard API the
+ * secret cannot be overwritten automatically, so the operation is refused and
+ * the caller can show a clear manual-copy message instead of leaving a secret
+ * on the clipboard.
  */
-export async function copyText(value: string, env: ClipboardEnvironment = {}): Promise<boolean> {
+export async function copyText(value: string, options: ClipboardOptions = {}): Promise<boolean> {
   const text = String(value ?? "");
   if (!text) return false;
+  const isSecretCopy = options.secret === true;
+  const env: ClipboardEnvironment = options;
 
   const nav = resolveNavigator(env);
   const clipboard = nav?.clipboard;
@@ -30,13 +52,15 @@ export async function copyText(value: string, env: ClipboardEnvironment = {}): P
     try {
       await clipboard.writeText(text);
       return true;
-    } catch { /* fall through to the legacy fallback */ }
+    } catch { /* fall through to the legacy fallback for non-secret values */ }
   }
+  if (isSecretCopy) return false;
 
   const doc = resolveDocument(env);
   if (!doc || typeof doc.createElement !== "function") return false;
   const textarea = doc.createElement("textarea");
   if (!textarea) return false;
+  const previousFocus = doc.activeElement;
   try {
     textarea.value = text;
     textarea.setAttribute?.("readonly", "");
@@ -55,12 +79,14 @@ export async function copyText(value: string, env: ClipboardEnvironment = {}): P
     const copied = typeof doc.execCommand === "function" && !!doc.execCommand("copy");
     textarea.remove?.();
     if (!textarea.remove) textarea.parentNode?.removeChild?.(textarea);
+    restoreFocus(doc, previousFocus);
     return copied;
   } catch {
     try {
       textarea.remove?.();
       if (!textarea.remove) textarea.parentNode?.removeChild?.(textarea);
     } catch { /* ignore cleanup failures */ }
+    restoreFocus(doc, previousFocus);
     return false;
   }
 }

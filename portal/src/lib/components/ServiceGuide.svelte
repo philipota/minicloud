@@ -2,6 +2,7 @@
   import CopyValue from "./CopyValue.svelte";
   import QrButton from "./QrButton.svelte";
   import { serviceGuide, type ServiceGuideContext } from "../serviceGuides";
+  import { isAbsoluteResolvedUrl } from "../urlSafety";
 
   let {
     serviceId,
@@ -43,7 +44,7 @@
           <dd>
             <div class="guide-connection">
               <CopyValue value={item.value} label={item.label} />
-              {#if item.qr !== false}<QrButton value={item.value} label={item.label} />{/if}
+              {#if item.qr !== false && isAbsoluteResolvedUrl(item.value)}<QrButton value={item.value} label={item.label} />{/if}
             </div>
             {#if item.hint}<div class="small muted">{item.hint}</div>{/if}
           </dd>

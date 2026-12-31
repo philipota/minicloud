@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { copyText, scheduleClipboardClear } from "../clipboard";
+  import { isCopyableValue } from "../urlSafety";
 
   let {
     value = "",
@@ -15,8 +16,10 @@
   } = $props();
 
   const text = $derived(String(value ?? ""));
+  const copyable = $derived(isCopyableValue(text));
   let copied = $state(false);
   let failed = $state(false);
+  let failureReason = $state("");
   let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let cancelClipboardClear: (() => void) | null = null;
   let textEl: HTMLSpanElement | undefined = $state();
@@ -44,16 +47,20 @@
     } catch { /* selection fallback is best-effort */ }
   }
   async function copyValue() {
-    if (!text) return;
+    if (!text || !copyable) return;
     clearFeedbackTimer();
     cancelSecretClear(false);
     copied = false;
     failed = false;
-    const ok = await copyText(text);
+    failureReason = "";
+    const ok = await copyText(text, { secret });
     if (!ok) {
       failed = true;
+      failureReason = secret
+        ? "Copie sécurisée impossible : presse-papiers indisponible. Sélectionnez la valeur manuellement."
+        : "Copie impossible — sélectionnez la valeur.";
       selectValue();
-      feedbackTimer = setTimeout(() => { failed = false; feedbackTimer = null; }, 2500);
+      feedbackTimer = setTimeout(() => { failed = false; failureReason = ""; feedbackTimer = null; }, 3500);
       return;
     }
     copied = true;
@@ -80,13 +87,13 @@
   <button
     type="button"
     class="btn btn-sm copy-value-button"
-    disabled={!text}
+    disabled={!text || !copyable}
     onclick={copyValue}
     aria-label={copied ? `${label} copié` : failed ? `Copie de ${label} impossible` : `Copier ${label}`}
-    title={`Copier ${label}`}
+    title={!copyable && text ? "Valeur relative ou modèle non résolu : copie désactivée" : `Copier ${label}`}
   >{copied ? "Copié" : "Copier"}</button>
-  <span class="sr-only" role="status" aria-live="polite">{copied ? `${label} copié` : failed ? `Copie impossible : sélectionnez ${label} manuellement` : ""}</span>
+  <span class="sr-only" role="status" aria-live="polite">{copied ? `${label} copié` : failed ? failureReason : ""}</span>
   {#if failed}
-    <span class="copy-value-error small danger-text" role="alert">Copie impossible — sélectionnez la valeur.</span>
+    <span class="copy-value-error small danger-text" role="alert">{failureReason}</span>
   {/if}
 </span>

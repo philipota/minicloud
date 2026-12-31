@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import CopyValue from "./CopyValue.svelte";
   import { qrAllowed, qrSvg } from "../qrCode";
+  import { isAbsoluteResolvedUrl } from "../urlSafety";
 
   let {
     value = "",
@@ -18,12 +19,13 @@
   const uid = $props.id();
   const titleId = `qr-title-${uid}`;
   const text = $derived(String(value ?? "").trim());
+  const eligible = $derived(isAbsoluteResolvedUrl(text));
   let mode = $state<"closed" | "warning" | "qr">("closed");
   let confirmed = $state(false);
   let panel: HTMLDivElement | undefined = $state();
   let previousFocus: HTMLElement | null = null;
   let lastText = "";
-  const ready = $derived(mode === "qr" && qrAllowed(text, { secret, confirmed: !secret || confirmed }));
+  const ready = $derived(mode === "qr" && eligible && qrAllowed(text, { secret, confirmed: !secret || confirmed }));
   const svg = $derived(ready ? qrSvg(text) : "");
   const modalOpen = $derived(mode !== "closed");
   const secretWarning = $derived(
@@ -52,7 +54,7 @@
   });
 
   function open() {
-    if (!text) return;
+    if (!eligible) return;
     if (secret) {
       confirmed = false;
       mode = "warning";
@@ -98,19 +100,20 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<span class="qr-button-wrap">
-  <button
-    type="button"
-    class="btn btn-sm qr-trigger"
-    disabled={!text}
-    onclick={open}
-    aria-haspopup="dialog"
-    aria-label={secret ? `Afficher le QR code (secret) — ${label}` : `Afficher le QR code — ${label}`}
-    title={secret ? `QR code (secret) — ${label}` : `QR code — ${label}`}
-  >QR</button>
-</span>
+{#if eligible}
+  <span class="qr-button-wrap">
+    <button
+      type="button"
+      class="btn btn-sm qr-trigger"
+      onclick={open}
+      aria-haspopup="dialog"
+      aria-label={secret ? `Afficher le QR code (secret) — ${label}` : `Afficher le QR code — ${label}`}
+      title={secret ? `QR code (secret) — ${label}` : `QR code — ${label}`}
+    >QR</button>
+  </span>
+{/if}
 
-{#if mode !== "closed"}
+{#if modalOpen && eligible}
   <div class="overlay" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
     <div class="modal qr-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1" bind:this={panel}>
       <div class="section-head">
@@ -135,7 +138,7 @@
         {/if}
         <p class="small muted">Scannez ce QR code avec l'application appropriée et vérifiez la source avant d'ouvrir un lien.</p>
       {:else}
-        <div class="alert alert-error" role="alert">QR code impossible : valeur vide ou trop longue.</div>
+        <div class="alert alert-error" role="alert">QR code impossible : valeur vide, relative ou modèle non résolu.</div>
       {/if}
     </div>
   </div>

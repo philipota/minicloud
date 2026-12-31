@@ -166,6 +166,55 @@ func (a *ChatAdapter) Delete(ctx context.Context, account Account) error {
 	return a.svc.deleteAccount(ctx, strings.TrimSpace(account.ExternalID))
 }
 
+// ChatMetadata is the non-secret account/connection metadata for a Chat
+// account. It can be returned without issuing or rotating an application
+// password.
+type ChatMetadata struct {
+	JID          string
+	Username     string
+	Localpart    string
+	Domain       string
+	Server       string
+	ClientPort   int
+	DirectTLS    bool
+	PortalURL    string
+	WebURL       string
+	WebSocketURL string
+	BOSHURL      string
+}
+
+// Metadata derives the canonical JID and connection URLs for an account from
+// adapter configuration only; it never calls the credential endpoint and never
+// exposes a password.
+func (a *ChatAdapter) Metadata(account Account) (ChatMetadata, error) {
+	jid, err := a.jid(account)
+	if err != nil {
+		return ChatMetadata{}, errors.New("chat: JID canonique invalide")
+	}
+	localpart, _, _ := strings.Cut(jid, "@")
+	wsBase := a.publicURL
+	switch {
+	case strings.HasPrefix(wsBase, "https://"):
+		wsBase = "wss://" + strings.TrimPrefix(wsBase, "https://")
+	case strings.HasPrefix(wsBase, "http://"):
+		wsBase = "ws://" + strings.TrimPrefix(wsBase, "http://")
+	}
+	portalURL := a.portalURL + "/"
+	return ChatMetadata{
+		JID:          jid,
+		Username:     localpart,
+		Localpart:    localpart,
+		Domain:       a.domain,
+		Server:       a.domain,
+		ClientPort:   5223,
+		DirectTLS:    true,
+		PortalURL:    portalURL,
+		WebURL:       portalURL,
+		WebSocketURL: wsBase + "/xmpp-websocket",
+		BOSHURL:      a.publicURL + "/http-bind",
+	}, nil
+}
+
 // ChatCredential is the one-time application credential returned by the Chat
 // backend. It must only be delivered in an authorized TLS response.
 type ChatCredential struct {

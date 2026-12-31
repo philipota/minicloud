@@ -1,3 +1,5 @@
+import { hasUnresolvedPlaceholder, resolvePublicUrl } from "./urlSafety.ts";
+
 export type ServiceGuideConnection = {
   label: string;
   value: string;
@@ -37,6 +39,8 @@ export type ServiceGuideContext = {
   serviceEndpoint?: string;
   ssoUrl?: string;
   meetingUrl?: string;
+  publicOrigin?: string;
+  canAdmin?: boolean;
 };
 
 export type ServiceGuide = {
@@ -55,14 +59,41 @@ function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : (value === undefined || value === null ? "" : String(value).trim());
 }
 
-function connection(label: string, value: unknown, options: { qr?: boolean; hint?: string } = {}): ServiceGuideConnection | null {
-  const text = clean(value);
-  if (!text) return null;
+function connection(
+  label: string,
+  value: unknown,
+  options: { qr?: boolean; hint?: string; origin?: string } = {},
+): ServiceGuideConnection | null {
+  const raw = clean(value);
+  if (!raw || hasUnresolvedPlaceholder(raw)) return null;
+  let text = raw;
+  if (raw.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+    text = resolvePublicUrl(raw, options.origin || "");
+    if (!text) return null;
+  }
   return { label, value: text, qr: options.qr !== false, ...(options.hint ? { hint: options.hint } : {}) };
 }
 
+function contextConnection(
+  context: ServiceGuideContext,
+  label: string,
+  value: unknown,
+  options: { qr?: boolean; hint?: string } = {},
+): ServiceGuideConnection | null {
+  return connection(label, value, { ...options, origin: clean(context.publicOrigin) });
+}
+
 function connections(items: Array<ServiceGuideConnection | null>): ServiceGuideConnection[] {
-  return items.filter((item): item is ServiceGuideConnection => !!item);
+  const out: ServiceGuideConnection[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!item) continue;
+    const key = item.value.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
 }
 
 function hostPort(raw: string, defaultPort: string): { host: string; port: string } {
@@ -112,14 +143,14 @@ function chatGuide(context: ServiceGuideContext): ServiceGuide {
       "Utiliser TLS (port client direct " + port + ") et ne jamais désactiver la vérification du certificat.",
     ],
     connections: connections([
-      connection("JID XMPP", jid, { qr: true }),
-      connection("Serveur XMPP", server),
-      connection("Port client", port, { qr: false }),
-      connection("Portail web MiniCloud Chat", webUrl),
-      connection("URL web", context.webUrl),
-      connection("WebSocket XMPP", context.websocketUrl),
-      connection("BOSH XMPP", context.boshUrl),
-      connection("Endpoint du service", context.serviceEndpoint || context.endpoint),
+      contextConnection(context, "JID XMPP", jid, { qr: false }),
+      contextConnection(context, "Serveur XMPP", server),
+      contextConnection(context, "Port client", port, { qr: false }),
+      contextConnection(context, "Portail web MiniCloud Chat", webUrl),
+      contextConnection(context, "URL web", context.webUrl),
+      contextConnection(context, "WebSocket XMPP", context.websocketUrl),
+      contextConnection(context, "BOSH XMPP", context.boshUrl),
+      contextConnection(context, "Endpoint du service", context.serviceEndpoint || context.endpoint),
     ]),
     clients: [
       { name: "Snikket Android", platform: "Android", steps: androidSteps },
@@ -171,18 +202,22 @@ function brokerGuide(context: ServiceGuideContext): ServiceGuide {
   return {
     serviceId: "broker",
     title: "Comment l'utiliser / me connecter",
-    intro: "Le panneau MiniCloud Message Broker fournit le compte personnel, le mot de passe applicatif et les points de connexion du courtier. Les clients MQTT/AMQP se connectent directement à Artemis avec TLS.",
+    intro: context.canAdmin
+      ? "Le panneau MiniCloud Message Broker fournit le compte personnel, le mot de passe applicatif et les points de connexion du courtier. Les clients MQTT/AMQP se connectent directement à Artemis avec TLS ; la console Artemis d'administration est réservée aux administrateurs."
+      : "Le panneau MiniCloud Message Broker fournit le compte personnel, le mot de passe applicatif et les points de connexion MQTT/WSS/AMQP du courtier. Les clients MQTT/AMQP se connectent directement à Artemis avec TLS ; la console Artemis d'administration est réservée aux administrateurs et n'est pas proposée aux utilisateurs standards.",
     prerequisites: [
       "Disposer de la permission shared/broker/use et d'une ressource messaging/broker active dans le tenant.",
       "Révéler ou rotationner le mot de passe applicatif pour obtenir le secret de connexion (affiché à la demande uniquement).",
       "Utiliser un client compatible MQTT 5 sur TLS ou AMQP 1.0 avec le certificat CA de la plateforme.",
     ],
     connections: connections([
-      connection("Endpoint console Artemis", consoleUrl, { hint: "Console web d'administration — lien réservé aux admins." }),
-      connection("MQTT TLS (mqtts)", context.mqttUrl, { hint: "Connexion native MQTT 5 sur TLS, port 8883." }),
-      connection("MQTT over WebSocket TLS (wss)", wssEndpoint, { hint: "Pour les clients navigateur ou mobiles limités au WebSocket." }),
-      connection("AMQP 1.0", amqpEndpoint, { hint: "Accepteur AMQP natif Artemis." }),
-      connection("Endpoint du service", context.serviceEndpoint),
+      context.canAdmin
+        ? contextConnection(context, "Console Artemis (administration)", consoleUrl, { hint: "Console web d'administration réservée aux administrateurs (lien Administration Artemis)." })
+        : null,
+      contextConnection(context, "MQTT TLS (mqtts)", context.mqttUrl, { hint: "Connexion native MQTT 5 sur TLS, port 8883." }),
+      contextConnection(context, "MQTT over WebSocket TLS (wss)", wssEndpoint, { hint: "Pour les clients navigateur ou mobiles limités au WebSocket." }),
+      contextConnection(context, "AMQP 1.0", amqpEndpoint, { hint: "Accepteur AMQP natif Artemis." }),
+      contextConnection(context, "Endpoint du service", context.canAdmin ? context.serviceEndpoint : ""),
     ]),
     clients: [
       {
@@ -213,8 +248,8 @@ function brokerGuide(context: ServiceGuideContext): ServiceGuide {
     security: [
       "TLS est obligatoire pour MQTT ; n'utilisez jamais le port clair 1883.",
       "Le mot de passe est affiché uniquement à la demande ; une rotation invalide immédiatement l'ancien.",
-      "Ne proposez pas de QR code pour le mot de passe : réservez les QR aux URL et endpoints non secrets.",
-      "Les files, topics et adresses accessibles dépendent de la ressource messaging/broker du tenant et de vos ACL.",
+      "Ne proposez pas de QR code pour le mot de passe : réservez les QR aux URL absolues non secrètes.",
+      "Les files, topics et adresses accessibles dépendent de la ressource messaging/broker du tenant et de vos ACL. La console Artemis et son lien d'administration sont réservés aux administrateurs ; les utilisateurs standards utilisent uniquement l'interface simple et les endpoints de messagerie.",
     ],
     rights: "Droits : shared/broker/use pour l'interface simple, la révélation et la rotation de votre mot de passe ; l'administration Artemis et les comptes du courtier restent réservés aux admins (shared/broker/admin ou rôle applicatif admin).",
   };
@@ -229,7 +264,7 @@ function meetGuide(context: ServiceGuideContext): ServiceGuide {
       "Permission shared/meet/create pour créer une réunion.",
       "Un navigateur récent (desktop ou mobile) compatible WebRTC ; aucun client à installer.",
     ],
-    connections: connections([connection("Lien de réunion", context.meetingUrl)]),
+    connections: connections([contextConnection(context, "Lien de réunion", context.meetingUrl)]),
     clients: [
       {
         name: "Navigateur web", platform: "Desktop et mobile",
@@ -266,7 +301,7 @@ function vpnGuide(context: ServiceGuideContext): ServiceGuide {
       "Permission shared/vpn/connect et un compte VPN actif.",
       "Application WireGuard officielle sur Android, iOS, Windows, macOS ou Linux (NetworkManager).",
     ],
-    connections: connections([connection("Endpoint VPN", context.serviceEndpoint || context.endpoint)]),
+    connections: connections([contextConnection(context, "Endpoint VPN", context.serviceEndpoint || context.endpoint)]),
     clients: [
       {
         name: "WireGuard Android / iOS", platform: "Mobile",
@@ -328,9 +363,9 @@ function notifyGuide(serviceId: string, context: ServiceGuideContext): ServiceGu
   const label = serviceId === "ntfy" ? "ntfy" : "Gotify";
   const endpoint = context.serviceEndpoint || context.endpoint;
   const connectionList = connections([
-    connection("Endpoint " + label, endpoint),
-    connection("SSO MiniCloud Identity", context.ssoUrl),
-    connection("Topic personnel", context.topic, { qr: false }),
+    contextConnection(context, "Endpoint " + label, endpoint),
+    contextConnection(context, "SSO MiniCloud Identity", context.ssoUrl),
+    contextConnection(context, "Topic personnel", context.topic, { qr: false }),
   ]);
   return {
     serviceId,
@@ -399,7 +434,7 @@ export function serviceGuide(serviceId: string, context: ServiceGuideContext = {
         }],
         ["Ne partagez pas vos cookies de session ni vos liens de partage privés.", "Les fichiers restent soumis aux droits de votre compte et de votre groupe."],
         "Droits : shared/drive/use ; les rôles applicatifs Drive sont attribués par les groupes.",
-        [connection("Endpoint Drive", context.serviceEndpoint || context.endpoint)],
+        [contextConnection(context, "Endpoint Drive", context.serviceEndpoint || context.endpoint)],
       );
     case "git":
       return genericGuide(
@@ -422,7 +457,7 @@ export function serviceGuide(serviceId: string, context: ServiceGuideContext = {
         }],
         ["Ne rendez jamais un dépôt public : Git est configuré privé par défaut.", "Ne committez pas de jetons ou mots de passe dans les dépôts."],
         "Droits : shared/git/use et rôle applicatif read/write/admin attribué par groupe.",
-        [connection("Endpoint Git", context.serviceEndpoint || context.endpoint)],
+        [contextConnection(context, "Endpoint Git", context.serviceEndpoint || context.endpoint)],
       );
     case "dbstudio":
       return genericGuide(
@@ -439,7 +474,7 @@ export function serviceGuide(serviceId: string, context: ServiceGuideContext = {
         }],
         ["Ne saisissez pas de mot de passe de base dans des outils tiers non autorisés.", "Les credentials courts émis par l'API ne doivent jamais être partagés."],
         "Droits : shared/dbstudio/use ; seules les bases autorisées par RBAC sont listées.",
-        [connection("URL publique", context.serviceEndpoint || context.endpoint)],
+        [contextConnection(context, "URL publique", context.serviceEndpoint || context.endpoint)],
       );
     default:
       return genericGuide(
@@ -450,7 +485,7 @@ export function serviceGuide(serviceId: string, context: ServiceGuideContext = {
         [],
         ["Ne partagez jamais de secrets ou de jetons dans une URL, un log ou une conversation.", "Privilégiez le SSO MiniCloud Identity lorsqu'il est disponible."],
         "Droits : les permissions et rôles applicatifs sont attribués par les groupes MiniCloud.",
-        [connection("Endpoint", context.serviceEndpoint || context.endpoint)],
+        [contextConnection(context, "Endpoint", context.serviceEndpoint || context.endpoint)],
       );
   }
 }

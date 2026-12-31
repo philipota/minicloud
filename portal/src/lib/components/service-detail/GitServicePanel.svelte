@@ -3,11 +3,13 @@
   import QrButton from "../QrButton.svelte";
   import ServiceGuide from "../ServiceGuide.svelte";
   import { serviceAccessAllowed, serviceAccessTarget } from "../../serviceAccess";
+  import { resolvePublicUrl } from "../../urlSafety";
   let { ctrl, service, endpoint = "" }: { ctrl: any; service: any; endpoint?: string } = $props();
   const app = $derived(ctrl.app);
   const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === service?.id));
   const allowed = $derived(serviceAccessAllowed(selectedAccess));
   const target = $derived(serviceAccessTarget({ ...(service || {}), endpoints: endpoint ? [endpoint] : service?.endpoints }, app));
+  const gitUrl = $derived(target.kind === "link" ? resolvePublicUrl(target.href || "", app.publicOrigin) : resolvePublicUrl(endpoint || service?.endpoints?.[0] || "", app.publicOrigin));
 </script>
 
 {#if service?.id === "git"}
@@ -21,13 +23,15 @@
       <div class="row">
         <a class="btn btn-primary" href={target.href} target="_blank" rel="noopener noreferrer">{target.label}</a>
       </div>
-      <div class="guide-connection mt-1">
-        <CopyValue value={target.href} label="Lien MiniCloud Git" />
-        <QrButton value={target.href} label="Lien MiniCloud Git" />
-      </div>
+      {#if gitUrl}
+        <div class="guide-connection mt-1">
+          <CopyValue value={gitUrl} label="Lien MiniCloud Git" />
+          <QrButton value={gitUrl} label="Lien MiniCloud Git" />
+        </div>
+      {/if}
     {:else if !allowed}
       <p class="small muted">Permission <code>shared/git/use</code> requise.</p>
     {/if}
-    <ServiceGuide serviceId="git" context={{ endpoint: target.kind === "link" ? target.href || "" : endpoint || service?.endpoints?.[0] || "" }} />
+    <ServiceGuide serviceId="git" context={{ endpoint: gitUrl, publicOrigin: app.publicOrigin || "" }} />
   </div>
 {/if}

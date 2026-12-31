@@ -7,6 +7,7 @@
   import { buildMeetCreatePayload, buildMeetEditDraft, buildMeetPatchPayload } from "../../platformSurfaces";
   import { MEET_MEETINGS_SECTION_ID } from "../../serviceAccess";
   import { MeetingExpiryWatcher, filterActiveMeetings, isMeetingExpired, isMeetingOwner, lobbyRequestLabel, moderatorFallbackUrl } from "../../meetLobby";
+  import { resolvePublicUrl } from "../../urlSafety";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -22,9 +23,15 @@
   const lobbyRequests = $derived(Array.isArray(lobbyState?.requests) ? lobbyState.requests : []);
   const lobbyUnavailable = $derived(!!lobbyState?.loaded && lobbyState?.available === false);
   const fallbackModeratorUrl = $derived(moderatorFallbackUrl(lobbyMeeting, app.createdMeeting));
+  const createdJoinUrl = $derived(resolvePublicUrl(app.createdMeeting?.joinUrl || "", app.publicOrigin));
+  const selectedJoinUrl = $derived(resolvePublicUrl(app.selectedMeeting?.joinUrl || "", app.publicOrigin));
   const meetGuideContext = $derived({
-    meetingUrl: app.createdMeeting?.joinUrl || app.selectedMeeting?.joinUrl || "",
+    meetingUrl: createdJoinUrl || selectedJoinUrl,
+    publicOrigin: app.publicOrigin || "",
   });
+  function meetingJoinUrl(meeting: any) {
+    return resolvePublicUrl(meeting?.joinUrl || "", app.publicOrigin);
+  }
   const displayNow = () => Math.max(nowMs, Date.now());
   const visibleMeetings = $derived(filterActiveMeetings(meetings, displayNow()));
   const createdMeetingActive = $derived(!!app.createdMeeting && !isMeetingExpired(app.createdMeeting, displayNow()));
@@ -170,10 +177,12 @@
         <div class="alert" role="alert" style="margin-bottom:.75rem"><strong>Lien modérateur et JWT affichés une seule fois</strong> — ils ne sont jamais relistés par l'API. Copiez-les maintenant ; seul le lien invité doit être partagé aux participants.</div>
         {#if app.createdMeeting.joinUrl}
           <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:.5rem">
-            <div><span class="small muted">Lien invité</span><div class="mono small break">{app.createdMeeting.joinUrl}</div></div>
+            <div><span class="small muted">Lien invité</span><div class="mono small break">{createdJoinUrl || app.createdMeeting.joinUrl}</div></div>
             <div class="actions-row">
-              <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.joinUrl, "Lien de réunion")}>Copier le lien invité</button>
-              <QrButton value={app.createdMeeting.joinUrl} label="Lien invité" />
+              {#if createdJoinUrl}
+                <CopyValue value={createdJoinUrl} label="Lien invité" />
+                <QrButton value={createdJoinUrl} label="Lien invité" />
+              {/if}
             </div>
           </div>
         {/if}
@@ -257,8 +266,12 @@
             <div class="small muted">Salle <span class="mono">{meeting.room}</span> · expire le {formatDate(meeting.expiresAt)}</div>
             {#if meeting.joinUrl}
               <div class="row" style="margin-top:.5rem;justify-content:space-between;align-items:center">
-                <CopyValue value={meeting.joinUrl} label="Lien de réunion" />
-                <QrButton value={meeting.joinUrl} label="Lien de réunion" />
+                {#if meetingJoinUrl(meeting)}
+                  <CopyValue value={meetingJoinUrl(meeting)} label="Lien de réunion" />
+                  <QrButton value={meetingJoinUrl(meeting)} label="Lien de réunion" />
+                {:else}
+                  <span class="mono small break">{meeting.joinUrl}</span>
+                {/if}
               </div>
             {/if}
             <div class="actions-row" style="margin-top:.5rem">
@@ -281,10 +294,14 @@
           <dt>Lien invité</dt>
           <dd>
             {#if app.selectedMeeting.joinUrl}
-              <div class="guide-connection">
-                <CopyValue value={app.selectedMeeting.joinUrl} label="Lien invité" />
-                <QrButton value={app.selectedMeeting.joinUrl} label="Lien invité" />
-              </div>
+              {#if selectedJoinUrl}
+                <div class="guide-connection">
+                  <CopyValue value={selectedJoinUrl} label="Lien invité" />
+                  <QrButton value={selectedJoinUrl} label="Lien invité" />
+                </div>
+              {:else}
+                <span class="mono small break">{app.selectedMeeting.joinUrl}</span>
+              {/if}
             {:else}
               <span class="small muted">—</span>
             {/if}

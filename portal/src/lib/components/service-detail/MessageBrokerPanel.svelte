@@ -15,12 +15,14 @@
   const brokerCredential = $derived(app.brokerCredential || null);
   const brokerError = $derived(app.brokerCredentialError || brokerMe?.error || "");
   const brokerLoading = $derived(!!app.brokerCredentialLoading || !!app.brokerMeLoading);
-  const endpoints = $derived(brokerConnectionEndpoints(service || {}, brokerMe));
-  const consoleEndpoint = $derived(endpoints.consoleUrl || brokerMe?.endpoint || "");
+  const endpoints = $derived(brokerConnectionEndpoints(service || {}, brokerMe, app.publicOrigin || ""));
+  const consoleEndpoint = $derived(endpoints.consoleUrl || "");
   const brokerAdmin = $derived(serviceAdminAllowed(app, "broker"));
   const adminTarget = $derived(serviceAdminTarget(app, "broker"));
-  const brokerQueues = $derived(app.messagingBrokerQueues || []);
-  const brokerTopics = $derived(app.messagingBrokerTopics || []);
+  const brokerSummary = $derived(brokerMe?.summary || {});
+  const brokerQueues = $derived(Array.isArray(brokerSummary.queues) ? brokerSummary.queues : []);
+  const brokerTopics = $derived(Array.isArray(brokerSummary.topics) ? brokerSummary.topics : []);
+  const brokerAddresses = $derived(Array.isArray(brokerSummary.addresses) ? brokerSummary.addresses : []);
   const brokerGuideContext = $derived({
     username: brokerCredential?.username || brokerMe?.username || "",
     consoleUrl: endpoints.consoleUrl || consoleEndpoint,
@@ -28,6 +30,8 @@
     mqttWebSocketUrl: endpoints.mqttWebSocketUrl,
     amqpUrl: endpoints.amqpUrl,
     serviceEndpoint: endpoints.consoleUrl,
+    publicOrigin: app.publicOrigin || "",
+    canAdmin: brokerAdmin,
   });
 
   $effect(() => {
@@ -183,14 +187,14 @@
           {/if}
           <div class="guide-block" style="margin-top:.75rem">
             <h4>Résumé des files et topics</h4>
-            {#if brokerQueues.length || brokerTopics.length}
-              <div class="grid cols-2">
+            {#if brokerQueues.length || brokerTopics.length || brokerAddresses.length}
+              <div class="grid cols-3">
                 {#if brokerQueues.length}
                   <div>
                     <div class="small muted">Files</div>
                     <div class="stack" style="gap:4px">
-                      {#each brokerQueues as queue (queue.name)}
-                        <CopyValue value={queue.name} label="File" />
+                      {#each brokerQueues as queue (queue)}
+                        <CopyValue value={String(queue)} label="File" />
                       {/each}
                     </div>
                   </div>
@@ -199,8 +203,18 @@
                   <div>
                     <div class="small muted">Topics</div>
                     <div class="stack" style="gap:4px">
-                      {#each brokerTopics as topic (topic.name)}
-                        <CopyValue value={topic.name} label="Topic" />
+                      {#each brokerTopics as topic (topic)}
+                        <CopyValue value={String(topic)} label="Topic" />
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
+                {#if brokerAddresses.length}
+                  <div>
+                    <div class="small muted">Adresses</div>
+                    <div class="stack" style="gap:4px">
+                      {#each brokerAddresses as address (address)}
+                        <CopyValue value={String(address)} label="Adresse" />
                       {/each}
                     </div>
                   </div>
