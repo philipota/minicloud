@@ -134,6 +134,32 @@ func TestRuntimeFromEnvHonorsConfiguredAdapters(t *testing.T) {
 	}
 }
 
+func TestRuntimeFromEnvVPNDefaultsDNSWhenUnset(t *testing.T) {
+	clearSharedServiceEnv(t)
+	keyPair, err := GenerateWireGuardKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_VPN_BACKEND_URL", "https://vpn.example.test")
+	t.Setenv("MINICLOUD_VPN_ENDPOINT", "vpn.example.test:51820")
+	t.Setenv("MINICLOUD_VPN_SERVER_PUBLIC_KEY", keyPair.PublicKey)
+	rt, err := RuntimeFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, ok := rt.Adapter(ServiceVPN)
+	if !ok {
+		t.Fatal("vpn adapter missing")
+	}
+	vpnAdapter, ok := adapter.(*VPNAdapter)
+	if !ok {
+		t.Fatalf("unexpected vpn adapter type %T", adapter)
+	}
+	if got := strings.Join(vpnAdapter.dns, ", "); got != "1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16" {
+		t.Fatalf("default env vpn dns=%q", got)
+	}
+}
+
 func TestRuntimeFromEnvReturnsConfigurationErrors(t *testing.T) {
 	clearSharedServiceEnv(t)
 	t.Setenv("MINICLOUD_MEET_DOMAIN", "meet.example.test")

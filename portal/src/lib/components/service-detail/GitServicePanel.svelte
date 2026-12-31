@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { serviceAccessLabel } from "../../serviceAccess";
   let { ctrl, service, endpoint = "" }: { ctrl: any; service: any; endpoint?: string } = $props();
   const app = $derived(ctrl.app);
   const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === service?.id));
@@ -14,7 +15,7 @@
     <p class="small muted">Les comptes, groupes effectifs et rôles Git sont synchronisés depuis MiniCloud Identity par le job <code>directory-sync-shared</code>.</p>
     {#if selectedAccess?.canUse && targetEndpoint}
       <div class="row">
-        <a class="btn btn-primary" href={targetEndpoint} target="_blank" rel="noopener noreferrer">Ouvrir Git</a>
+        <a class="btn btn-primary" href={targetEndpoint} target="_blank" rel="noopener noreferrer">{serviceAccessLabel("git")}</a>
       </div>
     {:else if !selectedAccess?.canUse}
       <p class="small muted">Permission <code>shared/git/use</code> requise.</p>

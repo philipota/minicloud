@@ -8,9 +8,9 @@ exposés par :
 GET /api/v1/tenants/{tenantUid}/shared-services/access
 ```
 
-avec les booléens `canUse` (chat/drive), `canCreate` (meet), `canConnect` et
-`canManageOwn` (VPN). Le portail et la CLI (`minicloudctl platform access`) affichent ces
-droits.
+avec les booléens `canUse` (`chat`, `drive`, `git`, `gotify`, `ntfy`, `dbstudio`,
+`broker`), `canCreate` (`meet`), `canConnect` et `canManageOwn` (`vpn`). Le
+portail et la CLI (`minicloudctl platform access`) affichent ces droits.
 
 ## Configuration, statut et resynchronisation
 
@@ -19,7 +19,7 @@ modifier/resynchroniser, audit `shared.services.config.update` / `shared.service
 
 - `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/config`
 - `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/{service}/config`
-  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`)
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`, `broker`)
 - `POST /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts/resync`
   (alias enregistrés : `.../accounts/reconcile`, `.../resync`, `.../reconcile`)
 - `POST /api/v1/tenants/{tenantUid}/shared-services/resync` (tous les services)
@@ -95,10 +95,10 @@ Limites honnêtes :
   `directory-sync-shared`) et la resynchronisation réconcilie les comptes
   existants.
 
-## Comptes automatiques (Chat, Meet, Drive, VPN, Notify fédéré)
+## Comptes automatiques (Chat, Meet, Drive, VPN, Git, Notify fédéré, Message Broker)
 
 - Endpoint : `GET /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts`
-  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`).
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`, `broker`).
 - La liste est en lecture seule et ne contient jamais de secret ni de clé privée.
 - Permission : `settings/read` pour lister le registre ; les droits d'usage par service
   restent contrôlés par les actions `shared/*`.
@@ -520,7 +520,83 @@ enregistre le handler `directory-sync-shared` :
 - Backend interne : Sync-in (adaptateur injectable ou `MINICLOUD_DRIVE_*`).
 - Permission RBAC : `shared/drive/use`.
 - Les ressources `storage/drive` restent disponibles pour les drives dédiés.
+- Le service et les ressources publiques utilisent l'identifiant et l'hôte
+  `drive` (`https://drive.<host-public-url>`, `drive.<domain>`) : aucun ancien
+  alias d'hôte `files` n'est conservé.
 
+## MiniCloud Message Broker (console Artemis)
+
+Le service plateforme `broker` est nommé **MiniCloud Message Broker** dans le
+portail et l'API (`GET /api/v1/platform/services`). Il expose la console web
+ActiveMQ Artemis adossée à la ressource `messaging/broker` du tenant, sans
+provisionnement automatique de ressource ni de courtier :
+
+- **Endpoint console** : `https://broker.<host-public-url>` par défaut, résolu
+  depuis la ressource `messaging/broker` du tenant (`endpointSource = "resource"`).
+  Le champ `spec.consoleHost` expose la console sur un hôte dédié
+  (`consoleHost = "broker.<domain>"`) tandis que `spec.host` reste dédié au
+  MQTT TLS (`mqtts://<host>:8883`) et au MQTT over WebSocket TLS
+  (`wss://<host>/mqtt`). Les règles edge/ingress sont générées pour les deux
+  hôtes. `consoleHost` doit être un hôte distinct de `host`, possédé par le
+  tenant et non réservé à la plateforme (contrôles d'admission identiques à
+  `host`, y compris unicité globale contre les `host` et `consoleHost` des
+  autres ressources). Sans `consoleHost`, `spec.host` reste sur le port MQTT
+  (le MQTT/WSS existant continue de fonctionner) et la console n'est pas
+  publiée publiquement : `consoleUrl` n'est pas émis et le service reste sans
+  endpoint résolu.
+- **Disponibilité** : le service n'est disponible que si le tenant possède une
+  ressource `messaging/broker` exploitable (`provisioningState = Succeeded`).
+  Les ressources absentes, en attente, en suppression ou en échec ne sont pas
+  considérées ; une ressource ambiguë est refusée. Sans ressource exploitable,
+  `GET .../broker/me` renvoie `200` avec `available: false` et
+  `status: "Unavailable"`, tandis que la révélation et la rotation renvoient
+  `503 shared_service_unavailable`. Aucun compte console n'est créé dans ce cas.
+- **Comptes par utilisateur** : comme Chat/Meet/Drive, un compte console
+  Artemis est auto-provisionné par utilisateur MiniCloud actif (username
+  déterministe `mc-<hash>`, isolé par tenant) via `directory-sync-shared`, avec
+  désactivation/suppression synchronisées. Le compte est réservé aux principaux
+  `user` actifs disposant de `shared/broker/use` (rôles intégrés
+  `owner`/`contributor`/`operator` ou rôle personnalisé).
+- **API self-service** (jamais de mot de passe dans `me` ni dans `accounts`) :
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/me` : `username`,
+    `status`, `available`, `hasPassword`, `endpoint`, sans secret ;
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/credential` :
+    révèle le mot de passe courant du compte utilisateur (`Cache-Control:
+    no-store`, audit `shared.broker.credential.reveal`). Le mot de passe stocké
+    reste révélable à la demande jusqu'à une rotation explicite ;
+  - `POST /api/v1/tenants/{tenantUid}/shared-services/broker/application-password`
+    (alias du générique `POST .../shared-services/{service}/application-password`) :
+    génère un nouveau mot de passe aléatoire, l'applique immédiatement au
+    compte Artemis et l'invalide pour l'ancien mot de passe (`Cache-Control:
+    no-store`, audit `shared.broker.credential.rotate`) ;
+  - `GET .../shared-services/broker/accounts` : registre en lecture seule sans
+    champ ni valeur de mot de passe.
+- **Sécurité** : le mot de passe est chiffré AES-GCM dans le coffre sous
+  `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password`,
+  jamais journalisé, audité en clair, persisté dans `sessionStorage` ni exposé
+  dans les listes. Les opérations de révélation/rotation et de synchronisation
+  d'un même compte sont sérialisées par verrou par compte. La rotation persiste
+  la nouvelle valeur avant la mutation Artemis et rétablit l'ancienne valeur
+  stockée si le backend échoue ; les erreurs provider/backend sont expurgées.
+  Les jetons de service principal ne peuvent pas gérer de compte console
+  personnel (`403`).
+- **Portail** : panneau **MiniCloud Message Broker / Console Artemis** dans
+  `/platform/services?service=broker`, bouton **Ouvrir MiniCloud Message
+  Broker**, état du compte, révélation/rotation via `SecretReveal`, effacement
+  au changement de route/tenant/déconnexion.
+- **Runtime (`artemis user`)** : les comptes console sont créés/réinitialisés et
+  supprimés dans le magasin de sécurité Artemis via son CLI de gestion
+  (`./bin/artemis user add|reset|rm`). Le mot de passe est transmis par
+  variable d'environnement/stdin puis écrit dans un fichier d'arguments privé
+  éphémère à l'intérieur du conteneur, jamais dans l'argv du processus hôte ni
+  dans les erreurs. Après un redémarrage du courtier, le job
+  `directory-sync-shared` recrée les comptes des utilisateurs actifs avec leur
+  mot de passe chiffré. Exemple homelab : ressource `broker` publique avec
+  `exposure = "public"`, `host = "mqtt.<domain>"`,
+  `consoleHost = "broker.<domain>"`, et enregistrements DNS `mqtt` et
+  `broker`.
+
+## MiniCloud VPN self-service
 ## MiniCloud VPN self-service
 
 - Service partagé WireGuard ; permission RBAC : `shared/vpn/connect`.
@@ -550,6 +626,16 @@ enregistre le handler `directory-sync-shared` :
   `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS`,
   `MINICLOUD_VPN_KEEPALIVE` et `MINICLOUD_VPN_BEARER_TOKEN`. Sans configuration, les
   routes peers répondent `503 shared_service_unavailable`.
+- DNS VPN par défaut : `1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16` (ordre exact,
+  résolveurs filtrants). Quand `MINICLOUD_VPN_DNS` (ou `DNS` de `VPNConfig`) est vide,
+  l'adaptateur utilise cette liste dans la ligne `DNS = ...` des nouvelles
+  configurations WireGuard ; une valeur explicite la remplace intégralement.
+  Le changement ne s'applique qu'aux configurations générées lors de la création
+  d'un pair : la configuration persistée d'un pair existant (relue par
+  `GET .../shared-services/vpn/peers/{peer}/config`) conserve les anciens DNS.
+  Pour appliquer ces DNS à un pair existant, il faut le révoquer puis le recréer
+  (ou modifier manuellement la ligne `DNS` de son fichier `.conf`) et réimporter
+  la configuration dans le client WireGuard.
 - Mode backend embarqué (recommandé pour une installation complète) :
   `MINICLOUD_VPN_EMBEDDED=true` déploie le backend comme un pod MiniCloud
   standard géré par le runtime local, aux noms lisibles par l'ops :
@@ -564,9 +650,10 @@ enregistre le handler `directory-sync-shared` :
   (`NoTLS`) et l'API interne n'écoute que sur `127.0.0.1:18090` en TLS CA
   MiniCloud via le sidecar TLS ; le jeton Bearer est généré et stocké chiffré
   dans le coffre de secrets de la plateforme. `MINICLOUD_VPN_ENDPOINT`,
-  `MINICLOUD_VPN_SERVER_PUBLIC_KEY`, `MINICLOUD_VPN_DNS`,
-  `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS` et
-  `MINICLOUD_VPN_KEEPALIVE` restent requis. En cas de changement d'UUID,
+  `MINICLOUD_VPN_SERVER_PUBLIC_KEY`, `MINICLOUD_VPN_ALLOWED_IPS`,
+  `MINICLOUD_VPN_MAX_PEERS` et `MINICLOUD_VPN_KEEPALIVE` restent requis ;
+  `MINICLOUD_VPN_DNS` est optionnel et vaut par défaut
+  `1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16`. En cas de changement d'UUID,
   l'ancien pod est supprimé via le runtime ; un pod inchangé déjà actif n'est
   pas redéployé. Le mode externe `MINICLOUD_VPN_BACKEND_URL` reste compatible
   lorsque `MINICLOUD_VPN_EMBEDDED` n'est pas activé.
@@ -592,7 +679,7 @@ enregistre le handler `directory-sync-shared` :
 
 ## Secrets hôtes et projection
 
-Les secrets des backends partagés (Gotify/ntfy/Chat/Meet/VPN) ne sont jamais
+Les secrets des backends partagés (Gotify/ntfy/Chat/Meet/VPN/Git/Message Broker) ne sont jamais
 écrits dans `bootstrap.json`, les logs ni l'audit. Les valeurs d'hôte statiques
 (S3/Blob `MINICLOUD_S3_*`, DDNS/OVH, DSN base) acceptent un fichier `_FILE`
 (`0600`) et/ou une référence KeyVault explicite (`*_SECRET` ou
@@ -611,6 +698,10 @@ Actions RBAC spécifiques au scope tenant :
 - `shared/meet/create`
 - `shared/drive/use`
 - `shared/vpn/connect`
+- `shared/git/use`
+- `shared/notify/use`
+- `shared/dbstudio/use`
+- `shared/broker/use`
 
 Elles sont accordées aux rôles intégrés `owner`/`contributor`/`operator` et peuvent être
 attribuées sélectivement via un rôle personnalisé ou un groupe.

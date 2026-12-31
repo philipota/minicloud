@@ -99,7 +99,7 @@ resource "minicloud_application" "drive" {
   name          = "drive"
   public        = false
   trusted       = true
-  redirect_uris = ["https://files.${var.domain}/user/oauth2/minicloud/callback"]
+  redirect_uris = ["https://drive.${var.domain}/api/auth/oidc/callback"]
   scopes        = ["openid", "profile", "email", "groups"]
 }
 
@@ -290,11 +290,31 @@ resource "minicloud_dns_record" "git" {
   ttl            = 300
 }
 
-resource "minicloud_dns_record" "files" {
+resource "minicloud_dns_record" "drive" {
   project        = minicloud_project.homelab.name
   resource_group = minicloud_resource_group.data.name
   zone           = minicloud_resource.dns.name
-  name           = "files"
+  name           = "drive"
+  type           = "A"
+  value          = var.public_ip
+  ttl            = 300
+}
+
+resource "minicloud_dns_record" "mqtt" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.data.name
+  zone           = minicloud_resource.dns.name
+  name           = "mqtt"
+  type           = "A"
+  value          = var.public_ip
+  ttl            = 300
+}
+
+resource "minicloud_dns_record" "broker" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.data.name
+  zone           = minicloud_resource.dns.name
+  name           = "broker"
   type           = "A"
   value          = var.public_ip
   ttl            = 300
@@ -392,16 +412,16 @@ resource "minicloud_resource" "drive" {
   resource_group = minicloud_resource_group.apps.name
   provider_type  = "storage"
   type           = "drive"
-  name           = "files"
+  name           = "drive"
   plan           = "small"
   spec = jsonencode({
     image     = var.drive_image
     version   = var.drive_version
     storageGb = 20
     exposure  = "public"
-    host      = "files.${var.domain}"
+    host      = "drive.${var.domain}"
     vault     = minicloud_resource.keyvault.name
-    drive     = { name = "files", quotaGb = 20 }
+    drive     = { name = "drive", quotaGb = 20 }
     admin = {
       username       = "root"
       email          = var.admin_email
@@ -453,12 +473,15 @@ resource "minicloud_resource" "broker" {
   name           = "broker"
   plan           = "small"
   spec = jsonencode({
-    image     = var.messaging_image
-    version   = var.messaging_version
-    storageGb = 10
-    exposure  = "private"
-    tls       = true
-    vault     = minicloud_resource.keyvault.name
+    image       = var.messaging_image
+    version     = var.messaging_version
+    storageGb   = 10
+    exposure    = "public"
+    host        = "mqtt.${var.domain}"
+    consoleHost = "broker.${var.domain}"
+    edge        = { profile = "streaming" }
+    tls         = true
+    vault       = minicloud_resource.keyvault.name
     users = [{
       name           = "app"
       passwordSecret = "messaging-app-password"

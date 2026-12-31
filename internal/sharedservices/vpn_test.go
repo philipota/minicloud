@@ -412,6 +412,84 @@ func TestVPNCreatePeerPersonalConfigAndNoSecretLeak(t *testing.T) {
 	}
 }
 
+func TestVPNDefaultDNSAndExplicitOverride(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	backend, srv := newFakeVPNBackend(t)
+	owner := VPNOwner{TenantUID: "t1", PrincipalUID: "u1"}
+	base := VPNConfig{
+		HTTP:            HTTPOptions{BaseURL: srv.URL},
+		Endpoint:        "vpn.example.test:51820",
+		ServerPublicKey: testVPNServerKey(t),
+		Clock:           func() time.Time { return now },
+	}
+	wantDefault := "DNS = 1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16"
+
+	defaultAdapter, err := NewVPNAdapter(base)
+	if err != nil {
+		t.Fatalf("default adapter: %v", err)
+	}
+	if got := strings.Join(defaultAdapter.dns, ", "); got != "1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16" {
+		t.Fatalf("default adapter dns=%q", got)
+	}
+	defaultAdapter.dns[0] = "198.51.100.1"
+	if DefaultVPNDNS[0] != "1.1.1.3" {
+		t.Fatalf("DefaultVPNDNS mutated through adapter: %v", DefaultVPNDNS)
+	}
+	defaultAdapter.dns[0] = "1.1.1.3"
+	defaultPeer, err := defaultAdapter.CreatePeer(context.Background(), owner, PeerRequest{Name: "default"})
+	if err != nil {
+		t.Fatalf("create default peer: %v", err)
+	}
+	if !strings.Contains(defaultPeer.WireGuardConfig(), "\n"+wantDefault+"\n") {
+		t.Fatalf("default config missing %q:\n%s", wantDefault, defaultPeer.WireGuardConfig())
+	}
+
+	override := base
+	override.DNS = []string{"10.66.0.1", "1.1.1.1"}
+	overrideAdapter, err := NewVPNAdapter(override)
+	if err != nil {
+		t.Fatalf("override adapter: %v", err)
+	}
+	overridePeer, err := overrideAdapter.CreatePeer(context.Background(), owner, PeerRequest{Name: "override"})
+	if err != nil {
+		t.Fatalf("create override peer: %v", err)
+	}
+	overrideConfig := overridePeer.WireGuardConfig()
+	if !strings.Contains(overrideConfig, "\nDNS = 10.66.0.1, 1.1.1.1\n") {
+		t.Fatalf("override config missing explicit DNS:\n%s", overrideConfig)
+	}
+	if strings.Contains(overrideConfig, "1.1.1.3") || strings.Contains(overrideConfig, "94.140.14.15") {
+		t.Fatalf("override config contains default DNS:\n%s", overrideConfig)
+	}
+	backend.mu.Lock()
+	postCount := len(backend.postBody)
+	backend.mu.Unlock()
+	if postCount != 2 {
+		t.Fatalf("POST count=%d", postCount)
+	}
+}
+
+func TestNormalizeVPNDNS(t *testing.T) {
+	normalized, err := normalizeDNS(DefaultVPNDNS)
+	if err != nil {
+		t.Fatalf("normalize DefaultVPNDNS: %v", err)
+	}
+	if strings.Join(normalized, ", ") != "1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16" {
+		t.Fatalf("normalized default DNS=%v", normalized)
+	}
+	normalized[0] = "198.51.100.1"
+	if DefaultVPNDNS[0] != "1.1.1.3" {
+		t.Fatalf("normalizeDNS aliased DefaultVPNDNS: %v", DefaultVPNDNS)
+	}
+	override, err := normalizeDNS([]string{" 10.66.0.1 ", "dns.example.test"})
+	if err != nil {
+		t.Fatalf("normalize override: %v", err)
+	}
+	if strings.Join(override, ", ") != "10.66.0.1, dns.example.test" {
+		t.Fatalf("normalized override=%v", override)
+	}
+}
+
 func TestVPNQuotaAndLifecycle(t *testing.T) {
 	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	backend, srv := newFakeVPNBackend(t)

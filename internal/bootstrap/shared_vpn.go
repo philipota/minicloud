@@ -9,18 +9,20 @@ import (
 
 	"github.com/philipota/minicloud/internal/chatbackend"
 	"github.com/philipota/minicloud/internal/meetbackend"
+	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/server"
 	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/vpnbackend"
 )
 
 func openSharedServicesRuntime(ctx context.Context, stateDir string, runtime cloudruntime.Runtime, secrets vpnbackend.PlatformSecretStore) (*sharedservices.Runtime, error) {
-	return openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, runtime, secrets, nil, "", "")
+	return openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, runtime, secrets, nil, nil, "", "")
 }
 
 func openSharedServicesRuntimeWithStore(ctx context.Context, stateDir string, runtime cloudruntime.Runtime, secrets vpnbackend.PlatformSecretStore, st *store.Store) (*sharedservices.Runtime, error) {
-	return openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, runtime, secrets, st, "", "")
+	return openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, runtime, secrets, st, nil, "", "")
 }
 
 // openSharedServicesRuntimeWithConfig wires the shared-service adapters and
@@ -28,10 +30,10 @@ func openSharedServicesRuntimeWithStore(ctx context.Context, stateDir string, ru
 // and publicIP come from the bootstrap configuration and are used to derive
 // the public Meet URL and JVB advertised address when env overrides are absent.
 func openSharedServicesRuntimeWithConfig(ctx context.Context, stateDir string, runtime cloudruntime.Runtime, secrets vpnbackend.PlatformSecretStore, platformURL, publicIP string) (*sharedservices.Runtime, error) {
-	return openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, runtime, secrets, nil, platformURL, publicIP)
+	return openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, runtime, secrets, nil, nil, platformURL, publicIP)
 }
 
-func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir string, runtime cloudruntime.Runtime, secrets vpnbackend.PlatformSecretStore, st *store.Store, platformURL, publicIP string) (*sharedservices.Runtime, error) {
+func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir string, runtime cloudruntime.Runtime, secrets vpnbackend.PlatformSecretStore, st *store.Store, rsvc *resources.Service, platformURL, publicIP string) (*sharedservices.Runtime, error) {
 	cfg := sharedservices.RuntimeConfigFromEnv()
 	var vpnMgr *vpnbackend.PlatformManager
 	var meetMgr *meetbackend.PlatformManager
@@ -149,6 +151,9 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 	rt, err := sharedservices.NewRuntime(cfg)
 	if err != nil {
 		return nil, err
+	}
+	if st != nil && rsvc != nil && secrets != nil {
+		server.AttachBrokerSharedService(rt, rsvc, st, secrets)
 	}
 	if len(rt.ServiceIDs()) == 0 {
 		return nil, nil

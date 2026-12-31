@@ -1,6 +1,7 @@
 <script lang="ts">
   import SecretReveal from "../SecretReveal.svelte";
   import { formatChatCredentialCopy, formatSnikketAndroidInstructions, normalizeChatCredential } from "../../platformSurfaces";
+  import { serviceAccessLabel } from "../../serviceAccess";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -33,7 +34,7 @@
     {:else}
       {#if chatSsoHref}
         <div class="row" style="margin:.5rem 0">
-          <a class="btn btn-primary" href={chatSsoHref} target="_blank" rel="noopener noreferrer">Ouvrir MiniCloud Chat (SSO)</a>
+          <a class="btn btn-primary" href={chatSsoHref} target="_blank" rel="noopener noreferrer">{serviceAccessLabel("chat")}</a>
         </div>
       {/if}
       <p class="small muted">Connexion MiniCloud Identity (SSO) ou mot de passe applicatif pour les clients XMPP. Générez un mot de passe applicatif à usage unique pour vous connecter au portail MiniCloud Chat ou à l'application Snikket Android (TLS direct port 5223).</p>

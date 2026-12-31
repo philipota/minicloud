@@ -246,7 +246,8 @@ Documentation complète : [docs/](README.md)
   `notify/gotify`) restent résolus comme alias cachés pour compatibilité.
 - **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mariadb`),
   MiniCloud Cache (`cache/valkey`, `cache/memcached`), MiniCloud Object Storage (`storage/object`), MiniCloud Messaging (`messaging/broker`, backend
-  ActiveMQ Artemis), MiniCloud Drive (`storage/drive`, backend Sync-in),
+  ActiveMQ Artemis), MiniCloud Drive (`storage/drive`, backend Sync-in, host public
+  `drive.<domain>` sans ancien alias `files`),
   MiniCloud Git (`dev/git`, backend Forgejo), MiniCloud Container App
   (`compute/container-app`), MiniDNS (`network/dns-zone`, natif sans
   conteneur, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV) ; serveur DNS
@@ -262,6 +263,22 @@ Documentation complète : [docs/](README.md)
   SQL/S3/Messaging/Drive/Git restent derrière les contrats de service, couverts
   par les tests de conformité (`providers/contracts.go`,
   `providers/conformance_test.go`).
+- **MiniCloud Message Broker** (`shared/broker/use`) : service plateforme
+  `broker` exposant la console web ActiveMQ Artemis sur `broker.<domain>`
+  (`https://broker.<host-public-url>`, résolu depuis la ressource
+  `messaging/broker` du tenant ; `spec.consoleHost` (distinct, validé à
+  l'admission et globalement unique) expose l'hôte console séparé du host MQTT
+  `spec.host`). Aucun provisioning automatique : sans ressource
+  `messaging/broker` exploitable, le service est `available: false` et les
+  opérations de révélation/rotation répondent `503`. Des comptes console
+  Artemis sont auto-provisionnés par utilisateur actif (cycle de vie
+  `directory-sync-shared`, comptes par utilisateur comme Chat/Meet/Drive),
+  avec mot de passe chiffré AES-GCM (`secret://shared-services/broker/accounts/...`),
+  révélé à la demande et rotatable via `SecretReveal`, sans jamais apparaître
+  dans les listes, l'audit, les logs ou les erreurs. Les opérations par compte
+  sont sérialisées et les erreurs backend sont expurgées. La console utilise
+  un login propre ; les jetons de service principal n'ont pas accès à ces
+  comptes personnels.
 - **MiniCloud Database Studio** (`shared/dbstudio/use` + `databases/read`) :
   service déployé par MiniCloud via la ressource managée `dbstudio/studio`
   (LibreDB Studio 2.5.0) et une base PostgreSQL de gouvernance `sql/postgresql`

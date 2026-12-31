@@ -119,6 +119,36 @@ func TestRoutesFromStoreAddsInternalRoutesWithoutBreakingPublic(t *testing.T) {
 	}
 }
 
+func TestRoutesFromStoreRoutesBrokerConsolePort(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:" + t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ten, proj, grp := "t1", "p1", "g1"
+	_ = st.CreateTenant(ctx, domain.Tenant{UID: ten, Name: "acme"})
+	_ = st.CreateProject(ctx, domain.Project{UID: proj, TenantUID: ten, Name: "prod"})
+	_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: grp, ProjectUID: proj, Name: "apps"})
+	res := domain.Resource{UID: "u-broker", ID: "acme/prod/apps/messaging/broker/broker", Name: "broker", Provider: "messaging", Type: "broker", APIVersion: "v1", Tenant: "acme", TenantUID: ten, Project: "prod", ProjectUID: proj, ResourceGroup: "apps", GroupUID: grp, Location: "local", Plan: "small", Spec: json.RawMessage(`{"exposure":"public","host":"broker.acme.example","tls":true}`), Outputs: map[string]any{"host": "127.0.0.1", "port": float64(16000), "consolePort": float64(16001), "internalUrl": "https://broker.prod.acme.home.lab:16001"}}
+	if err := st.CreateResource(ctx, res); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := RoutesFromStore(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := routes["broker.acme.example"]; got != "https://127.0.0.1:16000" {
+		t.Fatalf("single-host broker must keep its host on the MQTT port, got %q (all=%v)", got, routes)
+	}
+	if _, exists := routes["console.acme.example"]; exists {
+		t.Fatalf("unexpected console route without consoleHost: %v", routes)
+	}
+}
+
 func TestRoutesFromStoreSkipsDuplicateHostInsteadOfStallingAllRoutes(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open("file:" + t.TempDir() + "/s.db")
@@ -149,5 +179,37 @@ func TestRoutesFromStoreSkipsDuplicateHostInsteadOfStallingAllRoutes(t *testing.
 	}
 	if routes["ok.example.test"] != "127.0.0.1:8081" || routes["dup.example.test"] == "" {
 		t.Fatalf("valid routes missing: %v", routes)
+	}
+}
+
+func TestRoutesFromStoreRoutesBrokerConsoleHostSeparately(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:" + t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ten, proj, grp := "t1", "p1", "g1"
+	_ = st.CreateTenant(ctx, domain.Tenant{UID: ten, Name: "acme"})
+	_ = st.CreateProject(ctx, domain.Project{UID: proj, TenantUID: ten, Name: "prod"})
+	_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: grp, ProjectUID: proj, Name: "apps"})
+	res := domain.Resource{UID: "u-broker", ID: "acme/prod/apps/messaging/broker/broker", Name: "broker", Provider: "messaging", Type: "broker", APIVersion: "v1", Tenant: "acme", TenantUID: ten, Project: "prod", ProjectUID: proj, ResourceGroup: "apps", GroupUID: grp, Location: "local", Plan: "small",
+		Spec:    json.RawMessage(`{"exposure":"public","host":"mqtt.acme.example","consoleHost":"broker.acme.example","tls":true}`),
+		Outputs: map[string]any{"host": "127.0.0.1", "port": float64(16000), "consolePort": float64(16001), "internalUrl": "https://broker.prod.acme.home.lab:16000"}}
+	if err := st.CreateResource(ctx, res); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := RoutesFromStore(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := routes["mqtt.acme.example"]; got != "https://127.0.0.1:16000" {
+		t.Fatalf("broker MQTT host must stay on the MQTT port, got %q (all=%v)", got, routes)
+	}
+	if got := routes["broker.acme.example"]; got != "https://127.0.0.1:16001" {
+		t.Fatalf("broker console host must route to the console port, got %q (all=%v)", got, routes)
 	}
 }

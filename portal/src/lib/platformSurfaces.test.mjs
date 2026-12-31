@@ -10,6 +10,7 @@ import {
   formatSnikketAndroidInstructions,
   formatChatCredentialCopy,
   describeChatCredentialError,
+  describeBrokerCredentialError,
   describeNotifyError,
   notifyOneTimeSecret,
   sanitizeNotifyTokens,
@@ -211,6 +212,9 @@ test("Chat and Notify error messages handle key statuses", () => {
   assert.match(describeChatCredentialError({ status: 403 }), /shared\/chat\/use/);
   assert.match(describeChatCredentialError({ status: 404 }), /Compte Chat introuvable/);
   assert.match(describeChatCredentialError({ status: 503 }), /indisponible/);
+  assert.match(describeBrokerCredentialError({ status: 403 }), /shared\/broker\/use/);
+  assert.match(describeBrokerCredentialError({ status: 503, code: "shared_service_unavailable" }), /messaging\/broker/);
+  assert.match(describeBrokerCredentialError({ status: 502, code: "upstream_error" }), /Artemis/);
   assert.match(describeNotifyError({ status: 409, code: "token_limit" }), /Limite de 20 jetons/);
   assert.match(describeNotifyError({ status: 403 }), /shared\/notify\/use/);
   assert.match(describeNotifyError({ status: 429 }), /Quota/);
@@ -248,9 +252,10 @@ test("Portal shared services and new surfaces are wired", () => {
     "./components/service-detail/WireGuardConfigPanel.svelte",
     "./components/service-detail/DbStudioPanel.svelte",
     "./components/service-detail/GitServicePanel.svelte",
+    "./components/service-detail/MessageBrokerPanel.svelte",
   ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
-  assert.ok(portal.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];'));
-  assert.ok(services.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];'));
+  assert.ok(portal.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio", "broker"];'));
+  assert.ok(services.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio", "broker"];'));
   for (const marker of [
     "/shared-services/chat/credential",
     "/notify/inbox",
@@ -266,6 +271,13 @@ test("Portal shared services and new surfaces are wired", () => {
     "extractNotifyTokenList",
     "api.patch(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`",
     "clearPlatformSecrets",
+    "/shared-services/broker/me",
+    "/shared-services/broker/credential",
+    "/shared-services/broker/application-password",
+    "revealBrokerCredential",
+    "rotateBrokerPassword",
+    "clearBrokerCredential",
+    "describeBrokerCredentialError",
   ]) {
     assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
   }
@@ -286,8 +298,52 @@ test("Portal shared services and new surfaces are wired", () => {
     "meetingEditExpiryEdited",
     "buildMeetEditDraft",
     "updateSharedMeeting",
+    "Ouvrir MiniCloud Message Broker",
+    "Console Artemis",
+    "shared/broker/use",
+    "brokerCredential",
+    "clearBrokerCredential",
   ]) {
     assert.ok(services.includes(marker), `PlatformServicesScreen.svelte missing ${marker}`);
   }
   assert.ok(services.includes('actions.clearPlatformSecrets') && services.includes('onMount'), "one-time secrets must be cleared on service change/unmount");
+});
+
+
+test("Message Broker panel exposes one-time Artemis credentials and rotation via SecretReveal", () => {
+  const panel = readFileSync(new URL("./components/service-detail/MessageBrokerPanel.svelte", import.meta.url), "utf8");
+  for (const marker of [
+    'selectedId === "broker"',
+    "loadBrokerMe",
+    "revealBrokerCredential",
+    "rotateBrokerPassword",
+    "clearBrokerCredential",
+    "SecretReveal",
+    "Ouvrir MiniCloud Message Broker",
+    "Rotationner le mot de passe",
+    "shared/broker/use",
+    "messaging/broker",
+    "brokerCredential.password",
+    'target="_blank"',
+    'rel="noopener noreferrer"',
+  ]) {
+    assert.ok(panel.includes(marker), `MessageBrokerPanel missing ${marker}`);
+  }
+  const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
+  const secretBlock = portal.slice(portal.indexOf("function clearOneTimePlatformSecrets()"), portal.indexOf("function invalidateOneTimePlatformSecrets()"));
+  assert.ok(secretBlock.includes("app.brokerCredential = null"), "broker credential must be cleared with one-time platform secrets");
+  const clearBlock = portal.slice(portal.indexOf("clearBrokerCredential()"), portal.indexOf("async loadBrokerMe("));
+  assert.ok(clearBlock.includes("app.brokerCredentialError = \"\"") && clearBlock.includes("app.brokerCredentialLoading = false") && clearBlock.includes("app.brokerMeLoading = false"), "clearing broker credential must reset error/loading state");
+  const oneTimeBlock = portal.slice(portal.indexOf("function clearOneTimePlatformSecrets()"), portal.indexOf("function invalidateOneTimePlatformSecrets()"));
+  assert.ok(oneTimeBlock.includes("app.brokerMeLoading = false"), "clearing one-time platform secrets must reset broker /me loading");
+  const loadMeBlock = portal.slice(portal.indexOf("async loadBrokerMe("), portal.indexOf("async revealBrokerCredential()"));
+  assert.ok(loadMeBlock.includes("captureSecretRequest(\"broker\")") && loadMeBlock.includes("secretRequestGuard.applyIfCurrent"), "broker /me must use the stale-response scope guard");
+  const purgeBlock = portal.slice(portal.indexOf("function purgeSecrets()"), portal.indexOf("function resetSessionState("));
+  assert.ok(purgeBlock.includes("app.brokerMe = null") && purgeBlock.includes("app.brokerMeLoading = false"), "tenant/route purge must clear broker /me metadata");
+  const revealBlock = portal.slice(portal.indexOf("async revealBrokerCredential()"), portal.indexOf("async rotateBrokerPassword()"));
+  assert.ok(revealBlock.includes("captureSecretRequest(\"broker\")") && revealBlock.includes("secretRequestGuard.applyIfCurrent"), "broker reveal must use the stale-response scope guard");
+  assert.ok(revealBlock.includes("hasPassword: true"), "broker reveal must update hasPassword after generating the password");
+  const rotateBlock = portal.slice(portal.indexOf("async rotateBrokerPassword()"), portal.indexOf("async loadSharedConfigs()"));
+  assert.ok(rotateBlock.includes("captureSecretRequest(\"broker\")") && rotateBlock.includes("secretRequestGuard.applyIfCurrent"), "broker rotation must use the stale-response scope guard");
+  assert.ok(!/sessionStorage\.(setItem|getItem)\([^)]*brokerCredential/.test(portal), "broker credential must never be persisted in sessionStorage");
 });

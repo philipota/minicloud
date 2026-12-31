@@ -69,9 +69,10 @@ func RoutesFromStoreWithProfiles(ctx context.Context, st *store.Store) (map[stri
 	routes := map[string]RouteConfig{}
 	for _, r := range items {
 		var spec struct {
-			Exposure string          `json:"exposure"`
-			Host     string          `json:"host"`
-			Edge     json.RawMessage `json:"edge"`
+			Exposure    string          `json:"exposure"`
+			Host        string          `json:"host"`
+			ConsoleHost string          `json:"consoleHost"`
+			Edge        json.RawMessage `json:"edge"`
 		}
 		_ = json.Unmarshal(r.Spec, &spec)
 		targetHost := "127.0.0.1"
@@ -87,9 +88,31 @@ func RoutesFromStoreWithProfiles(ctx context.Context, st *store.Store) (map[stri
 						// duplicates at resource creation/update.
 						continue
 					}
+					profile := resourceRouteProfile(spec.Edge, r.Provider, r.Type, r.Name)
+					target := port
+					consoleHost := ""
+					if strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
+						consolePort := outputPort(r.Outputs["consolePort"])
+						if normalized, cerr := normalizeHost(spec.ConsoleHost); cerr == nil && normalized != "" && normalized != host && consolePort > 0 {
+							// The public host stays on the MQTT acceptor (MQTT over
+							// WebSocket) and the Artemis web console is served on its
+							// dedicated consoleHost. Without consoleHost the console
+							// is not exposed publicly; existing MQTT/WSS contracts
+							// remain intact.
+							consoleHost = normalized
+						}
+					}
 					routes[host] = RouteConfig{
-						Target:  outputTarget(r.Outputs, targetHost, port),
-						Profile: resourceRouteProfile(spec.Edge, r.Provider, r.Type, r.Name),
+						Target:  outputTarget(r.Outputs, targetHost, target),
+						Profile: profile,
+					}
+					if consoleHost != "" {
+						if _, exists := routes[consoleHost]; !exists {
+							routes[consoleHost] = RouteConfig{
+								Target:  outputTarget(r.Outputs, targetHost, outputPort(r.Outputs["consolePort"])),
+								Profile: profile,
+							}
+						}
 					}
 				}
 			}

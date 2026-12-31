@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { serviceAccessLabel } from "../../serviceAccess";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === service?.id));
@@ -19,7 +20,7 @@
     </dl>
     {#if selectedAccess?.canUse && app.dbstudio?.config?.enabled && app.dbstudio?.effectiveUrl}
       <div class="row" style="margin-top:.75rem">
-        <a class="btn btn-primary" href={app.dbstudio.effectiveUrl} target="_blank" rel="noopener noreferrer">Ouvrir DB Studio</a>
+        <a class="btn btn-primary" href={app.dbstudio.effectiveUrl} target="_blank" rel="noopener noreferrer">{serviceAccessLabel("dbstudio")}</a>
       </div>
       {#if app.dbstudioConnections?.length}
         <div class="table-wrap" style="margin-top:.75rem">

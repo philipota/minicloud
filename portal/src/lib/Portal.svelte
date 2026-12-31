@@ -34,10 +34,12 @@
   import AccountScreen from "./screens/AccountScreen.svelte";
   import { passkeysSupported, prepareRequestOptions, credentialToJSON } from "./webauthn";
   import { AsyncCache } from "./portalCache";
+  import { applyThemePreference, initThemePreference, type ThemePreference } from "./theme";
   import {
     buildMeetCreatePayload,
     buildMeetPatchPayload,
     describeChatCredentialError,
+    describeBrokerCredentialError,
     describeNotifyError,
     notifyOneTimeSecret,
     extractNotifyTokenList,
@@ -51,6 +53,7 @@
       catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
       notifySelf: {} as Record<string, any>, notifyTokenSecret: null, notifyAppPassword: null, notifyInbox: null, notifyInboxLoading: false, notifyInboxError: "",
       chatCredential: null, chatCredentialError: "", chatCredentialLoading: false,
+      brokerMe: null, brokerMeLoading: false, brokerCredential: null, brokerCredentialError: "", brokerCredentialLoading: false,
       messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
       dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
       platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, vpnLoaded: false, dbstudio: null, dbstudioConnections: [],
@@ -88,6 +91,7 @@
     };
   }
   let app = $state<any>(initialAppState());
+  let themePreference: ThemePreference = $state(initThemePreference());
   let confirmState = $state<any>({ open: false, title: "", message: "", confirmLabel: "Supprimer" });
   let confirmCallback: (() => Promise<void> | void) | null = null;
 
@@ -98,6 +102,10 @@
   function clearError() {
     app.error = "";
     app.errorStatus = 0;
+  }
+  function changeTheme(pref: ThemePreference) {
+    themePreference = pref;
+    applyThemePreference(pref);
   }
   function resetConfirmState() {
     confirmCallback = null;
@@ -146,6 +154,10 @@
     app.chatCredential = null;
     app.chatCredentialError = "";
     app.chatCredentialLoading = false;
+    app.brokerCredential = null;
+    app.brokerCredentialError = "";
+    app.brokerCredentialLoading = false;
+    app.brokerMeLoading = false;
   }
   function invalidateOneTimePlatformSecrets() {
     secretRequestGuard.invalidate();
@@ -167,6 +179,8 @@
     app.applicationRoles = [];
     app.applicationMappings = [];
     app.settingsDoc = null;
+    app.brokerMe = null;
+    app.brokerMeLoading = false;
   }
   function resetSessionState(overrides: Record<string, any> = {}) {
     clearClipboardOverwrite();
@@ -187,7 +201,7 @@
     },
   });
   const base = () => `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}`;
-  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];
+  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio", "broker"];
 
   async function waitForOperation(op: any) {
     const terminal = new Set(["Succeeded", "Failed", "Canceled", "Cancelled"]);
@@ -1037,6 +1051,91 @@
       app.chatCredential = null;
       app.chatCredentialError = "";
       app.chatCredentialLoading = false;
+    },
+    clearBrokerCredential() {
+      secretRequestGuard.invalidate();
+      app.brokerCredential = null;
+      app.brokerCredentialError = "";
+      app.brokerCredentialLoading = false;
+      app.brokerMeLoading = false;
+    },
+    async loadBrokerMe(force = false) {
+      if (!app.tenant || app.me?.kind !== "user") return null;
+      if (app.brokerMeLoading || (app.brokerMe && !force)) return app.brokerMe;
+      app.brokerMeLoading = true;
+      const scope = captureSecretRequest("broker");
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/broker/me`);
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("broker"), () => {
+          app.brokerMe = out || null;
+        });
+        return applied ? app.brokerMe : null;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "broker")) return null;
+        app.brokerMe = { available: false, error: describeBrokerCredentialError(e) };
+        return app.brokerMe;
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.brokerMeLoading = false;
+      }
+    },
+    async revealBrokerCredential() {
+      if (!app.tenant) return null;
+      if (app.me?.kind !== "user") {
+        app.brokerCredentialError = "L'accès Message Broker est réservé aux comptes utilisateur actifs.";
+        return null;
+      }
+      app.brokerCredentialLoading = true;
+      app.brokerCredentialError = "";
+      app.brokerCredential = null;
+      clearError(); app.notice = "";
+      const scope = captureSecretRequest("broker");
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/broker/credential`);
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("broker"), () => {
+          app.brokerCredential = { ...(out || {}), operation: "revealed" };
+          app.notice = "Mot de passe Message Broker affiché : ne le partagez pas";
+          if (app.brokerMe) app.brokerMe = { ...app.brokerMe, hasPassword: true };
+        });
+        return applied ? out : null;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "broker")) return null;
+        app.brokerCredential = null;
+        app.brokerCredentialError = describeBrokerCredentialError(e);
+        return null;
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.brokerCredentialLoading = false;
+      }
+    },
+    async rotateBrokerPassword() {
+      if (!app.tenant) return null;
+      if (app.me?.kind !== "user") {
+        app.brokerCredentialError = "L'accès Message Broker est réservé aux comptes utilisateur actifs.";
+        return null;
+      }
+      app.brokerCredentialLoading = true;
+      app.brokerCredentialError = "";
+      app.brokerCredential = null;
+      clearError(); app.notice = "";
+      const scope = captureSecretRequest("broker");
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.post(`/api/v1/tenants/${t}/shared-services/broker/application-password`, {});
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("broker"), () => {
+          app.brokerCredential = { ...(out || {}), operation: "rotated" };
+          app.notice = "Mot de passe Message Broker rotationné : l'ancien mot de passe est invalidé";
+          if (app.brokerMe) app.brokerMe = { ...app.brokerMe, hasPassword: true };
+        });
+        return applied ? out : null;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "broker")) return null;
+        app.brokerCredential = null;
+        app.brokerCredentialError = describeBrokerCredentialError(e);
+        return null;
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.brokerCredentialLoading = false;
+      }
     },
     async ensureServiceAccess(serviceId = "") {
       if (!app.tenant) return;
@@ -2432,8 +2531,8 @@
   <div class="app">
     <Sidebar active={sectionForRoute(app.route.name)} route={app.route.name} open={app.mobileNavOpen} onnavigate={(path) => actions.navigate(path)} onclose={() => (app.mobileNavOpen = false)} />
     <main class="main">
-      <Topbar title={routeTitle(app.route.name)} query={app.globalQuery} tenantName={app.tenant?.name} subscriptions={app.subscriptions} subscriptionUid={app.subscription?.uid || ""} me={app.me} navOpen={app.mobileNavOpen}
-        onsearch={(q) => actions.submitGlobalSearch(q)} onsubscription={(uid) => actions.switchSubscription(uid)} onaccount={() => actions.navigate("/account")} onlogout={actions.logout} onmenu={() => (app.mobileNavOpen = !app.mobileNavOpen)} />
+      <Topbar title={routeTitle(app.route.name)} query={app.globalQuery} tenantName={app.tenant?.name} subscriptions={app.subscriptions} subscriptionUid={app.subscription?.uid || ""} me={app.me} navOpen={app.mobileNavOpen} themePreference={themePreference}
+        onsearch={(q) => actions.submitGlobalSearch(q)} onsubscription={(uid) => actions.switchSubscription(uid)} onaccount={() => actions.navigate("/account")} onlogout={actions.logout} onmenu={() => (app.mobileNavOpen = !app.mobileNavOpen)} onThemeChange={changeTheme} />
       {#if app.error}
         <div class="alert alert-error mb-2" role="alert">
           {#if app.errorStatus === 403}<strong>Accès refusé (403)</strong> · {app.error}{:else if app.errorStatus === 401}<strong>Session expirée (401)</strong> · {app.error}{:else}{app.error}{/if}

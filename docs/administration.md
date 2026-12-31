@@ -678,6 +678,15 @@ tag lisible + digest OCI épinglés) comme unique point d'entrée public :
   interne. Artemis n'expose plus de port MQTT clair. L'ingress fait confiance à
   la PKI interne pour ses upstreams HTTPS et les certificats internes sont
   renouvelés automatiquement par la CA MiniCloud.
+  Si `spec.consoleHost` est défini et diffère de `spec.host` (exemple
+  `broker.<domain>`), l'ingress et l'edge génèrent une route publique dédiée
+  pour la console Artemis (`/console` vers le port console 8161) tout en
+  conservant `host` sur le port MQTT WSS ; le service plateforme **MiniCloud
+  Message Broker** résout son endpoint `https://broker.<domain>` depuis la
+  ressource `messaging/broker` du tenant. Sans `consoleHost`, `host` reste sur
+  le port MQTT (WSS préservé) et la console n'est pas publiée. Sans ressource
+  exploitable, le service est indisponible et aucun compte console n'est
+  provisionné.
 - **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
   versions de configuration Corvus restent disponibles pour rollback.
 - **Durcissement S2 — ingress interne** : `ReadHeaderTimeout` 10 s,
@@ -810,6 +819,14 @@ sont stockés dans `$MINICLOUD_CONFIG` ou `~/.config/minicloud/config.json`
   ressource et reçoit des jetons courts sans secret utilisateur.
 - **Portail** : espace utilisateur, ressources, organisation, identité,
   services et activité sur `/`. Captures : `docs/screenshots/minicloud-*.png`.
+  Le sélecteur **Thème** propose `Sombre`, `Clair` et `Auto` (défaut `Sombre`) ;
+  la préférence est persistée dans `localStorage["minicloud.theme"]` et
+  appliquée avant le rendu par `/theme-init.js` (CSP-safe), sans flash au
+  chargement. Les boutons d'accès aux services utilisent partout le libellé
+  `Ouvrir MiniCloud <service>` ; `Ouvrir MiniCloud Meet` ouvre l'écran des
+  réunions `/platform/services?service=meet`. Le panneau **MiniCloud Message
+  Broker** expose la console Artemis (`https://broker.<domain>`), le compte
+  utilisateur et la révélation/rotation du mot de passe via `SecretReveal`.
 ### MFA TOTP, codes de récupération et révocation des sessions
 
 MiniCloud Identity prend en charge la MFA TOTP pour les utilisateurs locaux :
@@ -1148,7 +1165,7 @@ systemctl status minicloudd.service
 journalctl -u minicloudd.service -n 200 --no-pager
 curl -fsS http://127.0.0.1:8443/healthz
 curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
-# Documentation interactive Swagger UI :
+# Documentation interactive Swagger UI (sélecteur de version unique v1) :
 # http://127.0.0.1:8443/api/docs
 ```
 

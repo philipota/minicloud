@@ -183,12 +183,15 @@ func TestDriveProviderApplyReconcileAndRemoval(t *testing.T) {
 }
 
 type fakeMessagingState struct {
-	users, clients map[string]string
-	addresses      map[string]string
-	queues         map[string]string
-	topics         map[string]string
-	ensureCalls    int
-	deleteCalls    int
+	users, clients  map[string]string
+	addresses       map[string]string
+	queues          map[string]string
+	topics          map[string]string
+	consoleUsers    map[string]string
+	consoleDisabled map[string]bool
+	consoleErr      error
+	ensureCalls     int
+	deleteCalls     int
 }
 
 type fakeMessagingAdmin struct{ state *fakeMessagingState }
@@ -258,6 +261,41 @@ func (f *fakeMessagingAdmin) ListQueues(ctx context.Context) ([]string, error) {
 }
 func (f *fakeMessagingAdmin) ListTopics(ctx context.Context) ([]string, error) {
 	return sortedMapStringKeys(f.state.topics), nil
+}
+func (f *fakeMessagingAdmin) EnsureConsoleUser(ctx context.Context, username, password string) error {
+	if f.state.consoleErr != nil {
+		return f.state.consoleErr
+	}
+	f.state.ensureCalls++
+	if f.state.consoleUsers == nil {
+		f.state.consoleUsers = map[string]string{}
+	}
+	if f.state.consoleDisabled == nil {
+		f.state.consoleDisabled = map[string]bool{}
+	}
+	f.state.consoleUsers[username] = password
+	delete(f.state.consoleDisabled, username)
+	return nil
+}
+func (f *fakeMessagingAdmin) DisableConsoleUser(ctx context.Context, username string) error {
+	if f.state.consoleErr != nil {
+		return f.state.consoleErr
+	}
+	f.state.deleteCalls++
+	if f.state.consoleDisabled == nil {
+		f.state.consoleDisabled = map[string]bool{}
+	}
+	f.state.consoleDisabled[username] = true
+	return nil
+}
+func (f *fakeMessagingAdmin) DeleteConsoleUser(ctx context.Context, username string) error {
+	if f.state.consoleErr != nil {
+		return f.state.consoleErr
+	}
+	f.state.deleteCalls++
+	delete(f.state.consoleUsers, username)
+	delete(f.state.consoleDisabled, username)
+	return nil
 }
 
 func TestMessagingProviderUsersQueuesTopicsAndRemoval(t *testing.T) {

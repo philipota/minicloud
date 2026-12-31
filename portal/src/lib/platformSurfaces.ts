@@ -248,6 +248,18 @@ export function describeChatCredentialError(error: any): string {
   return message || "Impossible d'obtenir le credential Chat.";
 }
 
+export function describeBrokerCredentialError(error: any): string {
+  const status = Number(error?.status || 0);
+  const code = String(error?.code || "");
+  const message = String(error?.message || "");
+  if (status === 403) return "Accès Message Broker refusé : la permission shared/broker/use est requise ou le compte broker est inactif.";
+  if (status === 404) return "Compte Message Broker introuvable. Vérifiez la synchronisation des comptes partagés.";
+  if (status === 503 || code === "shared_service_unavailable") return "MiniCloud Message Broker indisponible : aucune ressource messaging/broker active pour ce tenant.";
+  if (status === 502 || code === "upstream_error") return "Console Artemis momentanément indisponible.";
+  if (status === 401) return "Session expirée : reconnectez-vous pour accéder à la console Message Broker.";
+  return message || "Impossible d'obtenir l'accès Message Broker.";
+}
+
 export function describeNotifyError(error: any): string {
   const status = Number(error?.status || 0);
   const code = String(error?.code || "");

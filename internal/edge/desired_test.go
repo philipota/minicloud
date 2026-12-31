@@ -312,11 +312,12 @@ func TestDesiredFromStoreAddsMessagingMQTTTLSStreamAndStreamingProfile(t *testin
 	ts.addTenant(t, "acme")
 	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
 	ts.addResource(t, "acme", "broker-acme", "messaging", "broker", "broker",
-		`{"exposure":"public","host":"mqtt.acme.example","tls":true}`,
+		`{"exposure":"public","host":"mqtt.acme.example","consoleHost":"broker.acme.example","tls":true}`,
 		map[string]any{
 			"host": "127.0.0.1", "port": float64(20010),
 			"internalHost": "broker.prod.acme.home.lab", "internalPort": float64(20010),
 			"mqttPort": float64(20010), "mqttWsPort": float64(20010), "mqttStreamPort": float64(20010),
+			"consolePort": float64(20011),
 		})
 	opts := testDesiredOptions()
 	opts.InternalUpstreamHost = "169.254.1.2"
@@ -345,6 +346,49 @@ func TestDesiredFromStoreAddsMessagingMQTTTLSStreamAndStreamingProfile(t *testin
 	}
 	if route.Profile != "streaming" || !route.Policy.WebSocket {
 		t.Fatalf("route=%+v", route)
+	}
+	consoleRoute := EdgeRoute{}
+	for _, r := range desired.Routes {
+		if r.Host == "broker.acme.example" {
+			consoleRoute = r
+		}
+	}
+	if consoleRoute.Host == "" || consoleRoute.Profile != "streaming" || !consoleRoute.Policy.TLSForced {
+		t.Fatalf("dedicated broker console route=%+v routes=%+v", consoleRoute, desired.Routes)
+	}
+}
+
+func TestDesiredFromStoreRoutesBrokerConsoleWithTLS(t *testing.T) {
+	ts := newEdgeTestStore(t)
+	ts.addTenant(t, "acme")
+	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
+	ts.addResource(t, "acme", "broker-acme", "messaging", "broker", "broker",
+		`{"exposure":"public","host":"broker.acme.example","tls":true}`,
+		map[string]any{
+			"host": "127.0.0.1", "port": float64(20010),
+			"internalHost": "broker.prod.acme.home.lab", "internalPort": float64(20010),
+			"mqttPort": float64(20010), "mqttStreamPort": float64(20010),
+			"consolePort": float64(20011),
+		})
+
+	desired, err := DesiredFromStore(context.Background(), ts.st, testDesiredOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var route *EdgeRoute
+	for i := range desired.Routes {
+		if desired.Routes[i].Host == "broker.acme.example" {
+			route = &desired.Routes[i]
+		}
+	}
+	if route == nil {
+		t.Fatalf("broker console route missing: %+v", desired.Routes)
+	}
+	if !route.Policy.TLSForced || route.Profile != "streaming" || !route.Policy.WebSocket {
+		t.Fatalf("broker console route must be TLS-forced with streaming profile: %+v", route)
+	}
+	if route.UpstreamHost == "" || route.UpstreamPort <= 0 || route.UpstreamScheme != "https" {
+		t.Fatalf("broker console route upstream must be the internal ingress over TLS: %+v", route)
 	}
 }
 

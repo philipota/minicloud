@@ -32,7 +32,8 @@ tofu init && tofu plan && tofu apply
 Déclarés entièrement en HCL : souscription, projet, groupes de ressources,
 KeyVault et secrets, SQL (bases/comptes), S3 (buckets), DNS et enregistrements,
 Git/Forgejo (admin + OIDC), Drive, Notify et ses canaux, Messaging (comptes,
-files, topics), VPN (serveur + peers), Web statique et fichiers, Container App
+files/queues, topics, console Artemis sur `broker.<domain>`), VPN (serveur +
+peers), Web statique et fichiers, Container App
 et fichiers, utilisateurs/groupes/rôles/applications OIDC, sauvegardes et
 réglages plateforme.
 

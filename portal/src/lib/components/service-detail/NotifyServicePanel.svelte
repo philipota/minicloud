@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { serviceAccessLabel } from "../../serviceAccess";
   import { untrack } from "svelte";
   import SecretReveal from "../SecretReveal.svelte";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
@@ -96,7 +97,7 @@
           <dt>SSO MiniCloud Identity</dt>
           <dd>
             {#if notifyMe.ssoSupported && notifyMe.ssoUrl}
-              <a class="btn btn-sm btn-primary" href={notifyMe.ssoUrl} target="_blank" rel="noopener noreferrer">Se connecter à {service.name} via SSO</a>
+              <a class="btn btn-sm btn-primary" href={notifyMe.ssoUrl} target="_blank" rel="noopener noreferrer">{serviceAccessLabel(selectedId)}</a>
               <div class="small muted mono break" style="margin-top:.35rem">{notifyMe.ssoUrl}</div>
               {#if selectedId === "ntfy"}
                 <div class="small muted" style="margin-top:.35rem">L'accès direct à <code>{notifyMe.endpoint || service.endpoints?.[0] || "ntfy"}</code> ouvre le formulaire local ntfy, qui n'accepte pas les comptes MiniCloud. Utilisez ce bouton SSO : il dépose le jeton dans ce navigateur puis ouvre votre topic personnel.</div>

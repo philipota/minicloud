@@ -25,6 +25,7 @@ const (
 	ServiceGit    = "git"
 	ServiceGotify = "gotify"
 	ServiceNtfy   = "ntfy"
+	ServiceBroker = "broker"
 )
 
 var (
@@ -106,6 +107,7 @@ var (
 	_ Adapter              = (*GitAdapter)(nil)
 	_ Adapter              = (*GotifyAdapter)(nil)
 	_ Adapter              = (*NtfyAdapter)(nil)
+	_ Adapter              = (*BrokerAdapter)(nil)
 	_ PersonalTokenManager = (*GotifyAdapter)(nil)
 	_ PersonalTokenManager = (*NtfyAdapter)(nil)
 )

@@ -141,6 +141,18 @@ chaque requête, le serveur :
   `MSI_ENDPOINT`/`MSI_SECRET` suivent le contrat App Service/MSAL ; le sidecar
   accepte aussi `client_id`/`object_id`/`msi_res_id` et `scope=.../.default`.
 
+### Cas hors MSI : comptes applicatifs et console Message Broker
+
+La MSI fournit des jetons courts aux workloads et ne porte pas les comptes
+applicatifs personnels. En particulier, les comptes console ActiveMQ Artemis du
+service **MiniCloud Message Broker** sont des comptes par utilisateur MiniCloud
+actif : leur mot de passe est généré par le control plane, chiffré dans le
+coffre (`secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password`),
+révélé/roté via le portail et jamais injecté comme identité MSI. La console est
+exposée sur `broker.<domain>` et les commandes `artemis user` reçoivent le mot
+de passe via stdin/environnement (fichier d'arguments privé éphémère dans le
+conteneur, jamais dans l'argv du processus hôte).
+
 ## 6. Références de code
 
 - Émission des certificats, bundles et synchronisation :

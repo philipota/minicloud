@@ -136,11 +136,18 @@ func platformServices() []platformServiceInfo {
 			Capabilities: []string{"notifications", "push", "automatic-accounts", "personal-topics", "acl", "personal-tokens", "tls"},
 			Endpoints:    []string{"https://ntfy.{tenantUid}.{internalDomain}"},
 		},
+		{
+			ID: "broker", Name: "MiniCloud Message Broker", Category: "Communication",
+			Description: "Courtier de messages et files d'attente partagé avec console web de gestion ; adossé à la ressource messaging/broker du tenant, sans provisioning automatique.",
+			Scope:       "platform", Shared: true, AlwaysOn: false,
+			Capabilities: []string{"broker", "mqtt5", "amqp", "web-console"},
+			Endpoints:    []string{"https://broker.{tenantUid}.{internalDomain}"},
+		},
 	}
 }
 
 var platformSharedURLServiceIDs = map[string]bool{
-	"chat": true, "meet": true, "drive": true, "vpn": true, "git": true, "gotify": true, "ntfy": true,
+	"chat": true, "meet": true, "drive": true, "vpn": true, "git": true, "gotify": true, "ntfy": true, "broker": true,
 }
 
 func validSharedServiceEndpoint(raw string) bool {
@@ -206,6 +213,31 @@ func (s *Server) platformServiceTenantEndpoint(serviceID, tenantUID string) stri
 }
 
 func platformResourceEndpoint(serviceID string, resources []domain.Resource) string {
+	if serviceID == "broker" {
+		res, ok := usableTenantBrokerResource(resources)
+		if !ok {
+			return ""
+		}
+		spec := architectureSpecMap(res)
+		exposure, _ := spec["exposure"].(string)
+		if !strings.EqualFold(strings.TrimSpace(exposure), "public") {
+			return ""
+		}
+		host := ""
+		if value, ok := spec["consoleHost"].(string); ok {
+			host = strings.TrimSpace(value)
+		}
+		if host == "" || host == "<nil>" || strings.ContainsAny(host, " /") {
+			return ""
+		}
+		if !strings.Contains(host, "://") {
+			host = "https://" + host
+		}
+		if validSharedServiceEndpoint(host) {
+			return strings.TrimRight(host, "/")
+		}
+		return ""
+	}
 	wanted := map[string][2]string{
 		"drive": {"storage", "drive"},
 		"git":   {"dev", "git"},
@@ -251,6 +283,20 @@ func (s *Server) resolvePlatformSharedServiceEndpoints(ctx context.Context, serv
 	tenantEndpoint := s.platformServiceTenantEndpoint(serviceID, tenantUID)
 	resourceEndpoint := platformResourceEndpoint(serviceID, resources)
 	_ = ctx
+	// broker is resource-backed: it never advertises the platform auto
+	// subdomain, and without a messaging/broker resource in the tenant it stays
+	// unresolved (indisponible). A resource without a resolvable public host
+	// still falls back to the tenant-scoped URL.
+	if serviceID == "broker" {
+		auto = ""
+		// The broker console is exposed only through the explicitly declared
+		// consoleHost on a single usable messaging/broker resource. Without it
+		// (or with ambiguous/non-usable resources), no endpoint is advertised;
+		// the host stays dedicated to MQTT/WSS.
+		if resourceEndpoint == "" {
+			tenantEndpoint = ""
+		}
+	}
 	resolved := platformServiceEndpointResolution{Auto: auto, Tenant: tenantEndpoint}
 	switch {
 	case custom != "":

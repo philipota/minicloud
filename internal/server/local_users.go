@@ -10,6 +10,7 @@ import (
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/rbac"
+	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -387,6 +388,10 @@ func (s *Server) handleDirectoryUserUpdate(w http.ResponseWriter, r *http.Reques
 			writeErr(w, 500, "internal_error", "nettoyage des accès de notification impossible", nil)
 			return
 		}
+		if err := sharedservices.DeleteBrokerAccountPassword(r.Context(), s.deps.Secrets, ten.UID, user.UID); err != nil {
+			writeErr(w, 500, "internal_error", "nettoyage de l'accès broker impossible", nil)
+			return
+		}
 	}
 	updated, _ := s.deps.Store.GetPrincipal(r.Context(), user.UID)
 	s.record(r, p, ten.UID, "", "directory.users.update", user.UID, "user", "Succeeded", map[string]any{"name": updated.Name, "email": updated.Email, "disabled": updated.Disabled})
@@ -423,6 +428,10 @@ func (s *Server) handleDirectoryUserDelete(w http.ResponseWriter, r *http.Reques
 	}
 	if err := s.deleteSharedNotifyState(r.Context(), ten.UID, user.UID); err != nil {
 		writeErr(w, 500, "internal_error", "nettoyage des accès de notification impossible", nil)
+		return
+	}
+	if err := sharedservices.DeleteBrokerAccountPassword(r.Context(), s.deps.Secrets, ten.UID, user.UID); err != nil {
+		writeErr(w, 500, "internal_error", "nettoyage de l'accès broker impossible", nil)
 		return
 	}
 	if err := s.deps.Store.DeletePrincipal(r.Context(), user.UID); err != nil {

@@ -45,9 +45,10 @@ type resourceEdgeSpec struct {
 }
 
 type resourcePublicSpec struct {
-	Exposure string          `json:"exposure"`
-	Host     string          `json:"host"`
-	Edge     json.RawMessage `json:"edge"`
+	Exposure    string          `json:"exposure"`
+	Host        string          `json:"host"`
+	ConsoleHost string          `json:"consoleHost"`
+	Edge        json.RawMessage `json:"edge"`
 }
 
 func normalizeEdgeHost(raw string) (string, error) {
@@ -449,8 +450,9 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 			}
 			continue
 		}
+		isBroker := strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker")
 		var stream *EdgeStream
-		if tlsProvider == TLSTerminationCorvus && strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
+		if tlsProvider == TLSTerminationCorvus && isBroker {
 			streamPort := outputPort(r.Outputs["mqttPort"])
 			if streamPort <= 0 {
 				streamPort = outputPort(r.Outputs["mqttStreamPort"])
@@ -519,6 +521,57 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 		})
 		if stream != nil {
 			desired.Streams = append(desired.Streams, *stream)
+		}
+		// A broker may serve its Artemis web console on a dedicated hostname
+		// (spec.consoleHost) while spec.host keeps carrying MQTT TLS/WebSocket.
+		if isBroker && strings.TrimSpace(spec.ConsoleHost) != "" {
+			rawConsoleHost := strings.TrimSpace(spec.ConsoleHost)
+			consoleHost, cerr := normalizeEdgeHost(rawConsoleHost)
+			if cerr != nil {
+				if rerr := reject(r, rawConsoleHost, fmt.Errorf("ressource publique %s: %w", r.UID, cerr)); rerr != nil {
+					return desired, rerr
+				}
+			} else if consoleHost != host {
+				rejected := false
+				rejectConsole := func(reason error) error {
+					rejected = true
+					return reject(r, consoleHost, reason)
+				}
+				if IsReservedEdgeDomain(consoleHost, platformHost, opts.InternalDomain) {
+					if rerr := rejectConsole(fmt.Errorf("hôte réservé à la plateforme: %s", consoleHost)); rerr != nil {
+						return desired, rerr
+					}
+				} else if owner, exists := seenHosts[consoleHost]; exists {
+					reason := fmt.Errorf("hôte déjà utilisé par une autre ressource: %s", consoleHost)
+					if owner == "plateforme" || owner == "" {
+						reason = fmt.Errorf("hôte réservé à la plateforme: %s", consoleHost)
+					}
+					if rerr := rejectConsole(reason); rerr != nil {
+						return desired, rerr
+					}
+				} else if !domainOwnedByTenant(consoleHost, zones[r.TenantUID]) {
+					if rerr := rejectConsole(fmt.Errorf("domaine non possédé par le tenant %s: %s", r.TenantUID, consoleHost)); rerr != nil {
+						return desired, rerr
+					}
+				} else if ambiguousDomain(consoleHost, r.TenantUID, zones) {
+					if rerr := rejectConsole(fmt.Errorf("domaine revendiqué par plusieurs tenants: %s", consoleHost)); rerr != nil {
+						return desired, rerr
+					}
+				}
+				if !rejected {
+					seenHosts[consoleHost] = r.TenantUID
+					desired.Routes = append(desired.Routes, EdgeRoute{
+						Host: consoleHost, TenantUID: r.TenantUID, ResourceUID: r.UID, Kind: "tenant-resource",
+						Profile: policy.Profile, Policy: policy,
+						RateLimit: EdgeRateLimit{
+							Name: rateLimitName(r.TenantUID, consoleHost), RequestsPerMinute: policy.RequestsPerMinute,
+							Burst: policy.Burst, MaxConnections: policy.MaxConnections, Host: consoleHost, TenantUID: r.TenantUID,
+						},
+						UpstreamScheme: desired.InternalUpstream.Scheme, UpstreamHost: desired.InternalUpstream.Host, UpstreamPort: desired.InternalUpstream.Port,
+						ACMEEmail: strings.TrimSpace(opts.ACMEEmail),
+					})
+				}
+			}
 		}
 	}
 

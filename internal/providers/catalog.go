@@ -525,7 +525,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 				return map[string]any{"engine": "activemq-artemis", "protocols": "mqtt5,amqp,core", "consoleUrl": "/console"}
 			},
 			actions:   []string{"backup", "restore", "rotate-secret", "restart"},
-			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}},
+			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}, "consoleHost": map[string]any{"type": "string"}},
 		},
 		struct {
 			provider, kind, name, image string

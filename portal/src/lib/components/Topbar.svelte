@@ -1,6 +1,7 @@
 <script lang="ts">
   import FilterSelect from "./FilterSelect.svelte";
-  let { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, navOpen = false, onsearch, onsubscription, onaccount, onlogout, onmenu }: {
+  import { normalizeThemePreference, type ThemePreference } from "../theme";
+  let { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, navOpen = false, themePreference = "dark", onsearch, onsubscription, onaccount, onlogout, onmenu, onThemeChange }: {
     title: string;
     query?: string;
     tenantName?: string;
@@ -8,12 +9,18 @@
     subscriptionUid?: string;
     me?: any;
     navOpen?: boolean;
+    themePreference?: ThemePreference;
     onsearch: (query: string) => void;
     onsubscription?: (uid: string) => void;
     onaccount?: () => void;
     onlogout: () => void;
     onmenu?: () => void;
+    onThemeChange?: (pref: ThemePreference) => void;
   } = $props();
+  function changeTheme(event: Event) {
+    const value = (event.currentTarget as HTMLSelectElement)?.value;
+    onThemeChange?.(normalizeThemePreference(value));
+  }
   let value = $state("");
   let menuOpen = $state(false);
   const subscriptionOptions = $derived((subscriptions || []).map((sub: any) => ({
@@ -56,6 +63,11 @@
     <button class="btn" type="submit">Rechercher</button>
   </form>
   <div class="account-menu">
+    <select class="theme-select" aria-label="Thème" value={themePreference} onchange={changeTheme}>
+      <option value="dark">Sombre</option>
+      <option value="light">Clair</option>
+      <option value="auto">Auto</option>
+    </select>
     <button class="btn btn-sm" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>{me?.name || me?.email || me?.uid || "Compte"}</button>
     {#if menuOpen}
       <div class="menu-panel" role="menu">

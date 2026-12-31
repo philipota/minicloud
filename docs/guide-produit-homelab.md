@@ -56,7 +56,16 @@ projets et ressources, les ressources récentes et les opérations récentes. La
 mise en page est responsive et vérifiée en mobile (390 px de large) sans
 débordement horizontal ni erreur console/CSP.
 
+Le sélecteur **Thème** de la barre supérieure propose `Sombre`, `Clair` et
+`Auto` (défaut `Sombre`). La préférence est persistée dans
+`localStorage["minicloud.theme"]` et appliquée avant le rendu par
+`/theme-init.js` (CSP-safe), sans flash de thème au chargement ; en mode `Auto`,
+la préférence système `prefers-color-scheme` est suivie. Les captures ci-dessous
+couvrent le thème sombre par défaut et le thème clair.
+
 ![Accueil du portail](screenshots/minicloud-overview.png)
+
+![Accueil du portail en thème clair](screenshots/minicloud-overview-light.png)
 
 ![Accueil du portail en mobile](screenshots/minicloud-mobile.png)
 
@@ -228,7 +237,7 @@ MinIO).
 
 Drive dédié de souscription basé sur Sync-in : API documentaire, WebDAV,
 synchronisation et sauvegardes. À distinguer du service partagé `drive` de
-`/platform/services`. Utilisé par le homelab (`files`).
+`/platform/services`. Utilisé par le homelab (`drive`, hôte `drive.<domain>`).
 
 ![Catalogue — MiniCloud Drive](screenshots/minicloud-catalog-storage-drive.png)
 
@@ -259,6 +268,14 @@ over WebSocket. Les sorties exposent `mqttPort`/`mqttWsPort` (sidecar TLS
 interne), `mqttStreamPort` (alias de compatibilité du port TLS du sidecar
 cible, jamais un port clair) et, si `host` est défini, les URLs publiques `mqttTlsUrl`
 (`mqtts://<host>:8883`) et `mqttWebSocketTlsUrl` (`wss://<host>/mqtt`).
+Le champ `consoleHost` expose la console web Artemis sur un hôte dédié
+(`consoleUrl = https://<consoleHost>/console`) tout en gardant `host` sur le
+MQTT TLS/WSS (`mqtts://<host>:8883`, `wss://<host>/mqtt`) ; le service
+plateforme **MiniCloud Message Broker** résout son endpoint
+`https://broker.<domain>` depuis cette ressource. Sans `consoleHost`, le MQTT
+et le WSS restent disponibles sur `host` mais la console n'est pas publiée.
+Sans ressource exploitable, le service est indisponible et aucun compte console
+n'est créé.
 
 ![Catalogue — MiniCloud Messaging](screenshots/minicloud-catalog-messaging-broker.png)
 
@@ -302,46 +319,60 @@ Utilisé par le homelab (`notify`, canal `ops` de type webhook).
 
 ## 6. Services communs et services partagés
 
-`GET /api/v1/platform/services` expose **11 services plateforme** hors
+`GET /api/v1/platform/services` expose **16 services plateforme** hors
 souscription :
 
 | Catégorie | Services |
 | --- | --- |
 | Socle | `control-plane` |
 | Identité & accès | `identity` |
-| Réseau & edge | `ingress`, `dns-pool`, `vpn` |
+| Réseau & edge | `edge`, `ingress`, `dns-pool`, `vpn` |
 | Sécurité | `vault-pool` |
 | Notifications | `notify-pool` |
 | Données | `dbstudio` (MiniCloud Database Studio, ressource `dbstudio/studio` déployée par MiniCloud) |
-| Communication | `chat`, `meet` |
+| Communication | `chat`, `meet`, `broker` (MiniCloud Message Broker) |
+| Développement | `git` |
+| Notifications | `gotify`, `ntfy` |
 | Stockage & fichiers | `drive` |
 
-Parmi eux, **4 services communs** ont un cycle de vie « services partagés »
-dédié dans le portail et l'API : `chat`, `meet`, `drive`, `vpn`. Ils disposent
-de permissions RBAC dédiées (`shared/chat/use`, `shared/meet/create`,
-`shared/drive/use`, `shared/vpn/connect`), d'un registre de comptes
-automatiquement synchronisés avec les utilisateurs actifs, d'une configuration
-persistée versionnée (avec `ETag`/`If-Match`, champs sensibles refusés) et
-d'actions de resynchronisation. La projection des comptes vers les backends
-est asynchrone (job récurrent `directory-sync-shared`, voir
-[Services partagés](operations/shared-services.md)) : les suppressions laissent
-un tombstone `Deleted` rejoué jusqu'à confirmation du backend, et les services
-sans adaptateur configuré sont ignorés sans erreur. Sans adaptateur backend
-configuré côté serveur, la resynchronisation renvoie `not_configured` et les
-opérations VPN/Meet spécifiques peuvent être indisponibles ou utiliser le
-fallback contrôlé.
+Parmi eux, **8 services communs** ont un cycle de vie « services partagés »
+dédié dans le portail et l'API : `chat`, `meet`, `drive`, `vpn`, `git`,
+`gotify`, `ntfy`, `broker`. Ils disposent de permissions RBAC dédiées
+(`shared/chat/use`, `shared/meet/create`, `shared/drive/use`,
+`shared/vpn/connect`, `shared/git/use`, `shared/notify/use`,
+`shared/broker/use`), d'un registre de comptes automatiquement synchronisés
+avec les utilisateurs actifs, d'une configuration persistée versionnée (avec
+`ETag`/`If-Match`, champs sensibles refusés) et d'actions de
+resynchronisation. La projection des comptes vers les backends est asynchrone
+(job récurrent `directory-sync-shared`, voir
+[Services partagés](operations/shared-services.md)) : les suppressions
+laissent un tombstone `Deleted` rejoué jusqu'à confirmation du backend, et les
+services sans adaptateur configuré sont ignorés sans erreur. Sans adaptateur
+backend configuré côté serveur, la resynchronisation renvoie `not_configured`
+et les opérations VPN/Meet spécifiques peuvent être indisponibles ou utiliser
+le fallback contrôlé. Le service `broker` reste indisponible tant que le
+tenant n'a pas de ressource `messaging/broker` exploitable (pas
+d'auto-provisioning).
+
+Les boutons d'ouverture des services utilisent partout le libellé uniforme
+`Ouvrir MiniCloud <service>` (`Ouvrir MiniCloud Chat`, `Ouvrir MiniCloud
+Meet`, `Ouvrir MiniCloud Drive`, `Ouvrir MiniCloud VPN`, `Ouvrir MiniCloud
+Git`, `Ouvrir MiniCloud Database Studio`, `Ouvrir MiniCloud Notify Gotify`,
+`Ouvrir MiniCloud Notify Ntfy`, `Ouvrir MiniCloud Message Broker`). Le bouton
+`Ouvrir MiniCloud Meet` ouvre l'écran des réunions
+`/platform/services?service=meet` et jamais la racine Jitsi brute.
 `dbstudio` est un service plateforme à part : il n'a ni registre de comptes
 partagés ni configuration `shared-services`, mais utilise
 `shared/dbstudio/use` + `databases/read` et déploie son propre conteneur
 LibreDB Studio (`dbstudio/studio`) avec sa base PostgreSQL de gouvernance
 `sql/postgresql` via OpenTofu.
 
-Vue générale de l'écran `/platform/services` (liste des 11 services, droits
+Vue générale de l'écran `/platform/services` (liste des services, droits
 effectifs, santé plateforme et PKI interne) :
 
 ![Services MiniCloud — vue générale](screenshots/minicloud-platform-services.png)
 
-### 6.1 Communication — Chat, Meet, Drive et VPN
+### 6.1 Communication — Chat, Meet, Drive, VPN et Message Broker
 
 - **MiniCloud Chat** : messagerie instantanée et groupes/MUC ; compte créé
   automatiquement pour chaque utilisateur actif (JID externe déterministe).
@@ -353,7 +384,17 @@ effectifs, santé plateforme et PKI interne) :
   quota automatiques. Le Drive de souscription `storage/drive` reste distinct.
 - **MiniCloud VPN** : accès WireGuard self-service personnel ; paires isolés par
   utilisateur, configuration/clé privée affichée uniquement à la création ou via
-  l'endpoint de configuration autorisé, jamais dans les listes ou l'audit.
+  l'endpoint de configuration autorisé, jamais dans les listes ou l'audit. Les
+  nouvelles configurations utilisent par défaut les DNS filtrants
+  `1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16` (les pairs existants doivent
+  être révoqués/recréés pour les adopter).
+- **MiniCloud Message Broker** : console web ActiveMQ Artemis adossée à la
+  ressource `messaging/broker` du tenant (`https://broker.<domain>`, sans
+  auto-provisioning). Un compte console par utilisateur actif est créé
+  automatiquement ; le mot de passe est chiffré dans le coffre, affiché via
+  `SecretReveal` et rotatable depuis le panneau, jamais dans les listes, l'audit
+  ou les journaux. Le bouton **Ouvrir MiniCloud Message Broker** ouvre la
+  console Artemis.
 
 ![Services MiniCloud — Chat](screenshots/minicloud-platform-chat.png)
 
@@ -362,6 +403,8 @@ effectifs, santé plateforme et PKI interne) :
 ![Services MiniCloud — Drive](screenshots/minicloud-platform-drive.png)
 
 ![Services MiniCloud — VPN](screenshots/minicloud-platform-vpn.png)
+
+![Services MiniCloud — Message Broker](screenshots/minicloud-platform-broker.png)
 
 > Les captures montrent un exemple de réunion (`Point hebdomadaire homelab`)
 > et des configurations de démonstration ; le HCL du homelab ne déclare aucun
@@ -424,6 +467,11 @@ des ressources de souscription :
   ressources `network/dns-zone` et leurs records persistés.
 
 ![Messagerie & DNS](screenshots/minicloud-platform-messaging-dns.png)
+
+La documentation interactive auto-hébergée `/api/docs` (Swagger UI servie sans
+CDN externe, CSP stricte) n'affiche qu'un seul sélecteur de version `v1`.
+
+![Documentation API — /api/docs](screenshots/minicloud-api-docs.png)
 
 ### 6.4 Réglages et activité
 
@@ -502,7 +550,7 @@ L'exemple homelab est séparé en deux couches OpenTofu :
 2. **`platform/`** : souscription, projet `homelab`, groupes `data`/`apps`,
    identité, KeyVault et 7 secrets, 13 blocs `minicloud_resource` (11 types
    publics + l'alias masqué `storage/s3`, dont la base de gouvernance et le
-   Studio LibreDB), 7 records DNS (`db.<tenant>` inclus), sauvegarde SQL
+   Studio LibreDB), 9 records DNS (`db.<tenant>` inclus), sauvegarde SQL
    ressource et réglages `autonomy`/`backup`/`quotas`.
 
 ### 8.1 Inventaire des 13 blocs `minicloud_resource` du projet `homelab`
@@ -514,11 +562,11 @@ L'exemple homelab est séparé en deux couches OpenTofu :
 | `dbstudio-db` (`dbstudio_governance`) | `sql/postgresql` | `data` | PostgreSQL de gouvernance et stockage LibreDB Studio, exclu de la projection |
 | `dbstudio` | `dbstudio/studio` | `apps` | LibreDB Studio 2.5.0, OIDC, clé `lsb1`, schéma `bridge` |
 | `objects` | `storage/s3` *(alias legacy)* | `data` | MinIO, buckets `assets` (versioning) et `backups` |
-| `internal` | `network/dns-zone` | `data` | Zone `home.lab` + 7 records `A` (`db.homelab` inclus) |
+| `internal` | `network/dns-zone` | `data` | Zone `home.lab` + 9 records `A` (`db.homelab`, `mqtt.homelab`, `broker.homelab` inclus) |
 | `forgejo` | `dev/git` | `apps` | Forgejo admin + OIDC |
-| `files` | `storage/drive` | `apps` | Drive dédié, admin + OIDC |
+| `drive` | `storage/drive` | `apps` | Drive dédié, admin + OIDC (`drive.<domain>`) |
 | `notify` | `notify/notify` | `apps` | Canal `ops` webhook |
-| `broker` | `messaging/broker` | `apps` | Artemis, utilisateur/client/adresse/queue/topic |
+| `broker` | `messaging/broker` | `apps` | Artemis public : MQTT/WSS sur `mqtt.<domain>`, console sur `broker.<domain>` (`consoleHost`) |
 | `vpn` | `network/vpn` | `apps` | wg-easy, réseau `10.8.0.0/24`, pair `laptop` |
 | `site` | `web/static` | `apps` | Caddy, fichiers statiques |
 | `portal` | `compute/container-app` | `apps` | Caddy, fichier `usr/share/caddy/index.html` |
@@ -528,8 +576,10 @@ rôle personnalisé `homelab-reader`, attributions `admins → owner` et
 `users → homelab-reader`, applications OIDC `forgejo` et `drive`, rôle
 applicatif `admin` de `forgejo` mappé depuis le groupe `admins`.
 
-DNS déclaré : `git`, `files`, `vpn`, `db.homelab`, `cloud`, `portal`, `@`
-(TTL 300, valeur `var.public_ip`) — **pas** d'enregistrement `www`.
+DNS déclaré : `git`, `drive`, `mqtt`, `broker`, `vpn`, `db.homelab`, `cloud`,
+`portal`, `@` (TTL 300, valeur `var.public_ip`) — `mqtt.homelab` porte le
+MQTT/WSS et `broker.homelab` la console Message Broker (`consoleHost` distinct)
+; **pas** d'enregistrement `www` ni d'ancien hôte `files`.
 
 Voir les captures du projet :
 
@@ -593,7 +643,7 @@ et `npm run build` du portail, `tofu fmt`/`validate` des exemples homelab,
 | Capture | Écran / usage |
 | --- | --- |
 | `minicloud-identity-login.png` | Connexion MiniCloud Identity |
-| `minicloud-overview.png`, `minicloud-mobile.png` | Accueil desktop et mobile |
+| `minicloud-overview.png`, `minicloud-overview-light.png`, `minicloud-mobile.png` | Accueil desktop (sombre + clair) et mobile |
 | `minicloud-resources.png` | Explorateur des ressources |
 | `minicloud-resource-create.png` | Création de ressource |
 | `minicloud-catalog-*.png` | 14 captures historiques du catalogue sur `/resources/new` (le type `dbstudio/studio` complète les 15 types publics) |
@@ -606,8 +656,8 @@ et `npm run build` du portail, `tofu fmt`/`validate` des exemples homelab,
 | `minicloud-subscriptions.png`, `minicloud-organization.png`, `minicloud-project-homelab.png` | Organisation |
 | `minicloud-identity-users.png`, `groups`, `applications`, `application-roles`, `roles`, `managed-identities` | Identité & accès |
 | `minicloud-vault.png` | Coffre natif (vault sets) |
-| `minicloud-platform-services.png`, `platform-chat.png`, `platform-meet.png`, `platform-drive.png`, `platform-vpn.png`, `platform-dbstudio.png` | Services communs, partagés et MiniCloud Database Studio |
-| `minicloud-platform-messaging-dns.png` | Messagerie & DNS |
+| `minicloud-platform-services.png`, `platform-chat.png`, `platform-meet.png`, `platform-drive.png`, `platform-vpn.png`, `platform-broker.png`, `platform-dbstudio.png` | Services communs, partagés, MiniCloud Message Broker et MiniCloud Database Studio |
+| `minicloud-platform-messaging-dns.png`, `minicloud-api-docs.png` | Messagerie & DNS et documentation API `/api/docs` |
 | `minicloud-settings.png`, `minicloud-settings-autonomy.png`, `minicloud-settings-quotas.png` | Réglages versionnés |
 | `minicloud-activity.png` | Opérations et audit |
 | `minicloud-cli-*.png`, `minicloud-database-modes.png` | Captures CLI et modes de base du control plane (voir [Utilisation](usage.md)) |

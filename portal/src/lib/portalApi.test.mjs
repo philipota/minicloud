@@ -17,6 +17,7 @@ function serviceDetailSources() {
     "./components/service-detail/WireGuardConfigPanel.svelte",
     "./components/service-detail/DbStudioPanel.svelte",
     "./components/service-detail/GitServicePanel.svelte",
+    "./components/service-detail/MessageBrokerPanel.svelte",
   ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
 }
 
@@ -124,6 +125,7 @@ test("PlatformServiceDetailScreen dispatches each service-specific panel", () =>
     "VpnServicePanel",
     "DbStudioPanel",
     "GitServicePanel",
+    "MessageBrokerPanel",
     "ServiceAccessPanel",
     "Retour aux services",
     "app.route?.service",
@@ -290,7 +292,7 @@ test("Shared services quick access is available from resources and resource deta
   for (const marker of ["serviceAccessTarget", "Accès autorisé", "target.label"]) {
     assert.ok(access.includes(marker), `ServiceAccessPanel missing ${marker}`);
   }
-  for (const marker of ["notifySelf", "SSO", "Ouvrir", "shared-services/ntfy/sso", "auth/oidc/login"]) {
+  for (const marker of ["notifySelf", "serviceAccessLabel", "Ouvrir", "shared-services/ntfy/sso", "auth/oidc/login"]) {
     assert.ok(accessTargets.includes(marker), `serviceAccess missing ${marker}`);
   }
   assert.ok(detail.includes("sharedServiceForResource"), "ResourceDetail must map shared service resources");

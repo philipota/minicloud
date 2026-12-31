@@ -13,11 +13,12 @@
   import VpnServicePanel from "../components/service-detail/VpnServicePanel.svelte";
   import DbStudioPanel from "../components/service-detail/DbStudioPanel.svelte";
   import GitServicePanel from "../components/service-detail/GitServicePanel.svelte";
+  import MessageBrokerPanel from "../components/service-detail/MessageBrokerPanel.svelte";
   import { isResolvedEndpoint } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
-  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];
+  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio", "broker"];
   const selectedId = $derived(app.route?.service || "");
   const selected = $derived((app.platformServices || []).find((s: any) => s.id === selectedId));
   const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === selectedId));
@@ -156,6 +157,8 @@
   <NotifyServicePanel {ctrl} service={selected} />
 
   <ChatServicePanel {ctrl} service={selected} />
+
+  <MessageBrokerPanel {ctrl} service={selected} />
 
   <MeetServicePanel {ctrl} service={selected} />
 

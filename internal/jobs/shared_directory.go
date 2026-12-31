@@ -176,6 +176,12 @@ func (h *SharedDirectoryHandler) Run(ctx context.Context, scope Scope, cursor st
 					continue
 				}
 			}
+			if (status == "disabled" || status == "deleted") && sharedservices.IsBrokerStateService(account.ServiceID) {
+				if err := sharedservices.DeleteBrokerAccountPassword(ctx, h.Secrets, account.TenantUID, account.PrincipalUID); err != nil {
+					addFailure("shared directory: broker state %s/%s/%s: %v", account.TenantUID, account.ServiceID, account.PrincipalUID, err)
+					continue
+				}
+			}
 			if status == "deleted" {
 				if err := h.Store.PurgeSharedServiceAccount(ctx, account.UID); err != nil {
 					addFailure("shared directory: purge %s/%s/%s: %v", account.TenantUID, account.ServiceID, account.PrincipalUID, err)

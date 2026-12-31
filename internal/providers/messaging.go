@@ -34,14 +34,15 @@ type messagingDestinationDecl struct {
 }
 
 type messagingSpec struct {
-	Vault     string                   `json:"vault"`
-	Host      string                   `json:"host"`
-	Exposure  string                   `json:"exposure"`
-	Users     []messagingPrincipalDecl `json:"users"`
-	Clients   []messagingPrincipalDecl `json:"clients"`
-	Addresses json.RawMessage          `json:"addresses"`
-	Queues    json.RawMessage          `json:"queues"`
-	Topics    json.RawMessage          `json:"topics"`
+	Vault       string                   `json:"vault"`
+	Host        string                   `json:"host"`
+	ConsoleHost string                   `json:"consoleHost"`
+	Exposure    string                   `json:"exposure"`
+	Users       []messagingPrincipalDecl `json:"users"`
+	Clients     []messagingPrincipalDecl `json:"clients"`
+	Addresses   json.RawMessage          `json:"addresses"`
+	Queues      json.RawMessage          `json:"queues"`
+	Topics      json.RawMessage          `json:"topics"`
 }
 
 type messagingAdmin interface {
@@ -55,6 +56,11 @@ type messagingAdmin interface {
 	DeleteQueue(ctx context.Context, name string) error
 	EnsureTopic(ctx context.Context, dest messagingDestinationDecl) error
 	DeleteTopic(ctx context.Context, name string) error
+	// Console account management: Artemis web-console logins (distinct from
+	// messaging clients/users). Secrets must be sent via env/stdin only.
+	EnsureConsoleUser(ctx context.Context, username, password string) error
+	DisableConsoleUser(ctx context.Context, username string) error
+	DeleteConsoleUser(ctx context.Context, username string) error
 }
 
 type messagingAdminFactory func(ctx context.Context, p *simpleProvider, r domain.Resource, outputs map[string]any) (messagingAdmin, error)
@@ -619,5 +625,67 @@ func (a *execMessagingAdmin) EnsureTopic(ctx context.Context, dest messagingDest
 }
 func (a *execMessagingAdmin) DeleteTopic(ctx context.Context, name string) error {
 	_, err := a.p.execInResource(ctx, a.r, []string{"messaging-admin", "delete-topic", "--name", name}, nil, nil)
+	return err
+}
+
+// artemisConsoleUserScript manages Artemis web-console users through the
+// broker's own management CLI inside the running Artemis container. The
+// password is read from stdin (and also accepted through the environment by the
+// caller contract) and written to a private @argfile; it never appears in the
+// host process argv or in returned errors. The broker security store is
+// in-memory for these users and the controller re-synchronises active accounts
+// after a broker restart.
+const artemisConsoleUserScript = `set -eu
+umask 077
+action="$1"
+user="$2"
+if [ -z "$user" ]; then exit 1; fi
+out="/tmp/mc-console-user.$$.out"
+args="/tmp/mc-console-user.$$.args"
+cleanup() { rm -f "$out" "$args"; }
+trap cleanup EXIT HUP INT TERM
+run_user_cmd() {
+  cmd="$1"
+  shift
+  {
+    printf '%s\n' --user "$ARTEMIS_USER" --password "$ARTEMIS_PASSWORD" --url tcp://127.0.0.1:61616 --silent
+    for arg in "$@"; do printf '%s\n' "$arg"; done
+  } > "$args"
+  ./bin/artemis user "$cmd" @"$args" >"$out" 2>&1 || true
+}
+case "$action" in
+  ensure)
+    pass=$(cat)
+    if [ -z "$pass" ]; then exit 1; fi
+    run_user_cmd reset --user-command-user "$user" --user-command-password "$pass" --role amq --plaintext
+    if grep -q "reset successfully" "$out"; then exit 0; fi
+    run_user_cmd add --user-command-user "$user" --user-command-password "$pass" --role amq --plaintext
+    if grep -q "added successfully" "$out"; then exit 0; fi
+    exit 1
+    ;;
+  remove)
+    run_user_cmd rm --user-command-user "$user"
+    if grep -q "removed successfully" "$out"; then exit 0; fi
+    if grep -qi "does not exist" "$out"; then exit 0; fi
+    exit 1
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+`
+
+func (a *execMessagingAdmin) EnsureConsoleUser(ctx context.Context, username, password string) error {
+	_, err := a.p.execInResource(ctx, a.r, []string{"/bin/sh", "-c", artemisConsoleUserScript, "minicloud-console-user", "ensure", username}, map[string]string{"MESSAGING_PASSWORD": password}, []byte(password))
+	return err
+}
+
+func (a *execMessagingAdmin) DisableConsoleUser(ctx context.Context, username string) error {
+	_, err := a.p.execInResource(ctx, a.r, []string{"/bin/sh", "-c", artemisConsoleUserScript, "minicloud-console-user", "remove", username}, nil, nil)
+	return err
+}
+
+func (a *execMessagingAdmin) DeleteConsoleUser(ctx context.Context, username string) error {
+	_, err := a.p.execInResource(ctx, a.r, []string{"/bin/sh", "-c", artemisConsoleUserScript, "minicloud-console-user", "remove", username}, nil, nil)
 	return err
 }
