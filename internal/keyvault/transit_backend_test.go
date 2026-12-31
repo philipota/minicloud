@@ -137,3 +137,64 @@ func TestRepositoryKeyBackendFallbackWhenTransitUnconfigured(t *testing.T) {
 		t.Fatalf("decrypt=%q err=%v", pt, err)
 	}
 }
+
+func TestTransitKeyBackendValidatesAlgorithmAgainstKeySize(t *testing.T) {
+	repo, _, _, _ := newTestRepo(t)
+	ctx := context.Background()
+	const tenant, vaultUID, vaultName = "t1", "vault-1", "orders"
+
+	spy := &spyTransit{}
+	repo.SetTransit(spy)
+
+	b, err := repo.PutKeyVersion(ctx, tenant, vaultUID, vaultName, testKVBase, "enc-key", KeyCreateParameters{Kty: "oct", KeySize: 256, KeyOps: []string{"encrypt", "decrypt", "wrapKey", "unwrapKey"}})
+	if err != nil {
+		t.Fatalf("put key: %v", err)
+	}
+	kb := repo.NewKeyBackend(tenant, vaultUID)
+	tb, ok := kb.(*TransitKeyBackend)
+	if !ok {
+		t.Fatalf("NewKeyBackend with transit returned %T, want *TransitKeyBackend", kb)
+	}
+	ref := KeyRef{VaultURL: testKVBase, Name: "enc-key", Version: versionOf(b.Key.Kid), KID: b.Key.Kid}
+
+	// Matching algorithm succeeds.
+	if _, err := tb.Encrypt(ctx, ref, "A256GCM", []byte("plaintext")); err != nil {
+		t.Fatalf("encrypt A256GCM: %v", err)
+	}
+	// Mismatched size (A128GCM against a 256-bit key) is rejected explicitly.
+	if _, err := tb.Encrypt(ctx, ref, "A128GCM", []byte("plaintext")); !errors.Is(err, ErrBadParameter) {
+		t.Fatalf("encrypt A128GCM err=%v want ErrBadParameter", err)
+	}
+	// Unsupported algorithms are rejected explicitly, not silently accepted.
+	for _, alg := range []string{"A192GCM", "RS256", "ES256", "RSA-OAEP-256"} {
+		if _, err := tb.Encrypt(ctx, ref, alg, []byte("plaintext")); !errors.Is(err, ErrUnsupportedAlgorithm) {
+			t.Fatalf("encrypt %s err=%v want ErrUnsupportedAlgorithm", alg, err)
+		}
+		if _, err := tb.WrapKey(ctx, ref, alg, []byte("material")); !errors.Is(err, ErrUnsupportedAlgorithm) {
+			t.Fatalf("wrap %s err=%v want ErrUnsupportedAlgorithm", alg, err)
+		}
+	}
+}
+
+func TestTransitKeyBackendAcceptsAES128For128BitKey(t *testing.T) {
+	repo, _, _, _ := newTestRepo(t)
+	ctx := context.Background()
+	const tenant, vaultUID, vaultName = "t1", "vault-1", "orders"
+
+	spy := &spyTransit{}
+	repo.SetTransit(spy)
+
+	b, err := repo.PutKeyVersion(ctx, tenant, vaultUID, vaultName, testKVBase, "enc-key", KeyCreateParameters{Kty: "oct", KeySize: 128, KeyOps: []string{"encrypt", "decrypt"}})
+	if err != nil {
+		t.Fatalf("put key: %v", err)
+	}
+	kb := repo.NewKeyBackend(tenant, vaultUID)
+	ref := KeyRef{VaultURL: testKVBase, Name: "enc-key", Version: versionOf(b.Key.Kid), KID: b.Key.Kid}
+
+	if _, err := kb.Encrypt(ctx, ref, "A128GCM", []byte("plaintext")); err != nil {
+		t.Fatalf("encrypt A128GCM: %v", err)
+	}
+	if _, err := kb.Encrypt(ctx, ref, "A256GCM", []byte("plaintext")); !errors.Is(err, ErrBadParameter) {
+		t.Fatalf("encrypt A256GCM against 128-bit key err=%v want ErrBadParameter", err)
+	}
+}

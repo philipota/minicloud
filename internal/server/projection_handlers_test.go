@@ -74,3 +74,51 @@ func TestProjectionReadEndToEndScopedIdentity(t *testing.T) {
 		t.Fatal("cross-tenant ref must be denied")
 	}
 }
+
+func TestRevealProjectionRefPinnedGeneratedVersion(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// Provider-generated secrets store the version in an integer column.
+	if _, err := e.sec.Put(ctx, e.ten.UID, "res-proj", "secret://res-proj/password", []byte("v1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sec.Rotate(ctx, e.ten.UID, "secret://res-proj/password", []byte("v2")); err != nil {
+		t.Fatal(err)
+	}
+	// Unpinned resolves the current value.
+	if v, _, _, err := revealProjectionRef(ctx, e.sec, e.ten.UID, "secret://res-proj/password", ""); err != nil || v != "v2" {
+		t.Fatalf("current value=%q err=%v", v, err)
+	}
+	// Pinned current version resolves exactly.
+	if v, _, _, err := revealProjectionRef(ctx, e.sec, e.ten.UID, "secret://res-proj/password", "2"); err != nil || v != "v2" {
+		t.Fatalf("pinned v2 value=%q err=%v", v, err)
+	}
+	// A stale pinned version is not-found, never the current value.
+	if _, _, _, err := revealProjectionRef(ctx, e.sec, e.ten.UID, "secret://res-proj/password", "1"); err == nil {
+		t.Fatal("stale pinned version must not fall back to current")
+	}
+}
+
+func TestRevealProjectionRefKeyVaultVersionedRefStillResolves(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// KeyVault stores versioned refs as distinct rows plus a current ref.
+	if _, err := e.sec.Put(ctx, e.ten.UID, "vault-1", "secret://vault-1/cert@abc123", []byte("pinned-cert")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sec.Put(ctx, e.ten.UID, "vault-1", "secret://vault-1/cert", []byte("current-cert")); err != nil {
+		t.Fatal(err)
+	}
+	// A pinned hex version resolves the versioned ref exactly.
+	if v, _, _, err := revealProjectionRef(ctx, e.sec, e.ten.UID, "secret://vault-1/cert", "abc123"); err != nil || v != "pinned-cert" {
+		t.Fatalf("pinned kv value=%q err=%v", v, err)
+	}
+	// Unpinned resolves the current ref.
+	if v, _, _, err := revealProjectionRef(ctx, e.sec, e.ten.UID, "secret://vault-1/cert", ""); err != nil || v != "current-cert" {
+		t.Fatalf("current kv value=%q err=%v", v, err)
+	}
+	// A missing pinned version is not-found, not a fall-back to current.
+	if _, _, _, err := revealProjectionRef(ctx, e.sec, e.ten.UID, "secret://vault-1/cert", "deleted-version"); err == nil {
+		t.Fatal("missing pinned version must not fall back to current")
+	}
+}

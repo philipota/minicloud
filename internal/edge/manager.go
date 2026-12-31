@@ -25,11 +25,12 @@ import (
 )
 
 const (
-	SettingEdgeRuntime  = "edge/runtime"
-	SettingEdgeSync     = "edge/sync"
-	SettingEdgeStatus   = "edge/status"
-	SettingEdgeAlerts   = "edge/alerts"
-	SettingEdgeActivity = "edge/activity"
+	SettingEdgeRuntime          = "edge/runtime"
+	SettingEdgeSync             = "edge/sync"
+	SettingEdgeStatus           = "edge/status"
+	SettingEdgeAlerts           = "edge/alerts"
+	SettingEdgeActivity         = "edge/activity"
+	SettingEdgeProjectionTenant = "edge/projection-tenant"
 )
 
 type ManagerConfig struct {
@@ -319,14 +320,32 @@ func runtimeFingerprint(spec cloudruntime.ServiceSpec, setupToken string) string
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// edgeTenantUID resolves a tenant UID for the platform-edge Corvus projection
-// identity. The Corvus bootstrap secrets are tenant-agnostic (stored under an
-// empty tenant scope), but a managed identity needs a real tenant for the token
-// endpoint route; the first tenant is sufficient. An empty UID (with no error)
-// means no tenant exists yet and the projection identity is deferred.
+// edgeTenantUID resolves a stable tenant UID for the platform-edge Corvus
+// projection identity. The Corvus bootstrap secrets are tenant-agnostic (stored
+// under an empty tenant scope), but a managed identity needs a real tenant for
+// the token endpoint route.
+//
+// The chosen tenant UID is persisted in a setting and reused on every call, so
+// deleting the first tenant never silently rebinds the Corvus identity to a
+// different tenant: the persisted tenant is only replaced when it no longer
+// exists, and the replacement is chosen deterministically (lowest UID). An empty
+// UID (with no error) means no tenant exists yet and the projection identity is
+// deferred, leaving the caller to skip projection rather than emit a spec that
+// would fail the secret-sync sidecar.
 func (m *Manager) edgeTenantUID(ctx context.Context) (string, error) {
 	if m == nil || m.cfg.Store == nil {
 		return "", nil
+	}
+	// Reuse the persisted selection while the tenant still exists.
+	if raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeProjectionTenant); err == nil {
+		var sel struct {
+			TenantUID string `json:"tenantUid"`
+		}
+		if json.Unmarshal(raw.Value, &sel) == nil && strings.TrimSpace(sel.TenantUID) != "" {
+			if _, terr := m.cfg.Store.GetTenant(ctx, sel.TenantUID); terr == nil {
+				return sel.TenantUID, nil
+			}
+		}
 	}
 	tenants, err := m.cfg.Store.ListTenants(ctx)
 	if err != nil {
@@ -335,7 +354,17 @@ func (m *Manager) edgeTenantUID(ctx context.Context) (string, error) {
 	if len(tenants) == 0 {
 		return "", nil
 	}
-	return tenants[0].UID, nil
+	// Deterministic selection (lowest UID) independent of tenant name ordering.
+	sel := tenants[0]
+	for _, t := range tenants[1:] {
+		if t.UID < sel.UID {
+			sel = t
+		}
+	}
+	_ = m.saveSetting(ctx, SettingEdgeProjectionTenant, struct {
+		TenantUID string `json:"tenantUid"`
+	}{TenantUID: sel.UID})
+	return sel.UID, nil
 }
 
 func (m *Manager) loadRuntimeSetting(ctx context.Context) (runtimeSetting, bool, error) {

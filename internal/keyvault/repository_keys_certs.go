@@ -673,7 +673,7 @@ type RepositoryKeyBackend struct {
 // material from the canonical repository and uses AES-GCM in-process.
 func (r *DBRepository) NewKeyBackend(tenantUID, vaultUID string) KeyBackend {
 	if r.transit != nil {
-		return &TransitKeyBackend{transit: r.transit, tenantUID: tenantUID, vaultUID: vaultUID}
+		return &TransitKeyBackend{transit: r.transit, st: r.st, tenantUID: tenantUID, vaultUID: vaultUID}
 	}
 	return &RepositoryKeyBackend{repo: r, tenantUID: tenantUID, vaultUID: vaultUID}
 }
@@ -736,9 +736,12 @@ func (b *RepositoryKeyBackend) UnwrapKey(ctx context.Context, ref KeyRef, alg st
 // TransitKeyBackend implements KeyBackend by delegating symmetric key
 // operations (encrypt/decrypt/wrapKey/unwrapKey) to the configured transit
 // backend. Key material is owned by transit; RSA/EC sign/verify are refused
-// explicitly.
+// explicitly. The requested algorithm is validated against the persisted key
+// size (AES-128/256 GCM only) so a mismatched or unsupported algorithm fails
+// explicitly instead of silently running the transit key's own cipher.
 type TransitKeyBackend struct {
 	transit   TransitBackend
+	st        *store.Store
 	tenantUID string
 	vaultUID  string
 }
@@ -751,16 +754,58 @@ func (b *TransitKeyBackend) CreateKey(context.Context, KeyCreateRequest) (KeyPub
 	return KeyPublicMaterial{}, ErrUnsupportedAlgorithm
 }
 
-func (b *TransitKeyBackend) Encrypt(ctx context.Context, ref KeyRef, _ string, plaintext []byte) ([]byte, error) {
+// transitAlgKeySize returns the key size (in bits) a symmetric Key Vault
+// algorithm maps to, and whether the transit backend supports it. Transit owns
+// AES-128-GCM and AES-256-GCM keys only (mirroring the PutKeyVersion transit
+// path); AES-192-GCM and every non-GCM algorithm are unsupported.
+func transitAlgKeySize(alg string) (int, bool) {
+	switch strings.ToUpper(strings.TrimSpace(alg)) {
+	case "A128GCM":
+		return 128, true
+	case "A256GCM":
+		return 256, true
+	default:
+		return 0, false
+	}
+}
+
+// validateAlg confirms the requested algorithm matches the persisted key size.
+// It returns ErrUnsupportedAlgorithm for an unsupported algorithm and
+// ErrBadParameter when the algorithm's key size does not match the key.
+func (b *TransitKeyBackend) validateAlg(ctx context.Context, ref KeyRef, alg string) error {
+	size, ok := transitAlgKeySize(alg)
+	if !ok {
+		return ErrUnsupportedAlgorithm
+	}
+	if b == nil || b.st == nil {
+		return errors.New("key backend unavailable")
+	}
+	meta, err := b.st.GetKeyVaultKeyVersion(ctx, b.tenantUID, b.vaultUID, ref.Name, ref.Version)
+	if err != nil {
+		return errors.New("key material not found")
+	}
+	if meta.KeySize != size {
+		return ErrBadParameter
+	}
+	return nil
+}
+
+func (b *TransitKeyBackend) Encrypt(ctx context.Context, ref KeyRef, alg string, plaintext []byte) ([]byte, error) {
 	if b == nil || b.transit == nil {
 		return nil, errors.New("key backend unavailable")
+	}
+	if err := b.validateAlg(ctx, ref, alg); err != nil {
+		return nil, err
 	}
 	return b.transit.Encrypt(ctx, b.tenantUID, b.name(ref), plaintext)
 }
 
-func (b *TransitKeyBackend) Decrypt(ctx context.Context, ref KeyRef, _ string, ciphertext []byte) ([]byte, error) {
+func (b *TransitKeyBackend) Decrypt(ctx context.Context, ref KeyRef, alg string, ciphertext []byte) ([]byte, error) {
 	if b == nil || b.transit == nil {
 		return nil, errors.New("key backend unavailable")
+	}
+	if err := b.validateAlg(ctx, ref, alg); err != nil {
+		return nil, err
 	}
 	return b.transit.Decrypt(ctx, b.tenantUID, b.name(ref), ciphertext)
 }
@@ -773,16 +818,22 @@ func (b *TransitKeyBackend) Verify(context.Context, KeyRef, string, []byte, []by
 	return false, ErrUnsupportedAlgorithm
 }
 
-func (b *TransitKeyBackend) WrapKey(ctx context.Context, ref KeyRef, _ string, keyMaterial []byte) ([]byte, error) {
+func (b *TransitKeyBackend) WrapKey(ctx context.Context, ref KeyRef, alg string, keyMaterial []byte) ([]byte, error) {
 	if b == nil || b.transit == nil {
 		return nil, errors.New("key backend unavailable")
+	}
+	if err := b.validateAlg(ctx, ref, alg); err != nil {
+		return nil, err
 	}
 	return b.transit.Encrypt(ctx, b.tenantUID, b.name(ref), keyMaterial)
 }
 
-func (b *TransitKeyBackend) UnwrapKey(ctx context.Context, ref KeyRef, _ string, wrapped []byte) ([]byte, error) {
+func (b *TransitKeyBackend) UnwrapKey(ctx context.Context, ref KeyRef, alg string, wrapped []byte) ([]byte, error) {
 	if b == nil || b.transit == nil {
 		return nil, errors.New("key backend unavailable")
+	}
+	if err := b.validateAlg(ctx, ref, alg); err != nil {
+		return nil, err
 	}
 	return b.transit.Decrypt(ctx, b.tenantUID, b.name(ref), wrapped)
 }

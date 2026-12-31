@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -126,7 +127,9 @@ func (s *Service) activeKey() (string, []byte) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	keyID := s.kr.ActiveKeyID
-	return keyID, s.kr.Keys[keyID]
+	// Return a defensive copy so callers can never mutate (or accidentally
+	// alias) the keyring's internal key bytes.
+	return keyID, append([]byte(nil), s.kr.Keys[keyID]...)
 }
 
 func (s *Service) keyFor(keyID string) ([]byte, error) {
@@ -179,6 +182,27 @@ func (s *Service) Reveal(ctx context.Context, tenantUID, ref string) ([]byte, er
 	sec, err := s.store.GetSecretForTenant(ctx, tenantUID, ref)
 	if err != nil {
 		return nil, err
+	}
+	return s.openRow(sec)
+}
+
+// RevealVersion returns the plaintext of a provider-generated secret only when
+// its stored integer version matches the requested version; otherwise it returns
+// a not-found error so a stale pinned version never silently resolves to the
+// current value. KeyVault versioned refs (baseRef+"@"+version) are distinct
+// stored rows resolved by Reveal and are unaffected. A non-integer version is
+// treated as not-found.
+func (s *Service) RevealVersion(ctx context.Context, tenantUID, ref, version string) ([]byte, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(version))
+	if err != nil || n < 1 {
+		return nil, store.ErrNotFound
+	}
+	sec, err := s.store.GetSecretForTenant(ctx, tenantUID, ref)
+	if err != nil {
+		return nil, err
+	}
+	if sec.Version != n {
+		return nil, store.ErrNotFound
 	}
 	return s.openRow(sec)
 }

@@ -963,3 +963,93 @@ func TestEdgeManagerPublishesChatTURNSTLS5349WithoutBridge(t *testing.T) {
 		}
 	}
 }
+
+func TestEdgeTenantUIDSelectsLowestUIDAndPersists(t *testing.T) {
+	ctx := context.Background()
+	_, _, _, st := testManagerConfig(t)
+	m := &Manager{cfg: ManagerConfig{Store: st}}
+	// Name ordering differs from UID ordering: "aaa" is first by name but has
+	// UID "t-b"; "zzz" is last by name but has the lowest UID "t-a".
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: "t-b", Name: "aaa"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: "t-a", Name: "zzz"}); err != nil {
+		t.Fatal(err)
+	}
+	uid, err := m.edgeTenantUID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid != "t-a" {
+		t.Fatalf("edgeTenantUID=%q want lowest UID t-a (not first-by-name)", uid)
+	}
+	raw, err := st.GetSetting(ctx, SettingEdgeProjectionTenant)
+	if err != nil {
+		t.Fatalf("selection not persisted: %v", err)
+	}
+	if !strings.Contains(string(raw.Value), `"t-a"`) {
+		t.Fatalf("persisted selection=%s", raw.Value)
+	}
+}
+
+func TestEdgeTenantUIDReusesPersistedSelection(t *testing.T) {
+	ctx := context.Background()
+	_, _, _, st := testManagerConfig(t)
+	m := &Manager{cfg: ManagerConfig{Store: st}}
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: "t-a", Name: "zzz"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: "t-b", Name: "aaa"}); err != nil {
+		t.Fatal(err)
+	}
+	// Pre-persist a stable selection that is not the lowest UID.
+	if err := st.SaveSetting(ctx, domain.Setting{
+		Section: SettingEdgeProjectionTenant, UpdatedBy: "test",
+		Value: json.RawMessage(`{"tenantUid":"t-b"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	uid, err := m.edgeTenantUID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid != "t-b" {
+		t.Fatalf("edgeTenantUID=%q want persisted t-b", uid)
+	}
+}
+
+func TestEdgeTenantUIDReselectsWhenPersistedTenantGone(t *testing.T) {
+	ctx := context.Background()
+	_, _, _, st := testManagerConfig(t)
+	m := &Manager{cfg: ManagerConfig{Store: st}}
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: "t-a", Name: "zzz"}); err != nil {
+		t.Fatal(err)
+	}
+	// Persisted tenant no longer exists: re-select from the remaining tenants.
+	if err := st.SaveSetting(ctx, domain.Setting{
+		Section: SettingEdgeProjectionTenant, UpdatedBy: "test",
+		Value: json.RawMessage(`{"tenantUid":"t-missing"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	uid, err := m.edgeTenantUID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid != "t-a" {
+		t.Fatalf("edgeTenantUID=%q want re-selected t-a", uid)
+	}
+}
+
+func TestEdgeTenantUIDDefersWhenNoTenant(t *testing.T) {
+	ctx := context.Background()
+	_, _, _, st := testManagerConfig(t)
+	m := &Manager{cfg: ManagerConfig{Store: st}}
+	uid, err := m.edgeTenantUID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid != "" {
+		t.Fatalf("edgeTenantUID=%q want empty defer with no tenant", uid)
+	}
+}
