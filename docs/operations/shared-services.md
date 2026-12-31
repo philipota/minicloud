@@ -579,7 +579,17 @@ provisionnement automatique de ressource ni de courtier :
     compte Artemis et l'invalide pour l'ancien mot de passe (`Cache-Control:
     no-store`, audit `shared.broker.credential.rotate`) ;
   - `GET .../shared-services/broker/accounts` : registre en lecture seule sans
-    champ ni valeur de mot de passe.
+    champ ni valeur de mot de passe ;
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/sso` : redirige la
+    session MiniCloud authentifiée vers la page de bootstrap du courtier
+    (`https://broker.<domain>/sso#user=…&ticket=…`, `Cache-Control: no-store`)
+    avec un ticket opaque à usage unique (60 s), sans mot de passe dans l'URL ;
+  - `POST /api/v1/tenants/{tenantUid}/shared-services/broker/sso/ticket`
+    (`{"ticket":"..."}`) : échange le ticket une seule fois contre les
+    identifiants du compte console Artemis (`Cache-Control: no-store`, CORS
+    `Access-Control-Allow-Origin: *`), puis la page de bootstrap soumet le
+    formulaire de connexion Artemis en même origine et ouvre `/console/` déjà
+    authentifié.
 - **Sécurité** : le mot de passe est chiffré AES-GCM dans le coffre sous
   `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password`,
   jamais journalisé, audité en clair, persisté dans `sessionStorage` ni exposé
@@ -591,8 +601,10 @@ provisionnement automatique de ressource ni de courtier :
   personnel (`403`).
 - **Portail** : panneau **MiniCloud Message Broker / Console Artemis** dans
   `/platform/services?service=broker`, bouton **Ouvrir MiniCloud Message
-  Broker**, état du compte, révélation/rotation via `SecretReveal`, effacement
-  au changement de route/tenant/déconnexion.
+  Broker** ouvrant le SSO court vers la console Artemis (page `sso.html` servie
+  par le courtier, connexion Artemis automatique), état du compte,
+  révélation/rotation via `SecretReveal`, effacement au changement de
+  route/tenant/déconnexion.
 - **Runtime (gestion Artemis)** : les comptes console sont créés/réinitialisés et
   supprimés via l'API de gestion du courtier exposée en loopback dans le
   conteneur (Jolokia HTTP `127.0.0.1:8161`, opérations `addUser`/`removeUser`),

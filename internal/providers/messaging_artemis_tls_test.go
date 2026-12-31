@@ -111,8 +111,12 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 			t.Fatalf("roles config missing %q: %q", name, roles)
 		}
 	}
+	ssoPage := files["/tmp/artemis-sso.html"]
+	if !strings.Contains(ssoPage, "/shared-services/broker/sso/ticket") || !strings.Contains(ssoPage, "/console/auth/login") || strings.Contains(ssoPage, "localStorage") {
+		t.Fatalf("broker SSO bootstrap page unexpected: %q", ssoPage)
+	}
 	script := files["/tmp/artemis-start.sh"]
-	for _, want := range []string{"--nio", "/run/minicloud/secrets/artemis-users.properties", "etc/artemis-users.properties", "exec ./bin/artemis run"} {
+	for _, want := range []string{"--nio", "/run/minicloud/secrets/artemis-users.properties", "etc/artemis-users.properties", "web/sso/index.html", "url=\"sso\"", "exec ./bin/artemis run"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("startup script missing %q:\n%s", want, script)
 		}

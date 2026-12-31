@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -516,6 +518,177 @@ func (s *Server) handleSharedBrokerApplicationPassword(w http.ResponseWriter, r 
 		"username":  username,
 		"password":  password,
 		"issuedAt":  time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+// Broker console SSO bridges the authenticated MiniCloud session to the
+// Artemis login form through a short-lived single-use ticket carried in the
+// URL fragment. The broker-host bootstrap page exchanges the ticket on the
+// control plane (CORS, no-store), then submits the Artemis login same-origin,
+// so the user lands already authenticated without exposing long-lived
+// credentials in URLs, history, logs or audit records.
+const (
+	brokerSSOTicketKind = "broker-sso-ticket"
+	brokerSSOTicketTTL  = 60 * time.Second
+)
+
+type brokerSSOTicketPayload struct {
+	TenantUID    string `json:"tenantUid"`
+	PrincipalUID string `json:"principalUid"`
+}
+
+func (s *Server) brokerAccountByPrincipal(ctx context.Context, tenantUID, principalUID string) (domain.SharedServiceAccount, bool, error) {
+	accounts, err := s.deps.Store.ListSharedServiceAccounts(ctx, tenantUID, sharedservices.ServiceBroker)
+	if err != nil {
+		return domain.SharedServiceAccount{}, false, err
+	}
+	for _, account := range accounts {
+		if account.PrincipalUID == principalUID {
+			return account, true, nil
+		}
+	}
+	return domain.SharedServiceAccount{}, false, nil
+}
+
+func brokerAccountInactive(account domain.SharedServiceAccount) bool {
+	status := strings.ToLower(strings.TrimSpace(account.Status))
+	return status == "disabled" || status == "deleted"
+}
+
+func (s *Server) brokerConsoleCredentials(ctx context.Context, tenantUID, principalUID string) (username, password string, err error) {
+	backend := &brokerConsoleBackend{s: s}
+	admin, err := backend.consoleAdmin(ctx, tenantUID)
+	if err != nil {
+		return "", "", err
+	}
+	account, found, err := s.brokerAccountByPrincipal(ctx, tenantUID, principalUID)
+	if err != nil {
+		return "", "", err
+	}
+	if !found || brokerAccountInactive(account) {
+		return "", "", sharedservices.ErrBrokerConsoleUnavailable
+	}
+	passwordStore := &brokerPasswordStore{s: s}
+	password, err = passwordStore.Resolve(ctx, tenantUID, principalUID)
+	if err != nil {
+		return "", "", err
+	}
+	username = sharedservices.BrokerConsoleUsername(tenantUID, principalUID)
+	if err := admin.EnsureConsoleUser(ctx, username, password); err != nil {
+		return "", "", err
+	}
+	return username, password, nil
+}
+
+// handleSharedBrokerSSO redirects an authorized MiniCloud user to the
+// broker-host bootstrap page with a one-time ticket in the fragment.
+func (s *Server) handleSharedBrokerSSO(w http.ResponseWriter, r *http.Request) {
+	p, ten, ok := s.sharedBrokerPrincipal(w, r)
+	if !ok {
+		return
+	}
+	if !s.sharedBrokerAuthorized(w, r, p, ten) {
+		return
+	}
+	endpoint := strings.TrimRight(strings.TrimSpace(s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker)), "/")
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		writeSharedBrokerError(w, sharedservices.ErrBrokerResourceUnavailable)
+		return
+	}
+	unlock := sharedservices.LockBrokerAccount(ten.UID, p.UID)
+	defer unlock()
+	account, found, err := s.brokerAccountByPrincipal(r.Context(), ten.UID, p.UID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte broker impossible", nil)
+		return
+	}
+	if !found {
+		account, ok = s.sharedBrokerAccount(w, r, p, ten)
+		if !ok {
+			return
+		}
+	}
+	if brokerAccountInactive(account) {
+		writeErr(w, http.StatusForbidden, "forbidden", "compte broker inactif", nil)
+		return
+	}
+	username, _, err := s.brokerConsoleCredentials(r.Context(), ten.UID, p.UID)
+	if err != nil {
+		writeSharedBrokerError(w, err)
+		return
+	}
+	ticketID, err := auth.NewRandomToken(32)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "génération du ticket SSO impossible", nil)
+		return
+	}
+	payload, err := json.Marshal(brokerSSOTicketPayload{TenantUID: ten.UID, PrincipalUID: p.UID})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "génération du ticket SSO impossible", nil)
+		return
+	}
+	if err := s.deps.Store.PutAuthFlow(r.Context(), brokerSSOTicketKind, ticketID, payload, time.Now().UTC().Add(brokerSSOTicketTTL)); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "enregistrement du ticket SSO impossible", nil)
+		return
+	}
+	s.record(r, p, ten.UID, "", "shared.broker.sso", ticketID, "broker_sso_ticket", "Succeeded", map[string]any{
+		"service": sharedservices.ServiceBroker, "ticketId": ticketID,
+	})
+	fragment := url.Values{"user": {username}, "ticket": {ticketID}}.Encode()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	http.Redirect(w, r, endpoint+"/sso/#"+fragment, http.StatusFound)
+}
+
+func (s *Server) handleSharedBrokerSSOTicketPreflight(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Access-Control-Max-Age", "600")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleSharedBrokerSSOTicket redeems a single-use SSO ticket exactly once and
+// returns the Artemis console username/password with no-store/CORS headers.
+func (s *Server) handleSharedBrokerSSOTicket(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	var body struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "validation_error", "JSON invalide", nil)
+		return
+	}
+	ticketID := strings.TrimSpace(body.Ticket)
+	if ticketID == "" || len(ticketID) > 256 {
+		writeErr(w, http.StatusUnprocessableEntity, "validation_error", "ticket invalide", nil)
+		return
+	}
+	rec, err := s.deps.Store.ConsumeAuthFlow(r.Context(), brokerSSOTicketKind, ticketID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not_found", "ticket SSO expiré ou déjà utilisé", nil)
+		return
+	}
+	var payload brokerSSOTicketPayload
+	if err := json.Unmarshal(rec.Payload, &payload); err != nil || strings.TrimSpace(payload.TenantUID) == "" || strings.TrimSpace(payload.PrincipalUID) == "" {
+		writeErr(w, http.StatusNotFound, "not_found", "ticket SSO invalide", nil)
+		return
+	}
+	unlock := sharedservices.LockBrokerAccount(payload.TenantUID, payload.PrincipalUID)
+	defer unlock()
+	username, password, err := s.brokerConsoleCredentials(r.Context(), payload.TenantUID, payload.PrincipalUID)
+	if err != nil {
+		writeSharedBrokerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"username": username,
+		"password": password,
 	})
 }
 
