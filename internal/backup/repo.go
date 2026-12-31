@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/hkdf"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha3"
@@ -23,6 +22,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	macsubtle "github.com/tink-crypto/tink-go/v2/mac/subtle"
 )
 
 const (
@@ -314,9 +314,15 @@ func (r *repo) unseal(data []byte) ([]byte, error) {
 }
 
 func (r *repo) objectID(plaintext []byte) string {
-	mac := hmac.New(sha256.New, r.objectIDKey[:])
-	_, _ = mac.Write(plaintext)
-	return hex.EncodeToString(mac.Sum(nil))
+	mac, err := macsubtle.NewHMAC("SHA256", r.objectIDKey[:], 32)
+	if err != nil {
+		return ""
+	}
+	tag, err := mac.ComputeMAC(plaintext)
+	if err != nil {
+		return ""
+	}
+	return hex.EncodeToString(tag)
 }
 
 func (r *repo) putObject(plaintext []byte) (string, bool, error) {

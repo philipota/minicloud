@@ -69,6 +69,7 @@ nav:
       - Migration cryptographique Tink: operations/crypto-migration.md
       - Chaîne d'approvisionnement OCI: supply-chain/images.md
   - Référence:
+      - Primitives cryptographiques: security-primitives.md
       - Matrice d'administration: reference/admin-surface-matrix.md
       - Conformité des ressources: reference/resource-conformance-matrix.md
       - Inventaire services et homelab: reference/services-homelab-inventory.md
