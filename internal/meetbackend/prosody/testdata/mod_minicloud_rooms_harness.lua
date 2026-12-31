@@ -104,6 +104,7 @@ local function create_room(name, domain)
         local occ = {
             nick = occupant_jid,
             bare_jid = bare_jid,
+            jid = bare_jid .. "/session",
             role = role or "participant",
             presence = presence,
         }
@@ -673,7 +674,7 @@ assert_eq(#lobby_main.routed, 1, "approval sends mediated invite")
 local invite_message = lobby_main.routed[1]
 assert_eq(invite_message.name, "message", "invite is a message stanza")
 assert_eq(invite_message.attr.from, lobby_main.jid, "invite comes from main room")
-assert_eq(invite_message.attr.to, "guest1@meet.jitsi", "invite targets approved guest")
+assert_eq(invite_message.attr.to, "guest1@meet.jitsi/session", "invite targets approved guest full JID")
 assert_eq(invite_message.tags[1].name, "x", "invite muc#user payload")
 assert_eq(invite_message.tags[1].tags[1].name, "invite", "mediated invite element")
 assert_eq(invite_message.tags[1].tags[1].attr.from, lobby_main.jid, "invite actor is main room")

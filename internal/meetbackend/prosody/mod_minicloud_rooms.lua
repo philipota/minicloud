@@ -319,12 +319,25 @@ local function apply_lobby_approve(room_name, request_id)
     end
     local bare = occ.bare_jid;
     if not bare or bare == "" then return false end
+    -- Prefer the lobby occupant's full real JID: BOSH clients that have not
+    -- sent global presence yet have no top resource for bare-JID delivery.
+    local target = bare;
+    if occ.jid and occ.jid ~= "" then
+        target = occ.jid;
+    elseif occ.each_session then
+        for real_jid in occ:each_session() do
+            if real_jid and real_jid ~= "" then
+                target = real_jid;
+                break;
+            end
+        end
+    end
     -- Approval moves real XMPP state: grant member affiliation on the main room
     -- (never owner) and send the mediated invite Jitsi lobby clients wait for.
     if main_room.set_affiliation then
         main_room:set_affiliation(true, bare, "member");
     end
-    local invite = st.message({ from = main_room.jid, to = bare, id = "mc-lobby-" .. request_id })
+    local invite = st.message({ from = main_room.jid, to = target, id = "mc-lobby-" .. request_id })
         :tag("x", { xmlns = MUC_USER_NS })
         :tag("invite", { from = main_room.jid })
         :up():up();
