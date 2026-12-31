@@ -230,6 +230,19 @@ local function is_lobby_moderator(main_room, occ)
     return occ.role == "moderator";
 end
 
+-- Prosody stores occupant.nick as the full in-room JID (room@host/nick);
+-- the lobby request identifier is its resource part. The Lua harness also
+-- accepts bare nicks for older fixtures.
+local function lobby_occupant_id(occ)
+    if not occ then return "" end
+    local raw = tostring(occ.nick or "");
+    if raw == "" then return "" end
+    local resource = jid.resource and jid.resource(raw) or nil;
+    if resource and resource ~= "" then return tostring(resource) end
+    local tail = raw:match("([^/]+)$");
+    return tostring(tail or raw);
+end
+
 local function collect_lobby_report()
     local report = {};
     local names = {};
@@ -246,10 +259,11 @@ local function collect_lobby_report()
                 local requests = {};
                 if lobby_room.each_occupant then
                     for _, occ in lobby_room:each_occupant() do
-                        if occ and occ.nick and occ.nick ~= "" and not is_lobby_moderator(main_room, occ) then
+                        local occupant_id = lobby_occupant_id(occ);
+                        if occupant_id ~= "" and not is_lobby_moderator(main_room, occ) then
                             table.insert(requests, {
-                                id = tostring(occ.nick);
-                                nick = tostring(occ.nick);
+                                id = occupant_id;
+                                nick = occupant_id;
                                 name = display_name_for_occupant(occ);
                             });
                         end
@@ -276,7 +290,7 @@ local function find_lobby_occupant(lobby_room, request_id)
     end
     if lobby_room.each_occupant then
         for _, occ in lobby_room:each_occupant() do
-            if occ and tostring(occ.nick) == request_id then
+            if occ and (tostring(occ.nick) == request_id or lobby_occupant_id(occ) == request_id) then
                 return occ;
             end
         end

@@ -100,14 +100,15 @@ local function create_room(name, domain)
                 return nil
             end,
         }
+        local occupant_jid = self.jid .. "/" .. nick
         local occ = {
-            nick = nick,
+            nick = occupant_jid,
             bare_jid = bare_jid,
             role = role or "participant",
             presence = presence,
         }
         function occ:get_presence() return self.presence end
-        self.occupants[self.jid .. "/" .. nick] = occ
+        self.occupants[occupant_jid] = occ
         return occ
     end
     function room:each_occupant()

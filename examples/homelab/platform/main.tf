@@ -137,7 +137,7 @@ resource "minicloud_role" "vpn_user" {
 
 resource "minicloud_role" "dbstudio_user" {
   name        = "shared-dbstudio-user"
-  permissions = ["shared/dbstudio/use"]
+  permissions = ["shared/dbstudio/use", "databases/read"]
 }
 
 resource "minicloud_role" "broker_user" {

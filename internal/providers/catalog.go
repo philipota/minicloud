@@ -463,7 +463,8 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 					"FORGEJO__server__HTTP_PORT": "3000", "FORGEJO__database__DB_TYPE": "sqlite3",
 					"FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": rootURL,
 					"FORGEJO__server__DOMAIN": domainName, "FORGEJO__server__SSH_DOMAIN": domainName,
-					"FORGEJO__server__DISABLE_SSH": "true", "FORGEJO__service__DISABLE_REGISTRATION": "true",
+					"FORGEJO__server__DISABLE_SSH": "true", "FORGEJO__server__LANDING_PAGE": "login",
+					"FORGEJO__service__DISABLE_REGISTRATION": "true",
 					// Private-by-default Forgejo: anonymous users cannot view any page or API and
 					// new repositories/users/organisations are private.
 					"FORGEJO__service__REQUIRE_SIGNIN_VIEW":               "true",
