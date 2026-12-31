@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 )
 
 // ErrBrokerResourceUnavailable reports that the tenant has no usable
@@ -14,6 +15,48 @@ import (
 // (no console account is created without a broker resource), while the HTTP
 // access endpoints turn it into a clear unavailable state.
 var ErrBrokerResourceUnavailable = errors.New("ressource messaging/broker indisponible")
+
+// ErrBrokerConsoleUnavailable is the sanitized error returned when a console
+// account mutation fails. Backend diagnostics (which may contain credentials)
+// are deliberately dropped at the adapter boundary.
+var ErrBrokerConsoleUnavailable = errors.New("broker: opération du compte console indisponible")
+
+type brokerAccountLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+var (
+	brokerAccountLocksMu sync.Mutex
+	brokerAccountLocks   = map[string]*brokerAccountLock{}
+)
+
+// LockBrokerAccount serializes console-account credential operations for one
+// tenant principal. The same per-principal lock is used by the adapter
+// lifecycle, HTTP reveal/rotation handlers and the background controller, so
+// password resolution, provider mutation and encrypted-secret persistence
+// cannot interleave for the same account.
+func LockBrokerAccount(tenantUID, principalUID string) func() {
+	key := strings.TrimSpace(tenantUID) + "\x00" + strings.TrimSpace(principalUID)
+	brokerAccountLocksMu.Lock()
+	entry := brokerAccountLocks[key]
+	if entry == nil {
+		entry = &brokerAccountLock{}
+		brokerAccountLocks[key] = entry
+	}
+	entry.refs++
+	brokerAccountLocksMu.Unlock()
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		brokerAccountLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(brokerAccountLocks, key)
+		}
+		brokerAccountLocksMu.Unlock()
+	}
+}
 
 // BrokerAccountBackend is the console-account seam implemented by the
 // messaging/broker provider. Implementations must send the password only
@@ -116,8 +159,10 @@ func (a *BrokerAdapter) Ensure(ctx context.Context, account Account) error {
 	if err := validateAccount(ServiceBroker, account); err != nil {
 		return err
 	}
+	unlock := LockBrokerAccount(account.TenantUID, account.PrincipalUID)
+	defer unlock()
 	if accountIsDisabled(account) {
-		return a.backend.DisableAccount(ctx, account.TenantUID, account.PrincipalUID)
+		return brokerBackendError(a.backend.DisableAccount(ctx, account.TenantUID, account.PrincipalUID))
 	}
 	if !a.resourceAvailable(ctx, account) {
 		return nil
@@ -126,7 +171,7 @@ func (a *BrokerAdapter) Ensure(ctx context.Context, account Account) error {
 	if err != nil {
 		return err
 	}
-	return ignoreMissingBrokerResource(a.backend.EnsureAccount(ctx, account.TenantUID, account.PrincipalUID, a.username(account), password))
+	return brokerBackendError(a.backend.EnsureAccount(ctx, account.TenantUID, account.PrincipalUID, a.username(account), password))
 }
 
 // Update synchronises the console account (idempotent upsert).
@@ -134,8 +179,10 @@ func (a *BrokerAdapter) Update(ctx context.Context, account Account) error {
 	if err := validateAccount(ServiceBroker, account); err != nil {
 		return err
 	}
+	unlock := LockBrokerAccount(account.TenantUID, account.PrincipalUID)
+	defer unlock()
 	if accountIsDisabled(account) {
-		return a.backend.DisableAccount(ctx, account.TenantUID, account.PrincipalUID)
+		return brokerBackendError(a.backend.DisableAccount(ctx, account.TenantUID, account.PrincipalUID))
 	}
 	if !a.resourceAvailable(ctx, account) {
 		return nil
@@ -144,7 +191,7 @@ func (a *BrokerAdapter) Update(ctx context.Context, account Account) error {
 	if err != nil {
 		return err
 	}
-	return ignoreMissingBrokerResource(a.backend.EnsureAccount(ctx, account.TenantUID, account.PrincipalUID, a.username(account), password))
+	return brokerBackendError(a.backend.EnsureAccount(ctx, account.TenantUID, account.PrincipalUID, a.username(account), password))
 }
 
 // Disable blocks the console login immediately.
@@ -152,7 +199,9 @@ func (a *BrokerAdapter) Disable(ctx context.Context, account Account) error {
 	if err := validateAccount(ServiceBroker, account); err != nil {
 		return err
 	}
-	return ignoreMissingBrokerResource(a.backend.DisableAccount(ctx, account.TenantUID, account.PrincipalUID))
+	unlock := LockBrokerAccount(account.TenantUID, account.PrincipalUID)
+	defer unlock()
+	return brokerBackendError(a.backend.DisableAccount(ctx, account.TenantUID, account.PrincipalUID))
 }
 
 // Delete removes the console account.
@@ -160,7 +209,9 @@ func (a *BrokerAdapter) Delete(ctx context.Context, account Account) error {
 	if err := validateAccount(ServiceBroker, account); err != nil {
 		return err
 	}
-	return ignoreMissingBrokerResource(a.backend.DeleteAccount(ctx, account.TenantUID, account.PrincipalUID))
+	unlock := LockBrokerAccount(account.TenantUID, account.PrincipalUID)
+	defer unlock()
+	return brokerBackendError(a.backend.DeleteAccount(ctx, account.TenantUID, account.PrincipalUID))
 }
 
 // resourceAvailable avoids resolving or generating a password for tenants
@@ -176,11 +227,14 @@ func (a *BrokerAdapter) resourceAvailable(ctx context.Context, account Account) 
 	return true
 }
 
-func ignoreMissingBrokerResource(err error) error {
-	if errors.Is(err, ErrBrokerResourceUnavailable) {
+// brokerBackendError maps a missing broker resource to a lifecycle no-op and
+// sanitizes every other backend failure so raw command diagnostics (which may
+// echo credentials) never cross the adapter boundary.
+func brokerBackendError(err error) error {
+	if err == nil || errors.Is(err, ErrBrokerResourceUnavailable) {
 		return nil
 	}
-	return err
+	return ErrBrokerConsoleUnavailable
 }
 
 // Reconcile is a no-op for the resource-backed broker: availability is driven

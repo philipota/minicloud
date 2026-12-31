@@ -178,6 +178,11 @@ type Server struct {
 	// platformSecretRotateHook overrides the per-ref rotate during platform
 	// secret rotation for tests; nil uses s.deps.Secrets.Rotate directly.
 	platformSecretRotateHook func(ctx context.Context, ref string, value []byte) error
+
+	// brokerSecrets optionally overrides the secret store used by the Message
+	// Broker console-account adapter when wired outside the HTTP server
+	// (bootstrap/controller) or with a narrow test fake.
+	brokerSecrets BrokerSecretStore
 }
 type ctxKey string
 

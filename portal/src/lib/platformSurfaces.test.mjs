@@ -332,6 +332,12 @@ test("Message Broker panel exposes one-time Artemis credentials and rotation via
   const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
   const secretBlock = portal.slice(portal.indexOf("function clearOneTimePlatformSecrets()"), portal.indexOf("function invalidateOneTimePlatformSecrets()"));
   assert.ok(secretBlock.includes("app.brokerCredential = null"), "broker credential must be cleared with one-time platform secrets");
+  const clearBlock = portal.slice(portal.indexOf("clearBrokerCredential()"), portal.indexOf("async loadBrokerMe("));
+  assert.ok(clearBlock.includes("app.brokerCredentialError = \"\"") && clearBlock.includes("app.brokerCredentialLoading = false"), "clearing broker credential must reset error/loading state");
+  const loadMeBlock = portal.slice(portal.indexOf("async loadBrokerMe("), portal.indexOf("async revealBrokerCredential()"));
+  assert.ok(loadMeBlock.includes("captureSecretRequest(\"broker\")") && loadMeBlock.includes("secretRequestGuard.applyIfCurrent"), "broker /me must use the stale-response scope guard");
+  const purgeBlock = portal.slice(portal.indexOf("function purgeSecrets()"), portal.indexOf("function resetSessionState("));
+  assert.ok(purgeBlock.includes("app.brokerMe = null") && purgeBlock.includes("app.brokerMeLoading = false"), "tenant/route purge must clear broker /me metadata");
   const revealBlock = portal.slice(portal.indexOf("async revealBrokerCredential()"), portal.indexOf("async rotateBrokerPassword()"));
   assert.ok(revealBlock.includes("captureSecretRequest(\"broker\")") && revealBlock.includes("secretRequestGuard.applyIfCurrent"), "broker reveal must use the stale-response scope guard");
   const rotateBlock = portal.slice(portal.indexOf("async rotateBrokerPassword()"), portal.indexOf("async loadSharedConfigs()"));

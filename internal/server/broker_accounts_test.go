@@ -25,6 +25,7 @@ type serverBrokerConsoleProvider struct {
 	opened      []string
 	consoleErr  error
 	failFactory error
+	ensureHook  func()
 }
 
 func newServerBrokerConsoleProvider() *serverBrokerConsoleProvider {
@@ -50,6 +51,13 @@ func (p *serverBrokerConsoleProvider) OpenMessagingArtemisConsoleAdmin(_ context
 type serverBrokerConsoleAdmin struct{ provider *serverBrokerConsoleProvider }
 
 func (a *serverBrokerConsoleAdmin) EnsureConsoleUser(_ context.Context, username, password string) error {
+	a.provider.mu.Lock()
+	hook := a.provider.ensureHook
+	a.provider.ensureHook = nil
+	a.provider.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	a.provider.mu.Lock()
 	defer a.provider.mu.Unlock()
 	a.provider.calls = append(a.provider.calls, "ensure:"+username)
@@ -84,9 +92,14 @@ func (a *serverBrokerConsoleAdmin) DeleteConsoleUser(_ context.Context, username
 
 func createServerBrokerResource(t *testing.T, e *testEnv, name, uid string) domain.Resource {
 	t.Helper()
+	return createServerBrokerResourceWithState(t, e, name, uid, domain.ProvisioningSucceeded)
+}
+
+func createServerBrokerResourceWithState(t *testing.T, e *testEnv, name, uid, state string) domain.Resource {
+	t.Helper()
 	ctx := context.Background()
 	projectUID, _ := domain.NewUID()
-	if err := e.st.CreateProject(ctx, domain.Project{UID: projectUID, TenantUID: e.ten.UID, Name: "prod-broker"}); err != nil {
+	if err := e.st.CreateProject(ctx, domain.Project{UID: projectUID, TenantUID: e.ten.UID, Name: "prod-broker-" + name}); err != nil {
 		t.Fatal(err)
 	}
 	project, err := e.st.GetProject(ctx, e.ten.UID, projectUID)
@@ -110,7 +123,22 @@ func createServerBrokerResource(t *testing.T, e *testEnv, name, uid string) doma
 	if err := e.st.CreateResource(ctx, resource); err != nil {
 		t.Fatal(err)
 	}
-	return resource
+	created, err := e.st.GetResource(ctx, resource.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := domain.ResourceStatus{ProvisioningState: state}
+	if state == domain.ProvisioningSucceeded {
+		status.Health = "Healthy"
+	}
+	if _, err := e.st.UpdateResourceObserved(ctx, resource.UID, created.Generation, status, map[string]any{}, map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := e.st.GetResource(ctx, resource.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return updated
 }
 
 func attachBrokerTestProvider(t *testing.T, e *testEnv, withResource bool) *serverBrokerConsoleProvider {
@@ -308,6 +336,173 @@ func TestSharedBrokerRevealRotateAndNoSecretLeak(t *testing.T) {
 	st, failed, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/broker/application-password", aliceToken, map[string]any{}, nil)
 	if st != http.StatusBadGateway || strings.Contains(mustJSON(failed), newPassword) {
 		t.Fatalf("provider failure response=%d %v", st, failed)
+	}
+	storedAfterFailure, err := e.sec.Reveal(t.Context(), e.ten.UID, sharedservices.BrokerAccountPasswordRef(e.ten.UID, aliceUID))
+	if err != nil || string(storedAfterFailure) != newPassword {
+		t.Fatalf("failed rotation did not keep the previous stored password: err=%v", err)
+	}
+	provider.mu.Lock()
+	consoleAfterFailure := provider.users[username]
+	provider.mu.Unlock()
+	if consoleAfterFailure != newPassword {
+		t.Fatal("failed rotation changed the console account password")
+	}
+}
+
+func TestSharedBrokerRequiresUsableBrokerResource(t *testing.T) {
+	for _, state := range []string{
+		domain.ProvisioningPending,
+		domain.ProvisioningCreating,
+		domain.ProvisioningUpdating,
+		domain.ProvisioningDeleting,
+		domain.ProvisioningFailed,
+		domain.ProvisioningCanceled,
+	} {
+		t.Run(state, func(t *testing.T) {
+			e := newEnv(t)
+			provider := newServerBrokerConsoleProvider()
+			e.srv.deps.Resources.RegisterProvider("messaging", "broker", provider)
+			createServerBrokerResourceWithState(t, e, "broker", "res-broker", state)
+			e.srv.attachBrokerSharedService(e.srv.SharedServicesRuntime())
+			_, token := createBrokerTestUser(t, e, "Alice Unusable", "alice.unusable@example.test")
+			beforeAccounts, err := e.st.ListSharedServiceAccounts(context.Background(), e.ten.UID, sharedservices.ServiceBroker)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			st, me, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/me", token, nil, nil)
+			if st != http.StatusOK || me["available"] != false || me["status"] != "Unavailable" {
+				t.Fatalf("me with %s resource=%d %v", state, st, me)
+			}
+			if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/credential", token, nil, nil); st != http.StatusServiceUnavailable {
+				t.Fatalf("credential with %s resource=%d %v", state, st, body)
+			}
+			if st, body, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/broker/application-password", token, map[string]any{}, nil); st != http.StatusServiceUnavailable {
+				t.Fatalf("rotate with %s resource=%d %v", state, st, body)
+			}
+			provider.mu.Lock()
+			opened, users := len(provider.opened), len(provider.users)
+			provider.mu.Unlock()
+			if opened != 0 || users != 0 {
+				t.Fatalf("unusable %s resource opened admin or created account: opened=%d users=%d", state, opened, users)
+			}
+			afterAccounts, err := e.st.ListSharedServiceAccounts(context.Background(), e.ten.UID, sharedservices.ServiceBroker)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(afterAccounts) != len(beforeAccounts) {
+				t.Fatalf("unusable %s resource changed account rows: %d -> %d", state, len(beforeAccounts), len(afterAccounts))
+			}
+		})
+	}
+}
+
+func TestSharedBrokerResolvesOnlyUsableResourceAmongMany(t *testing.T) {
+	e := newEnv(t)
+	provider := newServerBrokerConsoleProvider()
+	e.srv.deps.Resources.RegisterProvider("messaging", "broker", provider)
+	createServerBrokerResourceWithState(t, e, "failed-broker", "res-broker-failed", domain.ProvisioningFailed)
+	createServerBrokerResourceWithState(t, e, "usable-broker", "res-broker-usable", domain.ProvisioningSucceeded)
+	e.srv.attachBrokerSharedService(e.srv.SharedServicesRuntime())
+	_, token := createBrokerTestUser(t, e, "Alice Mixed", "alice.mixed@example.test")
+	st, me, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/me", token, nil, nil)
+	if st != http.StatusOK || me["available"] != true {
+		t.Fatalf("me with one usable resource=%d %v", st, me)
+	}
+	if st, cred, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/credential", token, nil, nil); st != http.StatusOK || cred["password"] == "" {
+		t.Fatalf("credential with one usable resource=%d %v", st, cred)
+	}
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	if len(provider.opened) == 0 || provider.opened[0] != "res-broker-usable" {
+		t.Fatalf("provider opened unusable resource: %v", provider.opened)
+	}
+}
+
+func TestSharedBrokerRevealWaitsForInFlightAccountOperation(t *testing.T) {
+	e := newEnv(t)
+	provider := attachBrokerTestProvider(t, e, true)
+	aliceUID, aliceToken := createBrokerTestUser(t, e, "Alice Lock", "alice.lock@example.test")
+
+	// Backfill and fetch the registry account without generating a password.
+	if st, me, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/me", aliceToken, nil, nil); st != http.StatusOK || me["available"] != true {
+		t.Fatalf("me=%d %v", st, me)
+	}
+	accounts, err := e.st.ListSharedServiceAccounts(context.Background(), e.ten.UID, sharedservices.ServiceBroker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var account domain.SharedServiceAccount
+	for _, candidate := range accounts {
+		if candidate.PrincipalUID == aliceUID {
+			account = candidate
+		}
+	}
+	if account.UID == "" {
+		t.Fatal("broker account row missing")
+	}
+	adapter, ok := e.srv.SharedServicesRuntime().Adapter(sharedservices.ServiceBroker)
+	if !ok {
+		t.Fatal("broker adapter missing")
+	}
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	provider.mu.Lock()
+	provider.ensureHook = func() { close(entered); <-release }
+	provider.mu.Unlock()
+
+	adapterDone := make(chan error, 1)
+	go func() {
+		adapterDone <- adapter.Ensure(context.Background(), sharedservices.AccountFromDomain(account))
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("adapter Ensure did not reach the console backend")
+	}
+
+	provider.mu.Lock()
+	openedBaseline := len(provider.opened)
+	provider.mu.Unlock()
+	type revealResult struct {
+		status int
+		body   map[string]any
+	}
+	revealDone := make(chan revealResult, 1)
+	go func() {
+		st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/credential", aliceToken, nil, nil)
+		revealDone <- revealResult{status: st, body: body}
+	}()
+	select {
+	case early := <-revealDone:
+		t.Fatalf("reveal completed while account lock held: %d %v", early.status, early.body)
+	case <-time.After(100 * time.Millisecond):
+	}
+	provider.mu.Lock()
+	opened := len(provider.opened)
+	provider.mu.Unlock()
+	if opened != openedBaseline {
+		t.Fatalf("reveal opened console admin while account lock held: baseline=%d opened=%d", openedBaseline, opened)
+	}
+	released = true
+	close(release)
+	if err := <-adapterDone; err != nil {
+		t.Fatalf("adapter Ensure=%v", err)
+	}
+	select {
+	case res := <-revealDone:
+		if res.status != http.StatusOK || res.body["password"] == "" {
+			t.Fatalf("reveal after release=%d %v", res.status, res.body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("reveal did not complete after releasing account lock")
 	}
 }
 

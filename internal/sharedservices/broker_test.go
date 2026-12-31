@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type fakeBrokerBackend struct {
@@ -176,22 +177,81 @@ func TestBrokerAdapterDisabledAccountIsNotProvisioned(t *testing.T) {
 func TestBrokerAdapterErrorsDoNotLeakPassword(t *testing.T) {
 	const leaked = "super-secret-password-value"
 	backend := newFakeBrokerBackend()
-	backend.err = errors.New("artemis failed: " + leaked)
+	backend.err = errors.New("artemis failed: MESSAGING_PASSWORD=" + leaked)
 	src := &fakeBrokerPasswordSource{value: leaked}
 	adapter, _ := NewBrokerAdapter(BrokerConfig{Backend: backend, Password: src})
-	err := adapter.Ensure(context.Background(), brokerAccount("tenant-a", "principal-1"))
-	if err == nil {
-		t.Fatal("expected error")
+	for _, err := range []error{
+		adapter.Ensure(context.Background(), brokerAccount("tenant-a", "principal-1")),
+		adapter.Disable(context.Background(), brokerAccount("tenant-a", "principal-1")),
+		adapter.Delete(context.Background(), brokerAccount("tenant-a", "principal-1")),
+	} {
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		if strings.Contains(err.Error(), leaked) || strings.Contains(err.Error(), "MESSAGING_PASSWORD") {
+			t.Fatalf("adapter error leaked backend diagnostics: %v", err)
+		}
+		if !errors.Is(err, ErrBrokerConsoleUnavailable) {
+			t.Fatalf("adapter error not sanitized sentinel: %v", err)
+		}
 	}
-	// The backend's own error may echo its own string, but the adapter must not
-	// embed the password itself. Use a password distinct from the backend error.
-	backend2 := newFakeBrokerBackend()
-	backend2.err = errors.New("artemis unavailable")
-	src2 := &fakeBrokerPasswordSource{value: leaked}
-	adapter2, _ := NewBrokerAdapter(BrokerConfig{Backend: backend2, Password: src2})
-	err2 := adapter2.Ensure(context.Background(), brokerAccount("tenant-a", "principal-1"))
-	if err2 == nil || strings.Contains(err2.Error(), leaked) {
-		t.Fatalf("adapter error leaked password: %v", err2)
+}
+
+type blockingBrokerBackend struct {
+	fakeBrokerBackend
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingBrokerBackend) EnsureAccount(ctx context.Context, tenantUID, principalUID, username, password string) error {
+	select {
+	case b.entered <- struct{}{}:
+	default:
+	}
+	<-b.release
+	return b.fakeBrokerBackend.EnsureAccount(ctx, tenantUID, principalUID, username, password)
+}
+
+func TestBrokerAdapterSerializesPerAccountOperations(t *testing.T) {
+	backend := &blockingBrokerBackend{
+		fakeBrokerBackend: *newFakeBrokerBackend(),
+		entered:           make(chan struct{}, 2),
+		release:           make(chan struct{}),
+	}
+	src := &fakeBrokerPasswordSource{value: "pw"}
+	adapter, err := NewBrokerAdapter(BrokerConfig{Backend: backend, Password: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := brokerAccount("tenant-a", "principal-1")
+	var wg sync.WaitGroup
+	wg.Add(2)
+	errs := make(chan error, 2)
+	go func() { defer wg.Done(); errs <- adapter.Ensure(context.Background(), account) }()
+	select {
+	case <-backend.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first Ensure did not reach backend")
+	}
+	go func() { defer wg.Done(); errs <- adapter.Ensure(context.Background(), account) }()
+	select {
+	case <-backend.entered:
+		t.Fatal("second operation entered backend while the first still held the account lock")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(backend.release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	backend.mu.Lock()
+	calls := backend.ensureCalls
+	backend.mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("ensure calls=%d", calls)
 	}
 }
 

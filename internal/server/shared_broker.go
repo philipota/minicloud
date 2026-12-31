@@ -12,7 +12,6 @@ import (
 	"github.com/philipota/minicloud/internal/providers"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/resources"
-	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -28,6 +27,28 @@ import (
 // principal's broker console password.
 func brokerAccountPasswordRef(tenantUID, principalUID string) string {
 	return sharedservices.BrokerAccountPasswordRef(tenantUID, principalUID)
+}
+
+// BrokerSecretStore is the narrow secret-store contract required by the
+// Message Broker console-account adapter. *secrets.Service satisfies it.
+type BrokerSecretStore interface {
+	Reveal(ctx context.Context, tenantUID, ref string) ([]byte, error)
+	Put(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error)
+	Rotate(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error)
+	Delete(ctx context.Context, tenantUID, ref string) error
+}
+
+func (s *Server) brokerSecretStore() BrokerSecretStore {
+	if s == nil {
+		return nil
+	}
+	if s.brokerSecrets != nil {
+		return s.brokerSecrets
+	}
+	if s.deps.Secrets != nil {
+		return s.deps.Secrets
+	}
+	return nil
 }
 
 func randomBrokerPassword() (string, error) {
@@ -122,15 +143,31 @@ type brokerPasswordStore struct {
 	s *Server
 }
 
-func (p *brokerPasswordStore) Resolve(ctx context.Context, tenantUID, principalUID string) (string, error) {
-	if p == nil || p.s == nil || p.s.deps.Secrets == nil {
-		return "", errors.New("coffre de secrets indisponible")
+// current returns the stored password when one exists without generating a new
+// value. Callers must hold sharedservices.LockBrokerAccount.
+func (p *brokerPasswordStore) current(ctx context.Context, tenantUID, principalUID string) (string, bool, error) {
+	if p == nil || p.s == nil {
+		return "", false, errors.New("coffre de secrets indisponible")
 	}
-	ref := brokerAccountPasswordRef(tenantUID, principalUID)
-	if raw, err := p.s.deps.Secrets.Reveal(ctx, tenantUID, ref); err == nil {
-		return string(raw), nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return "", errors.New("lecture du mot de passe broker impossible")
+	secretsStore := p.s.brokerSecretStore()
+	if secretsStore == nil {
+		return "", false, errors.New("coffre de secrets indisponible")
+	}
+	raw, err := secretsStore.Reveal(ctx, tenantUID, brokerAccountPasswordRef(tenantUID, principalUID))
+	if err == nil {
+		return string(raw), true, nil
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return "", false, nil
+	}
+	return "", false, errors.New("lecture du mot de passe broker impossible")
+}
+
+// Resolve returns the existing password or generates and persists one on first
+// use. Callers must hold sharedservices.LockBrokerAccount.
+func (p *brokerPasswordStore) Resolve(ctx context.Context, tenantUID, principalUID string) (string, error) {
+	if password, ok, err := p.current(ctx, tenantUID, principalUID); err != nil || ok {
+		return password, err
 	}
 	password, err := randomBrokerPassword()
 	if err != nil {
@@ -143,22 +180,26 @@ func (p *brokerPasswordStore) Resolve(ctx context.Context, tenantUID, principalU
 }
 
 func (p *brokerPasswordStore) set(ctx context.Context, tenantUID, principalUID, password string) error {
-	if p == nil || p.s == nil || p.s.deps.Secrets == nil {
+	if p == nil || p.s == nil {
+		return errors.New("coffre de secrets indisponible")
+	}
+	secretsStore := p.s.brokerSecretStore()
+	if secretsStore == nil {
 		return errors.New("coffre de secrets indisponible")
 	}
 	ref := brokerAccountPasswordRef(tenantUID, principalUID)
 	scope := "broker/" + tenantUID
-	if _, err := p.s.deps.Secrets.Reveal(ctx, tenantUID, ref); err == nil {
-		if _, rerr := p.s.deps.Secrets.Rotate(ctx, tenantUID, ref, []byte(password)); rerr != nil {
+	if _, err := secretsStore.Reveal(ctx, tenantUID, ref); err == nil {
+		if _, rerr := secretsStore.Rotate(ctx, tenantUID, ref, []byte(password)); rerr != nil {
 			return errors.New("enregistrement du mot de passe broker impossible")
 		}
 		return nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return errors.New("lecture du mot de passe broker impossible")
 	}
-	if _, err := p.s.deps.Secrets.Put(ctx, tenantUID, scope, ref, []byte(password)); err != nil {
+	if _, err := secretsStore.Put(ctx, tenantUID, scope, ref, []byte(password)); err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			if _, rerr := p.s.deps.Secrets.Rotate(ctx, tenantUID, ref, []byte(password)); rerr == nil {
+			if _, rerr := secretsStore.Rotate(ctx, tenantUID, ref, []byte(password)); rerr == nil {
 				return nil
 			}
 		}
@@ -167,16 +208,35 @@ func (p *brokerPasswordStore) set(ctx context.Context, tenantUID, principalUID, 
 	return nil
 }
 
+func (p *brokerPasswordStore) remove(ctx context.Context, tenantUID, principalUID string) error {
+	if p == nil || p.s == nil {
+		return errors.New("coffre de secrets indisponible")
+	}
+	secretsStore := p.s.brokerSecretStore()
+	if secretsStore == nil {
+		return errors.New("coffre de secrets indisponible")
+	}
+	if err := secretsStore.Delete(ctx, tenantUID, brokerAccountPasswordRef(tenantUID, principalUID)); err != nil {
+		return errors.New("nettoyage du mot de passe broker impossible")
+	}
+	return nil
+}
+
 func (p *brokerPasswordStore) has(ctx context.Context, tenantUID, principalUID string) bool {
-	if p == nil || p.s == nil || p.s.deps.Secrets == nil {
+	if p == nil || p.s == nil {
 		return false
 	}
-	_, err := p.s.deps.Secrets.Reveal(ctx, tenantUID, brokerAccountPasswordRef(tenantUID, principalUID))
+	secretsStore := p.s.brokerSecretStore()
+	if secretsStore == nil {
+		return false
+	}
+	_, err := secretsStore.Reveal(ctx, tenantUID, brokerAccountPasswordRef(tenantUID, principalUID))
 	return err == nil
 }
 
-// resolveTenantBrokerResource finds the single messaging/broker resource owned
-// by a tenant. Ambiguous or missing resources are refused.
+// resolveTenantBrokerResource finds the single usable messaging/broker resource
+// owned by a tenant. Pending/updating/deleting/failed resources are ignored;
+// ambiguous or missing usable resources are refused.
 func resolveTenantBrokerResource(ctx context.Context, st *store.Store, tenantUID string) (domain.Resource, error) {
 	tenantUID = strings.TrimSpace(tenantUID)
 	if st == nil || tenantUID == "" {
@@ -192,9 +252,16 @@ func resolveTenantBrokerResource(ctx context.Context, st *store.Store, tenantUID
 			return domain.Resource{}, providers.ErrMessagingArtemisUnavailable
 		}
 		for _, resource := range resources {
-			if strings.TrimSpace(resource.TenantUID) == tenantUID {
-				matches = append(matches, resource)
+			if strings.TrimSpace(resource.TenantUID) != tenantUID {
+				continue
 			}
+			// Only an active/provisioned broker is usable: pending, updating,
+			// deleting or failed resources must never yield credentials or an
+			// account-provisioning attempt.
+			if !strings.EqualFold(strings.TrimSpace(resource.Status.ProvisioningState), domain.ProvisioningSucceeded) {
+				continue
+			}
+			matches = append(matches, resource)
 		}
 	}
 	if len(matches) != 1 {
@@ -257,26 +324,18 @@ func (s *Server) sharedBrokerPrincipal(w http.ResponseWriter, r *http.Request) (
 	return p, ten, true
 }
 
-// sharedBrokerAuthorized authorizes reveal/rotation: the account owner (with
-// shared/broker/use) or a tenant administrator (settings/manage).
-func (s *Server) sharedBrokerAuthorized(w http.ResponseWriter, r *http.Request, p auth.Principal, ten domain.Tenant, principalUID string) bool {
+// sharedBrokerAuthorized authorizes reveal/rotation for the caller's own
+// console account. Every handler resolves the caller's account row, so no
+// cross-principal administrator path exists.
+func (s *Server) sharedBrokerAuthorized(w http.ResponseWriter, r *http.Request, p auth.Principal, ten domain.Tenant) bool {
 	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
-	if p.UID == principalUID {
-		if s.forbid(w, p, rbac.ActionSharedBrokerUse, scope) {
-			return false
-		}
-		return true
-	}
-	if s.allowed(p, rbac.ActionSettingsManage, scope) {
-		return true
-	}
-	writeErr(w, http.StatusForbidden, "forbidden", "permission refusée", nil)
-	return false
+	return !s.forbid(w, p, rbac.ActionSharedBrokerUse, scope)
 }
 
 // handleSharedBrokerMe returns the caller's broker console account state
 // without ever exposing the password. It reports a clear unavailable state when
-// the tenant has no messaging/broker resource.
+// the tenant has no usable messaging/broker resource and does not backfill any
+// registry account row in that case.
 func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 	p, ten, ok := s.sharedBrokerPrincipal(w, r)
 	if !ok {
@@ -285,17 +344,30 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionSharedBrokerUse, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	backend := &brokerConsoleBackend{s: s}
+	passwordStore := &brokerPasswordStore{s: s}
+	if !backend.BrokerResourceAvailable(r.Context(), ten.UID) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"serviceId":    sharedservices.ServiceBroker,
+			"tenantUid":    ten.UID,
+			"principalUid": p.UID,
+			"username":     sharedservices.BrokerConsoleUsername(ten.UID, p.UID),
+			"status":       "Unavailable",
+			"available":    false,
+			"hasPassword":  false,
+			"endpoint":     s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker),
+		})
+		return
+	}
 	account, ok := s.sharedBrokerAccount(w, r, p, ten)
 	if !ok {
 		return
 	}
 	username := sharedservices.BrokerConsoleUsername(ten.UID, account.PrincipalUID)
-	backend := &brokerConsoleBackend{s: s}
 	available := true
 	if _, err := backend.consoleAdmin(r.Context(), ten.UID); err != nil {
 		available = false
 	}
-	store := &brokerPasswordStore{s: s}
 	resp := map[string]any{
 		"serviceId":    sharedservices.ServiceBroker,
 		"tenantUid":    ten.UID,
@@ -303,43 +375,47 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 		"username":     username,
 		"status":       account.Status,
 		"available":    available,
-		"hasPassword":  store.has(r.Context(), ten.UID, account.PrincipalUID),
+		"hasPassword":  passwordStore.has(r.Context(), ten.UID, account.PrincipalUID),
 		"endpoint":     s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker),
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// handleSharedBrokerReveal returns the current console password exactly once to
-// the account owner or a tenant administrator.
+// handleSharedBrokerReveal returns the current console password to the account
+// owner. The stored password stays revealable until an explicit rotation, which
+// invalidates the previous value.
 func (s *Server) handleSharedBrokerReveal(w http.ResponseWriter, r *http.Request) {
 	p, ten, ok := s.sharedBrokerPrincipal(w, r)
 	if !ok {
+		return
+	}
+	if !s.sharedBrokerAuthorized(w, r, p, ten) {
+		return
+	}
+	unlock := sharedservices.LockBrokerAccount(ten.UID, p.UID)
+	defer unlock()
+	backend := &brokerConsoleBackend{s: s}
+	admin, err := backend.consoleAdmin(r.Context(), ten.UID)
+	if err != nil {
+		writeSharedBrokerError(w, err)
 		return
 	}
 	account, ok := s.sharedBrokerAccount(w, r, p, ten)
 	if !ok {
 		return
 	}
-	if !s.sharedBrokerAuthorized(w, r, p, ten, account.PrincipalUID) {
-		return
-	}
 	if strings.EqualFold(strings.TrimSpace(account.Status), "disabled") || strings.EqualFold(strings.TrimSpace(account.Status), "deleted") {
 		writeErr(w, http.StatusForbidden, "forbidden", "compte broker inactif", nil)
 		return
 	}
-	backend := &brokerConsoleBackend{s: s}
-	if _, err := backend.consoleAdmin(r.Context(), ten.UID); err != nil {
-		writeSharedBrokerError(w, err)
-		return
-	}
-	store := &brokerPasswordStore{s: s}
-	password, err := store.Resolve(r.Context(), ten.UID, account.PrincipalUID)
+	passwordStore := &brokerPasswordStore{s: s}
+	password, err := passwordStore.Resolve(r.Context(), ten.UID, account.PrincipalUID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du mot de passe broker impossible", nil)
 		return
 	}
 	username := sharedservices.BrokerConsoleUsername(ten.UID, account.PrincipalUID)
-	if err := backend.EnsureAccount(r.Context(), ten.UID, account.PrincipalUID, username, password); err != nil {
+	if err := admin.EnsureConsoleUser(r.Context(), username, password); err != nil {
 		writeSharedBrokerError(w, err)
 		return
 	}
@@ -357,27 +433,38 @@ func (s *Server) handleSharedBrokerReveal(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// handleSharedBrokerApplicationPassword resets the console password and returns
-// the new one exactly once (rotation). The old password is invalidated.
+// handleSharedBrokerApplicationPassword rotates the console password and returns
+// the new one. The previous password is invalidated immediately. The new value
+// is persisted before mutating Artemis and compensated back to the previous
+// stored value if the console update fails.
 func (s *Server) handleSharedBrokerApplicationPassword(w http.ResponseWriter, r *http.Request) {
 	p, ten, ok := s.sharedBrokerPrincipal(w, r)
 	if !ok {
+		return
+	}
+	if !s.sharedBrokerAuthorized(w, r, p, ten) {
+		return
+	}
+	unlock := sharedservices.LockBrokerAccount(ten.UID, p.UID)
+	defer unlock()
+	backend := &brokerConsoleBackend{s: s}
+	admin, err := backend.consoleAdmin(r.Context(), ten.UID)
+	if err != nil {
+		writeSharedBrokerError(w, err)
 		return
 	}
 	account, ok := s.sharedBrokerAccount(w, r, p, ten)
 	if !ok {
 		return
 	}
-	if !s.sharedBrokerAuthorized(w, r, p, ten, account.PrincipalUID) {
-		return
-	}
 	if strings.EqualFold(strings.TrimSpace(account.Status), "disabled") || strings.EqualFold(strings.TrimSpace(account.Status), "deleted") {
 		writeErr(w, http.StatusForbidden, "forbidden", "compte broker inactif", nil)
 		return
 	}
-	backend := &brokerConsoleBackend{s: s}
-	if _, err := backend.consoleAdmin(r.Context(), ten.UID); err != nil {
-		writeSharedBrokerError(w, err)
+	passwordStore := &brokerPasswordStore{s: s}
+	previous, hadPrevious, err := passwordStore.current(r.Context(), ten.UID, account.PrincipalUID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du mot de passe broker impossible", nil)
 		return
 	}
 	password, err := randomBrokerPassword()
@@ -385,13 +472,18 @@ func (s *Server) handleSharedBrokerApplicationPassword(w http.ResponseWriter, r 
 		writeErr(w, http.StatusInternalServerError, "internal_error", "génération du mot de passe broker impossible", nil)
 		return
 	}
-	if err := backend.ResetPassword(r.Context(), ten.UID, account.PrincipalUID, password); err != nil {
-		writeSharedBrokerError(w, err)
+	if err := passwordStore.set(r.Context(), ten.UID, account.PrincipalUID, password); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "enregistrement du mot de passe broker impossible", nil)
 		return
 	}
-	store := &brokerPasswordStore{s: s}
-	if err := store.set(r.Context(), ten.UID, account.PrincipalUID, password); err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal_error", "enregistrement du mot de passe broker impossible", nil)
+	username := sharedservices.BrokerConsoleUsername(ten.UID, account.PrincipalUID)
+	if err := admin.EnsureConsoleUser(r.Context(), username, password); err != nil {
+		if hadPrevious {
+			_ = passwordStore.set(r.Context(), ten.UID, account.PrincipalUID, previous)
+		} else {
+			_ = passwordStore.remove(r.Context(), ten.UID, account.PrincipalUID)
+		}
+		writeSharedBrokerError(w, err)
 		return
 	}
 	s.record(r, p, ten.UID, "", "shared.broker.credential.rotate", account.UID, "broker_console_password", "Succeeded", map[string]any{
@@ -402,7 +494,7 @@ func (s *Server) handleSharedBrokerApplicationPassword(w http.ResponseWriter, r 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"serviceId": sharedservices.ServiceBroker,
 		"instance":  s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker),
-		"username":  sharedservices.BrokerConsoleUsername(ten.UID, account.PrincipalUID),
+		"username":  username,
 		"password":  password,
 		"issuedAt":  time.Now().UTC().Format(time.RFC3339),
 	})
@@ -412,11 +504,11 @@ func (s *Server) handleSharedBrokerApplicationPassword(w http.ResponseWriter, r 
 // shared-services runtime from outside the HTTP server (bootstrap/controller).
 // The same runtime is shared by the server and the background lifecycle jobs so
 // account provisioning uses the exact same backend and encrypted password store.
-func AttachBrokerSharedService(rt *sharedservices.Runtime, rsvc *resources.Service, st *store.Store, sec *secrets.Service) {
+func AttachBrokerSharedService(rt *sharedservices.Runtime, rsvc *resources.Service, st *store.Store, sec BrokerSecretStore) {
 	if rt == nil || rsvc == nil || st == nil || sec == nil {
 		return
 	}
-	(&Server{deps: Deps{Resources: rsvc, Store: st, Secrets: sec}}).attachBrokerSharedService(rt)
+	(&Server{deps: Deps{Resources: rsvc, Store: st}, brokerSecrets: sec}).attachBrokerSharedService(rt)
 }
 
 // attachBrokerSharedService wires the broker console-account adapter into the
@@ -424,7 +516,7 @@ func AttachBrokerSharedService(rt *sharedservices.Runtime, rsvc *resources.Servi
 // Without the provider (or store/secrets) the broker service stays unconfigured
 // and every access returns a clear unavailable state.
 func (s *Server) attachBrokerSharedService(rt *sharedservices.Runtime) {
-	if s == nil || rt == nil || s.deps.Resources == nil || s.deps.Store == nil || s.deps.Secrets == nil {
+	if s == nil || rt == nil || s.deps.Resources == nil || s.deps.Store == nil || s.brokerSecretStore() == nil {
 		return
 	}
 	if _, ok := rt.Adapter(sharedservices.ServiceBroker); ok {

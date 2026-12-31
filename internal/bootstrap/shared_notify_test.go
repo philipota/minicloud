@@ -6,7 +6,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/audit"
+	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/operations"
+	"github.com/philipota/minicloud/internal/providers"
+	"github.com/philipota/minicloud/internal/quota"
+	"github.com/philipota/minicloud/internal/resources"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
@@ -135,5 +141,43 @@ func TestResolveExplicitSecretRefErrorsWithoutSecretValue(t *testing.T) {
 	}
 	if got, err := resolveExplicitSecretRef(ctx, "not-a-ref", nil, fake); err != nil || got != "not-a-ref" {
 		t.Fatalf("non-ref passthrough got=%q err=%v", got, err)
+	}
+}
+
+type bootstrapBrokerProvider struct{}
+
+func (bootstrapBrokerProvider) PlanUpdate(domain.Resource, domain.Resource) (resources.UpdateDecision, error) {
+	return resources.UpdateDecision{InPlace: true}, nil
+}
+func (bootstrapBrokerProvider) Apply(context.Context, domain.Operation, domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, map[string]any{}, map[string]string{}, nil
+}
+func (bootstrapBrokerProvider) OpenMessagingArtemisConsoleAdmin(context.Context, domain.Resource) (providers.MessagingArtemisConsoleAdmin, error) {
+	return nil, providers.ErrMessagingArtemisUnavailable
+}
+
+func TestOpenSharedServicesRuntimeWiresBrokerAdapterWithNarrowSecretStore(t *testing.T) {
+	clearBootstrapSharedServiceEnv(t)
+	dir := t.TempDir()
+	st, err := store.Open("file:" + filepath.Join(dir, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	al := audit.NewLogger(st)
+	rsvc := resources.NewService(st, catalog.NewRegistry(), operations.NewManager(st, al), al, quota.NewService(st))
+	rsvc.RegisterProvider("messaging", "broker", bootstrapBrokerProvider{})
+	fakeSecrets := &bootstrapFakeSecrets{values: map[string][]byte{}}
+
+	rt, err := openSharedServicesRuntimeWithStoreAndConfig(ctx, dir, &bootstrapFakeRuntime{}, fakeSecrets, st, rsvc, "", "")
+	if err != nil {
+		t.Fatalf("open runtime: %v", err)
+	}
+	if rt == nil || !rt.Configured(sharedservices.ServiceBroker) {
+		t.Fatalf("broker adapter not wired via narrow secret store: %+v", rt)
 	}
 }

@@ -178,6 +178,8 @@
     app.applicationRoles = [];
     app.applicationMappings = [];
     app.settingsDoc = null;
+    app.brokerMe = null;
+    app.brokerMeLoading = false;
   }
   function resetSessionState(overrides: Record<string, any> = {}) {
     clearClipboardOverwrite();
@@ -1052,20 +1054,28 @@
     clearBrokerCredential() {
       secretRequestGuard.invalidate();
       app.brokerCredential = null;
+      app.brokerCredentialError = "";
+      app.brokerCredentialLoading = false;
     },
     async loadBrokerMe(force = false) {
       if (!app.tenant || app.me?.kind !== "user") return null;
       if (app.brokerMeLoading || (app.brokerMe && !force)) return app.brokerMe;
       app.brokerMeLoading = true;
+      const scope = captureSecretRequest("broker");
       try {
         const t = encodeURIComponent(app.tenant.name);
         const out = await api.get(`/api/v1/tenants/${t}/shared-services/broker/me`);
-        app.brokerMe = out || null;
-        return app.brokerMe;
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("broker"), () => {
+          app.brokerMe = out || null;
+        });
+        return applied ? app.brokerMe : null;
       } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "broker")) return null;
         app.brokerMe = { available: false, error: describeBrokerCredentialError(e) };
         return app.brokerMe;
-      } finally { app.brokerMeLoading = false; }
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.brokerMeLoading = false;
+      }
     },
     async revealBrokerCredential() {
       if (!app.tenant) return null;
@@ -1111,7 +1121,7 @@
         const out = await api.post(`/api/v1/tenants/${t}/shared-services/broker/application-password`, {});
         const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("broker"), () => {
           app.brokerCredential = { ...(out || {}), operation: "rotated" };
-          app.notice = "Mot de passe Message Broker rotationné : affiché une seule fois";
+          app.notice = "Mot de passe Message Broker rotationné : l'ancien mot de passe est invalidé";
           if (app.brokerMe) app.brokerMe = { ...app.brokerMe, hasPassword: true };
         });
         return applied ? out : null;

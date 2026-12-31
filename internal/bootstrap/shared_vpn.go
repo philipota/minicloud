@@ -11,7 +11,6 @@ import (
 	"github.com/philipota/minicloud/internal/meetbackend"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
-	secretsvc "github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/server"
 	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
@@ -153,10 +152,8 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 	if err != nil {
 		return nil, err
 	}
-	if st != nil && rsvc != nil {
-		if secSvc, ok := secrets.(*secretsvc.Service); ok {
-			server.AttachBrokerSharedService(rt, rsvc, st, secSvc)
-		}
+	if st != nil && rsvc != nil && secrets != nil {
+		server.AttachBrokerSharedService(rt, rsvc, st, secrets)
 	}
 	if len(rt.ServiceIDs()) == 0 {
 		return nil, nil
