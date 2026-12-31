@@ -218,11 +218,62 @@ package.preload["net.http"] = function()
     }
 end
 
+local function encode_json_string(value)
+    local escaped = tostring(value)
+        :gsub("\\", "\\\\")
+        :gsub('"', '\\"')
+        :gsub("\n", "\\n")
+        :gsub("\r", "\\r")
+        :gsub("\t", "\\t")
+    return '"' .. escaped .. '"'
+end
+
+-- Minimal encoder matching lua-cjson's default shape: non-empty contiguous
+-- numeric tables become arrays, while empty tables become objects ({}) unless
+-- explicitly handled by the module. This lets the harness catch real JSON
+-- contract regressions instead of inspecting only the Lua input table.
+local function encode_json_value(value)
+    local kind = type(value)
+    if kind == "nil" then return "null" end
+    if kind == "boolean" then return value and "true" or "false" end
+    if kind == "number" then return tostring(value) end
+    if kind == "string" then return encode_json_string(value) end
+    if kind == "table" then
+        local is_array = true
+        local max_index = 0
+        for key in pairs(value) do
+            if type(key) ~= "number" or key < 1 or math.floor(key) ~= key then
+                is_array = false
+                break
+            end
+            if key > max_index then max_index = key end
+        end
+        if is_array and max_index > 0 then
+            local parts = {}
+            for index = 1, max_index do
+                parts[index] = encode_json_value(value[index])
+            end
+            return "[" .. table.concat(parts, ",") .. "]"
+        end
+        local keys = {}
+        for key in pairs(value) do table.insert(keys, key) end
+        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+        local parts = {}
+        for _, key in ipairs(keys) do
+            parts[#parts + 1] = encode_json_string(tostring(key)) .. ":" .. encode_json_value(value[key])
+        end
+        return "{" .. table.concat(parts, ",") .. "}"
+    end
+    return "null"
+end
+
 package.preload["cjson.safe"] = function()
     return {
         encode = function(value)
             captured.last_encode = value
-            return '{"rooms":[]}'
+            local encoded = encode_json_value(value)
+            captured.last_json = encoded
+            return encoded
         end,
         decode = function(body)
             captured.last_decode_body = body
@@ -537,6 +588,13 @@ local lobby_room = create_room("mc-lobby-room", "lobby.meet.jitsi")
 room_by_jid[lobby_room.jid] = lobby_room
 lobby_main._data.lobbyroom = lobby_room.jid
 lobby_main:set_members_only(true)
+-- Second active room with an enabled lobby but no waiting guest: lua-cjson
+-- would encode an empty Lua table as {}, so the module must omit this room.
+local lobby_empty_main = open_room("mc-lobby-empty")
+local lobby_empty_room = create_room("mc-lobby-empty", "lobby.meet.jitsi")
+room_by_jid[lobby_empty_room.jid] = lobby_empty_room
+lobby_empty_main._data.lobbyroom = lobby_empty_room.jid
+lobby_empty_main:set_members_only(true)
 
 -- The owner joins directly as moderator: no lobby acceptance required.
 local owner_session = with_auth_token({
@@ -589,6 +647,14 @@ assert_eq(#reported, 1, "only waiting guest reported")
 assert_eq(reported[1].id, "guest-lobby-1", "guest request id")
 assert_eq(reported[1].name, "Guest One", "guest display name")
 assert_true(reported[1].id ~= "owner-lobby-id", "owner never appears in own lobby list")
+-- Serialization-level assertion: real JSON contains an array for the non-empty
+-- room, never a {} room object for the empty lobby room.
+local lobby_json = captured.last_json
+assert_true(type(lobby_json) == "string" and #lobby_json > 0, "lobby JSON serialized")
+assert_true(string.find(lobby_json, '"mc-lobby-room":[', 1, true) ~= nil, "non-empty lobby room encoded as JSON array")
+assert_true(string.find(lobby_json, '"mc-lobby-empty"', 1, true) == nil, "empty lobby room omitted from JSON report")
+assert_true(string.find(lobby_json, ':"mc-lobby-room":{}', 1, true) == nil, "non-empty room not encoded as object")
+assert_true(string.find(lobby_json, '"rooms":%[%]', 1) == nil, "rooms map encoded as object")
 captured.next_decode = { actions = {} }
 finish_lobby_sync(lobby_req, "{}", 200)
 assert_eq(lobby_main.affiliations["guest1@meet.jitsi"], nil, "pending guest is not a member yet")
@@ -613,40 +679,35 @@ assert_eq(invite_message.tags[1].tags[1].attr.from, lobby_main.jid, "invite acto
 -- The approved client joins the main room and leaves the lobby.
 lobby_room.occupants[lobby_room.jid .. "/guest-lobby-1"] = nil
 
--- Deny: guest is kicked from the lobby and never becomes a member.
+-- Deny guest-2 and prove actions targeting the owner/moderator are ignored
+-- and never kick or demote them.
 lobby_room:add_occupant("guest-lobby-2", "guest2@meet.jitsi", "Guest Two", "participant")
 lobby_req = start_lobby_sync()
 reported = captured.last_encode.rooms["mc-lobby-room"]
 assert_eq(#reported, 1, "second guest reported")
 assert_eq(reported[1].id, "guest-lobby-2", "second guest request id")
 captured.next_decode = {
-    actions = { ["mc-lobby-room"] = { { requestId = "guest-lobby-2", action = "deny" } } },
-}
-finish_lobby_sync(lobby_req, "{}", 200)
-assert_true(lobby_room.kicked[lobby_room.jid .. "/guest-lobby-2"] ~= nil, "denied guest kicked from lobby")
-assert_eq(lobby_main.affiliations["guest2@meet.jitsi"], nil, "denied guest not a member")
-assert_eq(#lobby_main.routed, 1, "denial sends no invite")
-lobby_room.occupants[lobby_room.jid .. "/guest-lobby-2"] = nil
-
--- Actions targeting the owner/moderator are ignored and never kick or demote them.
-lobby_req = start_lobby_sync()
-captured.next_decode = {
     actions = {
         ["mc-lobby-room"] = {
+            { requestId = "guest-lobby-2", action = "deny" },
             { requestId = "owner-lobby-id", action = "deny" },
             { requestId = "owner-lobby-id", action = "approve" },
         },
     },
 }
 finish_lobby_sync(lobby_req, "{}", 200)
+assert_true(lobby_room.kicked[lobby_room.jid .. "/guest-lobby-2"] ~= nil, "denied guest kicked from lobby")
+assert_eq(lobby_main.affiliations["guest2@meet.jitsi"], nil, "denied guest not a member")
 assert_true(lobby_room.occupants[lobby_room.jid .. "/owner-lobby-id"] ~= nil, "owner lobby occupant not kicked")
 assert_eq(lobby_main.affiliations["owner@meet.jitsi"], "owner", "owner never demoted")
-assert_eq(#lobby_main.routed, 1, "no invite routed to owner")
+assert_eq(#lobby_main.routed, 1, "denial and owner guards send no invite")
+lobby_room.occupants[lobby_room.jid .. "/guest-lobby-2"] = nil
 
 -- Destroying the main room clears the reported lobby list on the next sync.
 lobby_main:destroy(nil, "done")
 lobby_req = start_lobby_sync()
 assert_true(lobby_req ~= nil, "empty lobby report still sent once to clear backend state")
+assert_eq(captured.last_json, '{"rooms":{}}', "empty report serialized as empty rooms object")
 assert_true(captured.last_encode ~= nil and next(captured.last_encode.rooms) == nil, "lobby report cleared")
 captured.next_decode = { actions = {} }
 finish_lobby_sync(lobby_req, "{}", 200)

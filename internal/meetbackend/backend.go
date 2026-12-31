@@ -111,8 +111,42 @@ type lobbyReport struct {
 	Nick string `json:"nick,omitempty"`
 }
 
+// lobbyReportList accepts a JSON array of reports. lua-cjson encodes an empty
+// Lua table as {} by default, so an empty object is accepted as an empty list
+// to keep older/third-party Prosody encoders safe and to let an explicitly
+// reported empty lobby clear stale resolved state.
+type lobbyReportList []lobbyReport
+
+func (l *lobbyReportList) UnmarshalJSON(raw []byte) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*l = nil
+		return nil
+	}
+	if trimmed[0] == '{' {
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &object); err != nil {
+			return errors.New("liste de lobby invalide")
+		}
+		if len(object) != 0 {
+			return errors.New("liste de lobby invalide")
+		}
+		*l = lobbyReportList{}
+		return nil
+	}
+	if trimmed[0] != '[' {
+		return errors.New("liste de lobby invalide")
+	}
+	var reports []lobbyReport
+	if err := json.Unmarshal(trimmed, &reports); err != nil {
+		return err
+	}
+	*l = lobbyReportList(reports)
+	return nil
+}
+
 type lobbySyncRequest struct {
-	Rooms map[string][]lobbyReport `json:"rooms"`
+	Rooms map[string]lobbyReportList `json:"rooms"`
 }
 
 type lobbyAction struct {

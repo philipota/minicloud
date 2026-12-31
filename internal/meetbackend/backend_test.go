@@ -392,6 +392,89 @@ func TestBackendNativeLobbySyncListApproveDenyAndExpiry(t *testing.T) {
 	}
 }
 
+func TestBackendLobbySyncAcceptsLuaEmptyObjectAndMultiRoomSnapshot(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}
+	backend, _ := newTestBackend(t, clock)
+	handler := backend.Handler()
+	for _, room := range []string{"mc-alpha", "mc-beta"} {
+		rec := doRequest(t, handler, http.MethodPut, "/api/v1/rooms/"+room+"/policy", "meet-backend-secret", map[string]any{
+			"uid": "meeting-" + room, "room": room, "tenantUid": "tenant-1",
+			"ownerPrincipalUid": "user-1", "title": "Lobby " + room, "lobby": true,
+			"maxParticipants": 10, "expiresAt": clock.Now().Add(30 * time.Minute),
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("put policy %s=%d %s", room, rec.Code, rec.Body.String())
+		}
+	}
+	rawSync := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/internal/jitsi/lobby/sync", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer meet-internal-secret")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	list := func(room string) []LobbyRequest {
+		t.Helper()
+		rec := doRequest(t, handler, http.MethodGet, "/api/v1/rooms/"+room+"/lobby", "meet-backend-secret", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("list %s=%d %s", room, rec.Code, rec.Body.String())
+		}
+		var payload struct {
+			Requests []LobbyRequest `json:"requests"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		return payload.Requests
+	}
+	// Multi-room real JSON payload containing an empty array and non-empty arrays.
+	if rec := rawSync(`{"rooms":{"mc-alpha":[],"mc-beta":[{"id":"guest-b","name":"Bob","nick":"guest-b"}]}}`); rec.Code != http.StatusOK {
+		t.Fatalf("empty array sync=%d %s", rec.Code, rec.Body.String())
+	}
+	if got := list("mc-alpha"); len(got) != 0 {
+		t.Fatalf("alpha should be empty: %+v", got)
+	}
+	if got := list("mc-beta"); len(got) != 1 || got[0].ID != "guest-b" {
+		t.Fatalf("beta requests=%+v", got)
+	}
+	if rec := rawSync(`{"rooms":{"mc-alpha":[{"id":"guest-a","name":"Alice","nick":"guest-a"}],"mc-beta":[{"id":"guest-b","name":"Bob","nick":"guest-b"}]}}`); rec.Code != http.StatusOK {
+		t.Fatalf("multi-room sync=%d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doRequest(t, handler, http.MethodPost, "/api/v1/rooms/mc-alpha/lobby/guest-a/approve", "meet-backend-secret", nil); rec.Code != http.StatusOK {
+		t.Fatalf("approve guest-a=%d %s", rec.Code, rec.Body.String())
+	}
+	if got := list("mc-alpha"); len(got) != 0 {
+		t.Fatalf("approved request still listed: %+v", got)
+	}
+	// lua-cjson encodes an empty Lua table as {}; accept that real shape while
+	// clearing the room's resolved state and preserving the other room.
+	if rec := rawSync(`{"rooms":{"mc-alpha":{},"mc-beta":[{"id":"guest-b","name":"Bob","nick":"guest-b"}]}}`); rec.Code != http.StatusOK {
+		t.Fatalf("lua empty object sync=%d %s", rec.Code, rec.Body.String())
+	}
+	if got := list("mc-alpha"); len(got) != 0 {
+		t.Fatalf("alpha should stay clear after empty object: %+v", got)
+	}
+	if got := list("mc-beta"); len(got) != 1 || got[0].ID != "guest-b" {
+		t.Fatalf("beta lost after empty object sync: %+v", got)
+	}
+	// Re-adding the guest after the empty-object sync proves its resolved
+	// marker was cleared (it is a fresh request, not permanently suppressed).
+	if rec := rawSync(`{"rooms":{"mc-alpha":[{"id":"guest-a","name":"Alice","nick":"guest-a"}],"mc-beta":[]}}`); rec.Code != http.StatusOK {
+		t.Fatalf("reappearing guest sync=%d %s", rec.Code, rec.Body.String())
+	}
+	if got := list("mc-alpha"); len(got) != 1 || got[0].ID != "guest-a" {
+		t.Fatalf("alpha re-request after empty sync=%+v", got)
+	}
+	if got := list("mc-beta"); len(got) != 0 {
+		t.Fatalf("beta not cleared by empty array: %+v", got)
+	}
+	if rec := rawSync(`{"rooms":{"mc-alpha":{"bad":"shape"}}}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid room payload=%d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestRevokeRoomScrubsPasswordAndResponsesNoStore(t *testing.T) {
 	clock := &testClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}
 	backend, dir := newTestBackend(t, clock)

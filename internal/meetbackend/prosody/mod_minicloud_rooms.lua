@@ -256,7 +256,12 @@ local function collect_lobby_report()
                     end
                 end
                 table.sort(requests, function(a, b) return a.id < b.id end);
-                report[name] = requests;
+                -- lua-cjson encodes an empty Lua table as {} (object), not [].
+                -- The sync is a full snapshot, so omit rooms with no waiting
+                -- guest; the Go backend clears omitted rooms automatically.
+                if #requests > 0 then
+                    report[name] = requests;
+                end
             end
         end
     end

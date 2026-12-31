@@ -734,6 +734,106 @@ func TestSharedMeetLobbyOwnerPermissionsActionsAndAudit(t *testing.T) {
 	}
 }
 
+func TestSharedMeetLobbyNormalOwnerModerationAndNonOwnerForbidden(t *testing.T) {
+	e := newEnv(t)
+	backend, backendSrv := newTestMeetService(t)
+	adapter, now := newTestMeetAdapter(t, backendSrv.URL)
+	e.srv.SetSharedMeetAdapter(adapter)
+	e.srv.RegisterSharedMeetRoutes()
+	meetingPath := "/api/v1/tenants/acme/shared-services/meet/meetings"
+
+	// Two non-admin users whose only permission is shared/meet/create.
+	createMember := func(name, email, password string) (string, string) {
+		t.Helper()
+		st, user, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+			"name": name, "email": email, "password": password,
+		}, nil)
+		if st != 201 {
+			t.Fatalf("create user %s=%d %v", email, st, user)
+		}
+		uid := user["uid"].(string)
+		token, _, err := e.srv.deps.Tokens.Generate(context.Background(), uid, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return uid, token
+	}
+	ownerUID, ownerToken := createMember("Normal Meet Owner", "normal.owner@example.test", "password123")
+	otherUID, otherToken := createMember("Other Meet User", "other.meet@example.test", "password123")
+	if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "meet-creator-only", "permissions": []string{"shared/meet/create"},
+	}, nil); st != 201 {
+		t.Fatalf("create role=%d %v", st, body)
+	}
+	for _, uid := range []string{ownerUID, otherUID} {
+		if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+			"principalUid": uid, "role": "meet-creator-only", "scopeType": "tenant", "scopeUid": e.ten.UID,
+		}, nil); st != 201 {
+			t.Fatalf("assign role %s=%d %v", uid, st, body)
+		}
+	}
+
+	st, created, _ := e.do("POST", meetingPath, ownerToken, map[string]any{
+		"title": "Owned by normal user", "lobby": true, "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("normal owner create=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	room := created["room"].(string)
+	lobbyPath := meetingPath + "/" + uid + "/lobby"
+	backend.seedLobby(room,
+		sharedservices.MeetingLobbyRequest{ID: "guest-1", Name: "Guest One", Nick: "guest-1", RequestedAt: now},
+		sharedservices.MeetingLobbyRequest{ID: "guest-2", Name: "Guest Two", Nick: "guest-2", RequestedAt: now.Add(time.Second)},
+	)
+
+	// The non-admin creator is recognized as owner and can list/approve/deny.
+	st, lobby, _ := e.do("GET", lobbyPath, ownerToken, nil, nil)
+	if st != 200 || lobby["available"] != true || lobby["lobbyModeration"] != true {
+		t.Fatalf("normal owner lobby list=%d %v", st, lobby)
+	}
+	requests, _ := lobby["requests"].([]any)
+	if len(requests) != 2 {
+		t.Fatalf("normal owner requests=%v", lobby["requests"])
+	}
+	for _, raw := range requests {
+		item := raw.(map[string]any)
+		if item["id"] == ownerUID || item["id"] == "owner" {
+			t.Fatalf("owner appears in own pending list: %v", lobby["requests"])
+		}
+	}
+	if strings.Contains(mustJSON(lobby), ownerUID) {
+		t.Fatalf("owner identity leaked in pending list: %v", lobby)
+	}
+	// Another non-owner (even with shared/meet/create) receives 403 everywhere.
+	if st, _, _ := e.do("GET", lobbyPath, otherToken, nil, nil); st != 403 {
+		t.Fatalf("other user lobby list=%d", st)
+	}
+	if st, _, _ := e.do("POST", lobbyPath+"/guest-1/approve", otherToken, nil, nil); st != 403 {
+		t.Fatalf("other user lobby approve=%d", st)
+	}
+	if st, _, _ := e.do("POST", lobbyPath+"/guest-1/deny", otherToken, nil, nil); st != 403 {
+		t.Fatalf("other user lobby deny=%d", st)
+	}
+	if actions := backend.actions(); len(actions) != 0 {
+		t.Fatalf("non-owner action reached backend: %v", actions)
+	}
+	st, approved, _ := e.do("POST", lobbyPath+"/guest-1/approve", ownerToken, nil, nil)
+	if st != 200 || approved["status"] != "Succeeded" || approved["action"] != "approve" {
+		t.Fatalf("normal owner approve=%d %v", st, approved)
+	}
+	st, denied, _ := e.do("POST", lobbyPath+"/guest-2/deny", ownerToken, nil, nil)
+	if st != 200 || denied["status"] != "Succeeded" || denied["action"] != "deny" {
+		t.Fatalf("normal owner deny=%d %v", st, denied)
+	}
+	if actions := backend.actions(); len(actions) != 2 || actions[0] != "approve:"+room+":guest-1" || actions[1] != "deny:"+room+":guest-2" {
+		t.Fatalf("normal owner backend actions=%v", actions)
+	}
+	if st, lobby, _ := e.do("GET", lobbyPath, ownerToken, nil, nil); st != 200 || len(lobby["requests"].([]any)) != 0 {
+		t.Fatalf("normal owner lobby after actions=%d %v", st, lobby)
+	}
+}
+
 func TestSharedMeetLobbyUnavailableFallbackAndAuthorization(t *testing.T) {
 	e := newEnv(t)
 	backend, backendSrv := newTestMeetService(t)
