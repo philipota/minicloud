@@ -354,7 +354,7 @@ gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
 | `minicloud_role_assignment.admins_owner` | Groupe `admins` → rôle `owner`, portée tenant | 76-81 |
 | `minicloud_role_assignment.users_reader` | Groupe `users` → `homelab-reader`, portée tenant | 83-88 |
 | `minicloud_application.forgejo` | OIDC confidentiel, `trusted = true`, redirect `https://git.<domain>/user/oauth2/minicloud/callback`, scopes `openid profile email groups` | 90-96 |
-| `minicloud_application.drive` | OIDC confidentiel, `trusted = true`, redirect `https://files.<domain>/user/oauth2/minicloud/callback`, mêmes scopes | 98-104 |
+| `minicloud_application.drive` | OIDC confidentiel, `trusted = true`, redirect `https://drive.<domain>/api/auth/oidc/callback`, mêmes scopes | 98-104 |
 | `minicloud_application_role.forgejo_admin` | Rôle applicatif `admin` sur l'application `forgejo` | 106-110 |
 | `minicloud_application_role_mapping.admins_forgejo_admin` | Groupe `admins` → rôle applicatif `admin` de `forgejo` | 112-116 |
 
@@ -387,7 +387,7 @@ gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
 | `minicloud_resource.s3` | `storage` / `s3` | **MiniCloud S3 (legacy)** — alias masqué | `data` | `small` | `image=var.s3_image` (MinIO), `storageGb=50`, `exposure=private`, buckets `assets` (`versioning=true`) et `backups` (`versioning=false`) |
 | `minicloud_resource.dns` | `network` / `dns-zone` | MiniCloud DNS | `data` | `standard` | `domain=var.domain` (`home.lab` par défaut) |
 | `minicloud_resource.forgejo` | `dev` / `git` | MiniCloud Git (Forgejo) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=git.<domain>`, `vault=secrets`, `admin` (`root`, email, `forgejo-admin-password`), `oidc` (`minicloud`, issuer `/identity/<tenant>/v1`, client app Forgejo, `forgejo-oidc-secret`, scopes) | 309-341 |
-| `minicloud_resource.drive` | `storage` / `drive` | MiniCloud Drive (Sync-in) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=files.<domain>`, `vault=secrets`, `drive={name=files, quotaGb=20}`, `admin` (`root`, `drive-admin-password`), `oidc` (app Drive, `drive-oidc-secret`) | 343-376 |
+| `minicloud_resource.drive` | `storage` / `drive` | MiniCloud Drive (Sync-in) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=drive.<domain>`, `vault=secrets`, `drive={name=drive, quotaGb=20}`, `admin` (`root`, `drive-admin-password`), `oidc` (app Drive, `drive-oidc-secret`) | 343-376 |
 | `minicloud_resource.notify` | `notify` / `notify` | MiniCloud Notify | `apps` | `small` | `storageGb=2`, `exposure=private` ; canal `minicloud_notify_channel.ops` type `webhook` cible `https://hooks.<domain>/minicloud` | 378-399 |
 | `minicloud_resource.broker` | `messaging` / `broker` | MiniCloud Messaging (Artemis) | `apps` | `small` | `image/version` vars, `storageGb=10`, `exposure=private`, `tls=true`, `vault=secrets`, utilisateur `app` readwrite, client `device` readwrite, adresse `events` pubsub, file `jobs` read, topic `events` | 401-434 |
 | `minicloud_resource.vpn` | `network` / `vpn` | MiniCloud VPN (wg-easy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=vpn.<domain>`, serveur `port=51820`, `network=10.8.0.0/24`, `dns=["1.1.1.1"]`, pair `laptop` `10.8.0.2` | 436-461 |
@@ -402,7 +402,7 @@ Zone `network/dns-zone` `internal` (`domain = var.domain`), puis **7** blocs
 | Enregistrement | Nom |
 | --- | --- |
 | `minicloud_dns_record.git` | `git` |
-| `minicloud_dns_record.files` | `files` |
+| `minicloud_dns_record.drive` | `drive` |
 | `minicloud_dns_record.vpn` | `vpn` |
 | `minicloud_dns_record.dbstudio` | `db.<tenantUid>` |
 | `minicloud_dns_record.cloud` | `cloud` |
@@ -555,7 +555,7 @@ directes des écrans non liés.
 | Canal Notify `ops` | Fiche ressource `notify` | Les messages/channels sont des actions/outputs de ressource Notify |
 | Broker, file `jobs`, topic `events` | Fiche ressource `broker` ; `/platform/messaging-dns` pour management HTTP | Écran Messagerie & DNS non relié automatiquement au broker Artemis de la ressource selon son bandeau |
 | VPN dédié `vpn` + pair `laptop` | Fiche ressource `network/vpn` | Ne pas confondre avec `MiniCloud VPN` self-service dans `/platform/services` |
-| Drive dédié `files` | Fiche ressource `storage/drive` | Ne pas confondre avec `MiniCloud Drive` partagé dans `/platform/services` |
+| Drive dédié `drive` | Fiche ressource `storage/drive` | Ne pas confondre avec `MiniCloud Drive` partagé dans `/platform/services` |
 | Réglages `autonomy`, `backup`, `quotas` | `/platform/settings` | `/settings` redirige vers ce chemin |
 | Sauvegarde `minicloud_resource_backup.sql` | Fiche ressource SQL / outputs (`backup_uid`) | Pas d'écran dédié aux sauvegardes dans le portail |
 | Activité/audit | `/platform/activity`, onglet Activité d'une ressource | |
@@ -571,7 +571,7 @@ directes des écrans non liés.
    de même le service et les actions depuis ce catalogue public
    (`portal/src/lib/screens/ResourcesScreen.svelte:23-26`,
    `portal/src/lib/screens/ResourceDetailScreen.svelte:29-30`).
-2. **DNS du homelab** : 6 enregistrements `git`, `files`, `vpn`, `cloud`, `portal`, `@`.
+2. **DNS du homelab** : 6 enregistrements `git`, `drive`, `vpn`, `cloud`, `portal`, `@`.
    Le README `examples/homelab/platform/README.md` est aligné sur le HCL (pas de `www`).
 3. **Route Réglages** : `docs/examples/homelab.md` utilise le chemin canonique
    `/platform/settings` ; `/settings` reste une redirection legacy vers ce chemin.
@@ -646,7 +646,7 @@ directes des écrans non liés.
     "bootstrapOptionalByDefault": ["minicloud_host_backup_repo", "minicloud_host_backup_snapshot", "minicloud_host_restore"],
     "platformCatalogTypes": ["security/keyvault", "sql/postgresql", "dbstudio/studio", "storage/s3", "network/dns-zone", "dev/git", "storage/drive", "notify/notify", "messaging/broker", "network/vpn", "web/static", "compute/container-app"],
     "platformResourcesDeclared": ["keyvault", "sql", "dbstudio_governance", "dbstudio", "s3", "dns", "forgejo", "drive", "notify", "broker", "vpn", "web", "portal"],
-    "platformDnsRecords": ["git", "files", "vpn", "db.homelab", "cloud", "portal", "@"],
+    "platformDnsRecords": ["git", "drive", "vpn", "db.homelab", "cloud", "portal", "@"],
     "platformSettingsSections": ["autonomy", "backup", "quotas"],
     "sharedServicesDeclared": [],
     "transitKeysDeclared": false,

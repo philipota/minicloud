@@ -27,7 +27,7 @@ test("service access labels use uniform public service names", () => {
 test("shared service resources map to consistent service access entries", () => {
   assert.equal(sharedServiceForResource({ name: "ntfy", type: "container-app", provider: "compute", tags: { engine: "ntfy" } }), "ntfy");
   assert.equal(sharedServiceForResource({ name: "gotify", type: "container-app", provider: "compute" }), "gotify");
-  assert.equal(sharedServiceForResource({ name: "files", type: "drive", provider: "storage" }), "drive");
+  assert.equal(sharedServiceForResource({ name: "drive", type: "drive", provider: "storage" }), "drive");
   assert.equal(sharedServiceForResource({ name: "eurooffice", type: "eurooffice", provider: "office", tags: { engine: "eurooffice" } }), "drive");
   assert.equal(sharedServiceForResource({ name: "git", type: "git", provider: "dev" }), "git");
   assert.equal(sharedServiceForResource({ name: "unrelated", type: "notify", provider: "notify" }), "");
@@ -51,7 +51,7 @@ test("service access targets cover all shared services including ntfy SSO", () =
   assert.equal(vpn.kind, "route");
   assert.equal(vpn.route, "/vpn");
   assert.equal(vpn.label, serviceAccessLabel("vpn"));
-  for (const [id, href] of [["chat", "https://chat.example"], ["drive", "https://files.example"], ["git", "https://git.example"]]) {
+  for (const [id, href] of [["chat", "https://chat.example"], ["drive", "https://drive.example"], ["git", "https://git.example"]]) {
     const target = serviceAccessTarget({ id, endpoints: [href] }, {});
     assert.equal(target.kind, "link");
     assert.equal(target.href, href);
@@ -76,14 +76,14 @@ test("MiniCloud Meet access routes to the meetings screen instead of the raw end
 
 test("service links reject unresolved placeholders and use concrete Drive resources", () => {
   assert.equal(isResolvedEndpoint("https://db.{tenantUid}.{internalDomain}"), false);
-  assert.equal(isResolvedEndpoint("https://files.homelab.example.test"), true);
+  assert.equal(isResolvedEndpoint("https://drive.homelab.example.test"), true);
   const placeholderDb = serviceAccessTarget({ id: "dbstudio", endpoints: ["https://db.{tenantUid}.{internalDomain}"] }, { dbstudio: null });
   assert.equal(placeholderDb.kind, "none");
   assert.equal(placeholderDb.label, "MiniCloud Database Studio indisponible");
-  const files = { name: "files", type: "drive", provider: "storage", spec: { host: "files.homelab.example.test" } };
-  assert.equal(resourceEndpoint(files), "https://files.homelab.example.test");
-  const drive = serviceAccessTarget({ id: "drive", endpoints: ["https://drive.minicloud.example.test"] }, {}, files);
-  assert.equal(drive.href, "https://files.homelab.example.test");
+  const driveResource = { name: "drive", type: "drive", provider: "storage", spec: { host: "drive.homelab.example.test" } };
+  assert.equal(resourceEndpoint(driveResource), "https://drive.homelab.example.test");
+  const drive = serviceAccessTarget({ id: "drive", endpoints: ["https://drive.minicloud.example.test"] }, {}, driveResource);
+  assert.equal(drive.href, "https://drive.homelab.example.test");
   const chat = serviceAccessTarget({ id: "chat", endpoints: ["https://chat.minicloud.example.test"] }, { tenant: { name: "homelab" } });
   assert.equal(chat.href, "/api/v1/tenants/homelab/shared-services/chat/sso");
   assert.equal(chat.label, "Ouvrir MiniCloud Chat");

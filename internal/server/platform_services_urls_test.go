@@ -136,9 +136,9 @@ func TestPlatformDedicatedDriveAndGitResourcesProvideEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, res := range []domain.Resource{
-		{UID: "res-drive", ID: "acme/prod/apps/storage/drive/files", Name: "files", Provider: "storage", Type: "drive",
+		{UID: "res-drive", ID: "acme/prod/apps/storage/drive/drive", Name: "drive", Provider: "storage", Type: "drive",
 			APIVersion: "v1", Tenant: "acme", TenantUID: e.ten.UID, Project: "prod", ProjectUID: projectUID, ResourceGroup: "apps", GroupUID: groupUID,
-			Plan: "small", Spec: []byte(`{"exposure":"public","host":"files.acme.example.test"}`),
+			Plan: "small", Spec: []byte(`{"exposure":"public","host":"drive.acme.example.test"}`),
 			Status: domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}},
 		{UID: "res-git", ID: "acme/prod/apps/dev/git/forgejo", Name: "forgejo", Provider: "dev", Type: "git",
 			APIVersion: "v1", Tenant: "acme", TenantUID: e.ten.UID, Project: "prod", ProjectUID: projectUID, ResourceGroup: "apps", GroupUID: groupUID,
@@ -154,7 +154,7 @@ func TestPlatformDedicatedDriveAndGitResourcesProvideEndpoints(t *testing.T) {
 		t.Fatalf("platform services=%d %v", st, body)
 	}
 	drive := platformServiceItem(t, body, "drive")
-	if drive["endpointSource"] != "resource" || stringList(drive["endpoints"])[0] != "https://files.acme.example.test" {
+	if drive["endpointSource"] != "resource" || stringList(drive["endpoints"])[0] != "https://drive.acme.example.test" {
 		t.Fatalf("drive endpoint=%v source=%v", drive["endpoints"], drive["endpointSource"])
 	}
 	git := platformServiceItem(t, body, "git")
