@@ -114,6 +114,169 @@ func createPermissionTestApp(t *testing.T, e *testEnv, name, redirectURI, requir
 	return created["application"].(map[string]any)["clientId"].(string)
 }
 
+func authorizePermissionTargetWithScope(t *testing.T, e *testEnv, client *http.Client, clientID, redirectURI, state, scope string) (string, *url.URL) {
+	t.Helper()
+	q := url.Values{
+		"client_id": {clientID}, "redirect_uri": {redirectURI}, "response_type": {"code"},
+		"scope": {scope}, "state": {state},
+	}
+	res, err := client.Get(e.ts.URL + "/identity/acme/v1/authorize?" + q.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	loc, err := url.Parse(res.Header.Get("Location"))
+	if err != nil {
+		t.Fatalf("authorize location=%q status=%d body=%s err=%v", res.Header.Get("Location"), res.StatusCode, body, err)
+	}
+	if res.StatusCode != http.StatusFound || loc.Query().Get("error") != "" {
+		t.Fatalf("authorize status=%d location=%s", res.StatusCode, loc)
+	}
+	code := loc.Query().Get("code")
+	if code == "" {
+		t.Fatalf("authorize missing code: %s", loc)
+	}
+	return code, loc
+}
+
+func tokenErrorCode(body map[string]any) string {
+	if nested, ok := body["error"].(map[string]any); ok {
+		code, _ := nested["code"].(string)
+		return code
+	}
+	code, _ := body["error"].(string)
+	return code
+}
+
+func exchangePermissionCode(t *testing.T, e *testEnv, clientID, clientSecret, redirectURI, code string) (int, map[string]any) {
+	t.Helper()
+	return postTokenForm(t, e.ts.URL+"/identity/acme/v1/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirectURI},
+		"client_id": {clientID}, "client_secret": {clientSecret},
+	})
+}
+
+func refreshPermissionToken(t *testing.T, e *testEnv, clientID, clientSecret, refreshToken string) (int, map[string]any) {
+	t.Helper()
+	return postTokenForm(t, e.ts.URL+"/identity/acme/v1/token", url.Values{
+		"grant_type": {"refresh_token"}, "refresh_token": {refreshToken},
+		"client_id": {clientID}, "client_secret": {clientSecret},
+	})
+}
+
+func TestApplicationRequiredPermissionRevokesAndBlocksRefreshTokens(t *testing.T) {
+	e := newEnv(t)
+	redirectURI := "https://refresh.example.test/callback"
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/applications", e.ownerToken, map[string]any{
+		"name": "Restricted Refresh App", "public": false, "trusted": true,
+		"redirectUris": []string{redirectURI}, "scopes": []string{"openid", "profile", "email", "groups", "offline_access"},
+		"requiredPermission": "shared/drive/use",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create restricted refresh app=%d %v", st, created)
+	}
+	app := created["application"].(map[string]any)
+	clientID := app["clientId"].(string)
+	clientSecret := created["clientSecret"].(string)
+	base := "/api/v1/tenants/acme/applications/" + clientID
+
+	uid := createPermissionTestUser(t, e, "Refresh User", "refresh@local.test")
+	createPermissionTestRole(t, e, "refresh-drive-role", []string{"shared/drive/use"})
+	st, group, _ := e.do("POST", "/api/v1/tenants/acme/groups", e.ownerToken, map[string]string{"name": "refresh-drive-users"}, nil)
+	if st != 201 && st != 409 {
+		t.Fatalf("create refresh group=%d %v", st, group)
+	}
+	groupUID := group["uid"].(string)
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/groups/"+groupUID+"/members", e.ownerToken, map[string]string{"principalUid": uid}, nil); st != 201 {
+		t.Fatalf("add refresh member=%d %v", st, body)
+	}
+	assignPermissionTestRole(t, e, groupUID, "refresh-drive-role")
+	browser := loginIdentitySession(t, e, "refresh@local.test")
+
+	code, _ := authorizePermissionTargetWithScope(t, e, browser, clientID, redirectURI, "refresh-initial", "openid profile email groups offline_access")
+	st, tokens := exchangePermissionCode(t, e, clientID, clientSecret, redirectURI, code)
+	if st != 200 || tokens["refresh_token"] == nil || tokens["refresh_token"] == "" {
+		t.Fatalf("initial token exchange=%d %v", st, tokens)
+	}
+	refreshToken := tokens["refresh_token"].(string)
+	// Matching still-valid authorization keeps refresh working and rotates the token.
+	st, refreshed := refreshPermissionToken(t, e, clientID, clientSecret, refreshToken)
+	if st != 200 || refreshed["refresh_token"] == nil || refreshed["refresh_token"] == "" {
+		t.Fatalf("initial refresh=%d %v", st, refreshed)
+	}
+	rotatedRefresh := refreshed["refresh_token"].(string)
+
+	// Changing requiredPermission revokes existing refresh tokens immediately.
+	if st, body, _ := e.do("PATCH", base, e.ownerToken, map[string]any{"requiredPermission": "shared/git/use"}, nil); st != 200 {
+		t.Fatalf("change requiredPermission=%d %v", st, body)
+	}
+	revoked, err := e.st.GetOAuthRefreshToken(t.Context(), auth.HashOpaqueToken(rotatedRefresh))
+	if err != nil || revoked.RevokedAt == nil {
+		t.Fatalf("refresh token not revoked after requiredPermission change: token=%+v err=%v", revoked, err)
+	}
+	if st, body := refreshPermissionToken(t, e, clientID, clientSecret, rotatedRefresh); st != 400 || tokenErrorCode(body) != "invalid_grant" {
+		t.Fatalf("refresh after requiredPermission change=%d %v", st, body)
+	}
+
+	// Restore the requirement, obtain a fresh token, then remove the permission.
+	if st, body, _ := e.do("PATCH", base, e.ownerToken, map[string]any{"requiredPermission": "shared/drive/use"}, nil); st != 200 {
+		t.Fatalf("restore requiredPermission=%d %v", st, body)
+	}
+	code, _ = authorizePermissionTargetWithScope(t, e, browser, clientID, redirectURI, "refresh-restored", "openid profile email groups offline_access")
+	st, tokens = exchangePermissionCode(t, e, clientID, clientSecret, redirectURI, code)
+	if st != 200 || tokens["refresh_token"] == nil {
+		t.Fatalf("restored token exchange=%d %v", st, tokens)
+	}
+	permissionRefresh := tokens["refresh_token"].(string)
+	if st, body, _ := e.do("DELETE", "/api/v1/tenants/acme/groups/"+groupUID+"/members/"+uid, e.ownerToken, nil, nil); st != 204 {
+		t.Fatalf("remove refresh member=%d %v", st, body)
+	}
+	if st, body := refreshPermissionToken(t, e, clientID, clientSecret, permissionRefresh); st != 400 || tokenErrorCode(body) != "invalid_grant" {
+		t.Fatalf("refresh after permission removal=%d %v", st, body)
+	}
+	revoked, err = e.st.GetOAuthRefreshToken(t.Context(), auth.HashOpaqueToken(permissionRefresh))
+	if err != nil || revoked.RevokedAt == nil {
+		t.Fatalf("refresh token not revoked after permission denial: token=%+v err=%v", revoked, err)
+	}
+
+	// A code issued while permitted is rejected at exchange if the permission is removed in between.
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/groups/"+groupUID+"/members", e.ownerToken, map[string]string{"principalUid": uid}, nil); st != 201 {
+		t.Fatalf("re-add refresh member=%d %v", st, body)
+	}
+	code, _ = authorizePermissionTargetWithScope(t, e, browser, clientID, redirectURI, "refresh-code-revoked", "openid profile email groups offline_access")
+	if st, body, _ := e.do("DELETE", "/api/v1/tenants/acme/groups/"+groupUID+"/members/"+uid, e.ownerToken, nil, nil); st != 204 {
+		t.Fatalf("remove member before exchange=%d %v", st, body)
+	}
+	if st, body := exchangePermissionCode(t, e, clientID, clientSecret, redirectURI, code); st != 400 || tokenErrorCode(body) != "invalid_grant" {
+		t.Fatalf("authorization_code exchange after permission removal=%d %v", st, body)
+	}
+
+	// Owner/admin still refreshes a restricted application normally.
+	adminUID := createPermissionTestUser(t, e, "Refresh Admin", "refreshadmin@local.test")
+	assignPermissionTestRole(t, e, adminUID, "owner")
+	adminBrowser := loginIdentitySession(t, e, "refreshadmin@local.test")
+	code, _ = authorizePermissionTargetWithScope(t, e, adminBrowser, clientID, redirectURI, "refresh-admin", "openid profile email groups offline_access")
+	st, tokens = exchangePermissionCode(t, e, clientID, clientSecret, redirectURI, code)
+	if st != 200 || tokens["refresh_token"] == nil {
+		t.Fatalf("admin token exchange=%d %v", st, tokens)
+	}
+	adminRefresh := tokens["refresh_token"].(string)
+	st, adminRefreshed := refreshPermissionToken(t, e, clientID, clientSecret, adminRefresh)
+	if st != 200 || adminRefreshed["refresh_token"] == nil || adminRefreshed["access_token"] == nil {
+		t.Fatalf("admin refresh=%d %v", st, adminRefreshed)
+	}
+	adminRefresh = adminRefreshed["refresh_token"].(string)
+
+	// Disabled principals still fail refresh.
+	if st, body, _ := e.do("PATCH", "/api/v1/tenants/acme/directory/users/"+adminUID, e.ownerToken, map[string]any{"disabled": true}, nil); st != 200 {
+		t.Fatalf("disable admin=%d %v", st, body)
+	}
+	if st, body := refreshPermissionToken(t, e, clientID, clientSecret, adminRefresh); st != 400 || tokenErrorCode(body) != "invalid_grant" {
+		t.Fatalf("disabled principal refresh=%d %v", st, body)
+	}
+}
+
 func TestApplicationRequiredPermissionPersistsValidatesAndEnforcesOIDC(t *testing.T) {
 	e := newEnv(t)
 	redirectURI := "https://drive.example.test/api/auth/oidc/callback"

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -413,6 +414,22 @@ func redirectWithOAuthError(redirectURI, code, state string) (string, error) {
 	return u.String(), nil
 }
 
+// oidcRequiredPermissionAllowed evaluates an application's requiredPermission
+// against the user's current effective RBAC grants (direct, group and custom
+// role assignments). Applications without a requirement and non-user
+// principals keep their existing behavior.
+func (s *Server) oidcRequiredPermissionAllowed(ctx context.Context, ten domain.Tenant, client domain.OAuthClient, principal auth.Principal) bool {
+	required := strings.TrimSpace(client.RequiredPermission)
+	if required == "" || principal.Kind != "user" {
+		return true
+	}
+	if principal.TenantUID != "" && principal.TenantUID != ten.UID {
+		return false
+	}
+	principal.TenantUID = ten.UID
+	return s.loadAuthz(ctx, principal).can(rbac.Action(required), rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID})
+}
+
 func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request) {
 	ten, ok := s.identityTenant(w, r)
 	if !ok {
@@ -482,20 +499,16 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		return false
 	}
 	issueOrConsent := func(principal auth.Principal) {
-		requiredPermission := strings.TrimSpace(client.RequiredPermission)
-		if requiredPermission != "" && principal.Kind == "user" {
-			az := s.loadAuthz(r.Context(), principal)
-			if !az.can(rbac.Action(requiredPermission), rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
-				loc, err := redirectWithOAuthError(redirectURI, "access_denied", state)
-				if err != nil {
-					http.Error(w, "redirect_uri invalide", http.StatusBadRequest)
-					return
-				}
-				// loc est construit par redirectWithOAuthError sur le redirect_uri validé du client.
-				// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
-				http.Redirect(w, r, loc, http.StatusFound)
+		if !s.oidcRequiredPermissionAllowed(r.Context(), ten, client, principal) {
+			loc, err := redirectWithOAuthError(redirectURI, "access_denied", state)
+			if err != nil {
+				http.Error(w, "redirect_uri invalide", http.StatusBadRequest)
 				return
 			}
+			// loc est construit par redirectWithOAuthError sur le redirect_uri validé du client.
+			// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
+			http.Redirect(w, r, loc, http.StatusFound)
+			return
 		}
 		consentAction := ""
 		if r.Method == http.MethodPost {
@@ -762,6 +775,10 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "invalid_grant", err.Error(), nil)
 			return
 		}
+		if !s.oidcRequiredPermissionAllowed(r.Context(), ten, client, item.Principal) {
+			writeErr(w, 400, "invalid_grant", "permission requise absente pour cette application", nil)
+			return
+		}
 		scopes := auth.NormalizeScopes(item.Scope)
 		if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, item.Principal.UID); gerr == nil {
 			item.Principal.Groups = groups
@@ -826,6 +843,15 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 		principal, err := s.deps.Store.GetPrincipal(r.Context(), rt.PrincipalUID)
 		if err != nil || principal.Disabled {
 			writeErr(w, 400, "invalid_grant", "principal désactivé", nil)
+			return
+		}
+		authPrincipal := auth.Principal{
+			UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject,
+			Email: principal.Email, Name: principal.Name, Groups: principal.Groups, SecurityStamp: principal.SecurityStamp,
+		}
+		if !s.oidcRequiredPermissionAllowed(r.Context(), ten, client, authPrincipal) {
+			_ = s.deps.Store.RevokeOAuthRefreshToken(r.Context(), hash)
+			writeErr(w, 400, "invalid_grant", "permission requise absente pour cette application", nil)
 			return
 		}
 		_ = s.deps.Store.RevokeOAuthRefreshToken(r.Context(), hash)
