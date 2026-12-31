@@ -34,14 +34,18 @@ if [ -f etc/bootstrap.xml ]; then
 fi
 if [ -f etc/jolokia-access.xml ]; then
   sed -i 's|<!--ignore-scheme/-->|<ignore-scheme/>|' etc/jolokia-access.xml
-  if [ -n "${ARTEMIS_CONSOLE_ORIGIN:-}" ] && ! grep -Fq "<allow-origin>${ARTEMIS_CONSOLE_ORIGIN}</allow-origin>" etc/jolokia-access.xml; then
-    awk -v origin="$ARTEMIS_CONSOLE_ORIGIN" '
-      { print }
-      index($0, "<allow-origin>*://0.0.0.0*</allow-origin>") > 0 {
-        print "        <allow-origin>" origin "</allow-origin>"
-      }
-    ' etc/jolokia-access.xml > etc/jolokia-access.xml.tmp
-    mv etc/jolokia-access.xml.tmp etc/jolokia-access.xml
+  if [ -n "${ARTEMIS_CONSOLE_ORIGIN:-}" ]; then
+    for origin in "$ARTEMIS_CONSOLE_ORIGIN" "$ARTEMIS_CONSOLE_ORIGIN/"; do
+      if ! grep -Fq "<allow-origin>${origin}</allow-origin>" etc/jolokia-access.xml; then
+        awk -v origin="$origin" '
+          { print }
+          index($0, "<allow-origin>*://0.0.0.0*</allow-origin>") > 0 {
+            print "        <allow-origin>" origin "</allow-origin>"
+          }
+        ' etc/jolokia-access.xml > etc/jolokia-access.xml.tmp
+        mv etc/jolokia-access.xml.tmp etc/jolokia-access.xml
+      fi
+    done
   fi
 fi
 if [ -f /run/minicloud/secrets/artemis-users.properties ]; then
