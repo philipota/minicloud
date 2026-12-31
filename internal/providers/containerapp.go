@@ -311,6 +311,7 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		Sidecars:      sidecars,
 		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
+		HostLoopback:  secretProjection != nil,
 		CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB,
 	}
 	obs, err := p.rt.Ensure(ctx, svcSpec)

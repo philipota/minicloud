@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -77,6 +78,14 @@ func EnsureIdentity(ctx context.Context, cfg Config) (cloudruntime.SecretProject
 	if publicURL == "" {
 		publicURL = "https://localhost"
 	}
+	// Data-plane requests can use the control-plane HTTP listener through the
+	// rootless host loopback mapping, so secret projection never depends on the
+	// public edge (notably Corvus itself needs its bootstrap secret before it
+	// can serve public traffic). The assertion audience stays the public issuer.
+	apiBase := localAPIURL(cfg.StateDir)
+	if apiBase == "" {
+		apiBase = publicURL
+	}
 
 	if cfg.Store == nil {
 		// Explicit test-only structural projection: no store means no identity
@@ -86,10 +95,11 @@ func EnsureIdentity(ctx context.Context, cfg Config) (cloudruntime.SecretProject
 		// below.
 		clientID := "projection-" + resourceUID
 		proj := cloudruntime.SecretProjection{
-			TokenURL: publicURL + "/identity/" + tenantUID + "/v1/token",
-			VaultURL: publicURL + ProjectionReadPath,
-			ClientID: clientID,
-			Scope:    DefaultScope,
+			TokenURL:      apiBase + "/identity/" + tenantUID + "/v1/token",
+			TokenAudience: publicURL + "/identity/" + tenantUID + "/v1/token",
+			VaultURL:      apiBase + ProjectionReadPath,
+			ClientID:      clientID,
+			Scope:         DefaultScope,
 		}
 		proj.CertFile = msipkg.CertMountDir + "/" + clientID + "-fullchain.pem"
 		proj.FullChainFile = proj.CertFile
@@ -123,10 +133,11 @@ func EnsureIdentity(ctx context.Context, cfg Config) (cloudruntime.SecretProject
 
 	clientID := mi.ClientID
 	proj := cloudruntime.SecretProjection{
-		TokenURL: publicURL + "/identity/" + tenantUID + "/v1/token",
-		VaultURL: publicURL + ProjectionReadPath,
-		ClientID: clientID,
-		Scope:    DefaultScope,
+		TokenURL:      apiBase + "/identity/" + tenantUID + "/v1/token",
+		TokenAudience: publicURL + "/identity/" + tenantUID + "/v1/token",
+		VaultURL:      apiBase + ProjectionReadPath,
+		ClientID:      clientID,
+		Scope:         DefaultScope,
 	}
 	// Certificate file names are fixed to the <clientID>-* bundle written by
 	// both this helper and the server's managed-identity maintenance, mounted
@@ -147,6 +158,35 @@ func EnsureIdentity(ctx context.Context, cfg Config) (cloudruntime.SecretProject
 		}
 	}
 	return proj, nil
+}
+
+// localAPIURL derives the rootless host-loopback control-plane HTTP URL from
+// the bootstrap configuration. Empty or invalid configurations fall back to the
+// public URL at the caller.
+func localAPIURL(stateDir string) string {
+	stateDir = strings.TrimSpace(stateDir)
+	if stateDir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json"))
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		ListenAddr string `json:"listenAddr"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return ""
+	}
+	listen := strings.TrimSpace(cfg.ListenAddr)
+	if listen == "" {
+		return ""
+	}
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil || strings.TrimSpace(port) == "" {
+		return ""
+	}
+	return "http://" + cloudruntime.RootlessHostLoopbackAddr + ":" + port
 }
 
 // writeIdentityBundle issues/renews the PKI client leaf for the identity,

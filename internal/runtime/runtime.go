@@ -52,7 +52,11 @@ type SecretBinding struct {
 // declare file bindings populate it; the runtime writes it into the read-only
 // sidecar configuration JSON.
 type SecretProjection struct {
-	TokenURL      string `json:"tokenUrl,omitempty"`
+	TokenURL string `json:"tokenUrl,omitempty"`
+	// TokenAudience is the public assertion audience (issuer token URL) used
+	// when the data-plane request itself is sent to an internal control-plane
+	// address reachable from the pod without going through the public edge.
+	TokenAudience string `json:"tokenAudience,omitempty"`
 	VaultURL      string `json:"vaultUrl,omitempty"`
 	ClientID      string `json:"clientId,omitempty"`
 	Scope         string `json:"scope,omitempty"`
