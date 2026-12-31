@@ -258,7 +258,11 @@ func (m *KeySetManager) ActiveKeyID() string {
 }
 
 func (m *KeySetManager) saveLocked(ctx context.Context, name, kind string, handle *keyset.Handle) error {
-	kms, err := m.ring.withKMS(m.ring.ActiveKeyID())
+	return m.saveLockedWithKey(ctx, name, kind, handle, m.ring.ActiveKeyID())
+}
+
+func (m *KeySetManager) saveLockedWithKey(ctx context.Context, name, kind string, handle *keyset.Handle, masterKeyID string) error {
+	kms, err := m.ring.withKMS(masterKeyID)
 	if err != nil {
 		return ErrKeySetUnavailable
 	}
@@ -267,7 +271,7 @@ func (m *KeySetManager) saveLocked(ctx context.Context, name, kind string, handl
 		return ErrKeySetUnavailable
 	}
 	wrapper, err := json.Marshal(encryptedKeySet{
-		Version: 1, Kind: kind, Kid: m.ring.ActiveKeyID(),
+		Version: 1, Kind: kind, Kid: masterKeyID,
 		Data: base64.RawStdEncoding.EncodeToString(buf.Bytes()),
 	})
 	if err != nil {
@@ -432,8 +436,21 @@ func (m *KeySetManager) RewrapAll(ctx context.Context) error {
 	if m == nil {
 		return ErrKeySetUnavailable
 	}
+	return m.RewrapAllTo(ctx, m.ring.ActiveKeyID())
+}
+
+// RewrapAllTo re-encrypts every stored keyset with masterKeyID without changing
+// which master key is active for new keysets. The target key must already be
+// present in the master key ring.
+func (m *KeySetManager) RewrapAllTo(ctx context.Context, masterKeyID string) error {
+	if m == nil || masterKeyID == "" {
+		return ErrKeySetUnavailable
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, err := m.ring.withKMS(masterKeyID); err != nil {
+		return ErrUnknownKey
+	}
 	names, err := m.store.List(ctx)
 	if err != nil {
 		return ErrKeySetUnavailable
@@ -444,7 +461,7 @@ func (m *KeySetManager) RewrapAll(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := m.saveLocked(ctx, name, entry.kind, entry.handle); err != nil {
+		if err := m.saveLockedWithKey(ctx, name, entry.kind, entry.handle, masterKeyID); err != nil {
 			return err
 		}
 	}

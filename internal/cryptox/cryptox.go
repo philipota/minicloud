@@ -86,6 +86,32 @@ func (r *MasterKeyRing) ActiveKeyID() string {
 	return r.active
 }
 
+// AddKey stores newKey under newKeyID without changing the active key. It is
+// used while re-encrypting rows and keysets during a master-key rotation.
+func (r *MasterKeyRing) AddKey(newKeyID string, newKey []byte) error {
+	if r == nil || newKeyID == "" || len(newKey) != 32 {
+		return ErrInvalidKey
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.keys[newKeyID] = append([]byte(nil), newKey...)
+	return nil
+}
+
+// Activate selects an already-loaded key as the active master key.
+func (r *MasterKeyRing) Activate(keyID string) error {
+	if r == nil || keyID == "" {
+		return ErrUnknownKey
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.keys[keyID]; !ok {
+		return ErrUnknownKey
+	}
+	r.active = keyID
+	return nil
+}
+
 // Rotate adds newKey under newKeyID and makes it active. Existing keys remain
 // readable until callers migrate their keysets and drop them.
 func (r *MasterKeyRing) Rotate(newKeyID string, newKey []byte) error {

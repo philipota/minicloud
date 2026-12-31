@@ -2,9 +2,6 @@ package keyvault
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +11,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
+
+	"github.com/philipota/minicloud/internal/cryptox"
 )
 
 // Persistent backend and encrypted snapshot errors. None of these errors ever
@@ -25,36 +26,47 @@ var (
 )
 
 const (
-	persistenceVersion   = 1
-	persistenceAlgorithm = "AES-256-GCM"
-	persistenceAADPrefix = "minicloud-keyvault:"
+	persistenceVersion         = 2
+	persistenceVersionLegacy   = 1
+	persistenceAlgorithm       = "TINK-AES-256-GCM"
+	persistenceAlgorithmLegacy = "AES-256-GCM"
+	persistenceAADPrefix       = "minicloud-keyvault:"
+	keyvaultKeySetName         = "keyvault-secrets"
+	snapshotVersion            = 1
+	snapshotAlgorithm          = "AES-256-GCM"
 )
 
-// EncryptedSecretBackend implements SecretBackend with AES-256-GCM. Values are
-// encrypted individually with a random nonce and bound to their SecretRef via
-// AEAD associated data, then optionally persisted to an atomically replaced
-// 0600 JSON file. With an empty path the backend is memory-only.
+// EncryptedSecretBackend implements SecretBackend with a Tink AEAD keyset.
+// Values are encrypted with the SecretRef-bound AAD, then optionally persisted
+// to an atomically replaced 0600 JSON file. Legacy AES-GCM entries remain
+// readable. With an empty path the backend is memory-only.
 //
-// The file only contains metadata (vault URL, secret name, version) and
-// base64-encoded nonce/ciphertext; secret values are never written in clear.
+// The file only contains metadata (vault URL, secret name, version), the
+// master-key-encrypted Tink keyset and base64 ciphertext; secret values are
+// never written in clear.
 type EncryptedSecretBackend struct {
 	mu      sync.RWMutex
 	key     [32]byte
 	path    string
 	entries map[string]encryptedSecretEntry
+	ring    *cryptox.MasterKeyRing
+	keysets *cryptox.KeySetManager
+	ksStore *cryptox.MemoryKeySetStore
 }
 
 type encryptedSecretEntry struct {
 	VaultURL   string `json:"vaultUrl"`
 	Name       string `json:"name"`
 	Version    string `json:"version"`
-	Nonce      string `json:"nonce"`
+	Format     string `json:"format,omitempty"`
+	Nonce      string `json:"nonce,omitempty"`
 	Ciphertext string `json:"ciphertext"`
 }
 
 type encryptedSecretFile struct {
 	Version   int                    `json:"version"`
 	Algorithm string                 `json:"algorithm"`
+	Keyset    string                 `json:"keyset,omitempty"`
 	Entries   []encryptedSecretEntry `json:"entries"`
 }
 
@@ -70,12 +82,32 @@ func NewEncryptedSecretBackend(masterKey []byte, path string) (*EncryptedSecretB
 		entries: make(map[string]encryptedSecretEntry),
 	}
 	copy(b.key[:], masterKey)
+	if err := b.initCrypto(); err != nil {
+		return nil, err
+	}
 	if b.path != "" {
 		if err := b.loadLocked(); err != nil {
 			return nil, err
 		}
 	}
 	return b, nil
+}
+
+func (b *EncryptedSecretBackend) initCrypto() error {
+	key := append([]byte(nil), b.key[:]...)
+	ring, err := cryptox.NewMasterKeyRing("v1", map[string][]byte{"v1": key})
+	if err != nil {
+		return ErrInvalidMasterKey
+	}
+	store := cryptox.NewMemoryKeySetStore()
+	manager, err := cryptox.NewKeySetManager(ring, store)
+	if err != nil {
+		return ErrCorruptStore
+	}
+	b.ring = ring
+	b.keysets = manager
+	b.ksStore = store
+	return nil
 }
 
 // NewInMemoryEncryptedSecretBackend returns a memory-only AES-256-GCM secret
@@ -93,14 +125,6 @@ func NewEncryptedFileSecretBackend(path string, masterKey []byte) (*EncryptedSec
 	return NewEncryptedSecretBackend(masterKey, path)
 }
 
-func newGCM(key [32]byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
-
 func secretEntryAAD(storageID string) []byte {
 	return []byte(persistenceAADPrefix + "secret:" + storageID)
 }
@@ -110,6 +134,7 @@ func encodeEntry(ref SecretRef, nonce, ciphertext []byte) encryptedSecretEntry {
 		VaultURL:   ref.VaultURL,
 		Name:       ref.Name,
 		Version:    ref.Version,
+		Format:     "tink",
 		Nonce:      base64.RawStdEncoding.EncodeToString(nonce),
 		Ciphertext: base64.RawStdEncoding.EncodeToString(ciphertext),
 	}
@@ -120,7 +145,8 @@ func (e encryptedSecretEntry) ref() SecretRef {
 }
 
 func decodeEnvelope(version int, algorithm string, data string) ([]byte, error) {
-	if version != persistenceVersion || algorithm != persistenceAlgorithm {
+	if !((version == persistenceVersion && algorithm == persistenceAlgorithm) ||
+		(version == persistenceVersionLegacy && algorithm == persistenceAlgorithmLegacy)) {
 		return nil, ErrCorruptStore
 	}
 	raw, err := base64.RawStdEncoding.DecodeString(data)
@@ -130,27 +156,33 @@ func decodeEnvelope(version int, algorithm string, data string) ([]byte, error) 
 	return raw, nil
 }
 
+// sealValue/openValue use Tink's AES-GCM primitive for the legacy snapshot and
+// v1 file formats, preserving the nonce||ciphertext wire layout.
 func sealValue(key [32]byte, aad, plaintext []byte) (nonce, ciphertext []byte, err error) {
-	aead, err := newGCM(key)
+	aead, err := aeadsubtle.NewAESGCM(key[:])
 	if err != nil {
 		return nil, nil, err
 	}
-	nonce = make([]byte, aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, nil, err
+	combined, err := aead.Encrypt(plaintext, aad)
+	if err != nil || len(combined) < aeadsubtle.AESGCMIVSize {
+		return nil, nil, errors.New("keyvault: encrypt failed")
 	}
-	return nonce, aead.Seal(nil, nonce, plaintext, aad), nil
+	return append([]byte(nil), combined[:aeadsubtle.AESGCMIVSize]...),
+		append([]byte(nil), combined[aeadsubtle.AESGCMIVSize:]...), nil
 }
 
 func openValue(key [32]byte, aad, nonce, ciphertext []byte) ([]byte, error) {
-	aead, err := newGCM(key)
-	if err != nil {
-		return nil, err
-	}
-	if len(nonce) != aead.NonceSize() || len(ciphertext) < aead.Overhead() {
+	if len(nonce) != aeadsubtle.AESGCMIVSize || len(ciphertext) < aeadsubtle.AESGCMTagSize {
 		return nil, ErrCorruptStore
 	}
-	plain, err := aead.Open(nil, nonce, ciphertext, aad)
+	aead, err := aeadsubtle.NewAESGCM(key[:])
+	if err != nil {
+		return nil, ErrCorruptStore
+	}
+	combined := make([]byte, 0, len(nonce)+len(ciphertext))
+	combined = append(combined, nonce...)
+	combined = append(combined, ciphertext...)
+	plain, err := aead.Decrypt(combined, aad)
 	if err != nil {
 		return nil, ErrCorruptStore
 	}
@@ -172,16 +204,38 @@ func (b *EncryptedSecretBackend) loadLocked() error {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		return ErrCorruptStore
 	}
-	if file.Version != persistenceVersion || file.Algorithm != persistenceAlgorithm {
+	switch {
+	case file.Version == persistenceVersionLegacy && file.Algorithm == persistenceAlgorithmLegacy:
+		// Historical AES-GCM entry format, still readable for compatibility.
+	case file.Version == persistenceVersion && file.Algorithm == persistenceAlgorithm:
+	default:
 		return ErrCorruptStore
+	}
+	if file.Keyset != "" {
+		blob, err := base64.RawStdEncoding.DecodeString(file.Keyset)
+		if err != nil || len(blob) == 0 {
+			return ErrCorruptStore
+		}
+		if err := b.ksStore.Put(context.Background(), keyvaultKeySetName, blob); err != nil {
+			return ErrCorruptStore
+		}
 	}
 	loaded := make(map[string]encryptedSecretEntry, len(file.Entries))
 	for _, entry := range file.Entries {
 		if entry.Name == "" || entry.Version == "" {
 			return ErrCorruptStore
 		}
-		if _, err := decodeEnvelope(file.Version, file.Algorithm, entry.Nonce); err != nil {
-			return ErrCorruptStore
+		if entry.Format == "" {
+			if file.Version == persistenceVersionLegacy {
+				entry.Format = "legacy"
+			} else {
+				entry.Format = "tink"
+			}
+		}
+		if entry.Format == "legacy" {
+			if _, err := decodeEnvelope(persistenceVersionLegacy, persistenceAlgorithmLegacy, entry.Nonce); err != nil {
+				return ErrCorruptStore
+			}
 		}
 		ct, err := decodeEnvelope(file.Version, file.Algorithm, entry.Ciphertext)
 		if err != nil || len(ct) == 0 {
@@ -205,13 +259,19 @@ func (b *EncryptedSecretBackend) Reload() error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	// Load into a temporary map first so a corrupt file leaves the current
+	// Load into a temporary backend first so a corrupt file leaves the current
 	// in-memory state intact.
 	tmp := &EncryptedSecretBackend{key: b.key, path: b.path, entries: make(map[string]encryptedSecretEntry)}
+	if err := tmp.initCrypto(); err != nil {
+		return err
+	}
 	if err := tmp.loadLocked(); err != nil {
 		return err
 	}
 	b.entries = tmp.entries
+	b.ring = tmp.ring
+	b.keysets = tmp.keysets
+	b.ksStore = tmp.ksStore
 	return nil
 }
 
@@ -226,9 +286,16 @@ func (b *EncryptedSecretBackend) persistLocked() error {
 	sort.Slice(entries, func(i, j int) bool {
 		return secretStorageID(entries[i].ref()) < secretStorageID(entries[j].ref())
 	})
+	var keyset string
+	if b.ksStore != nil {
+		if blob, err := b.ksStore.Get(context.Background(), keyvaultKeySetName); err == nil {
+			keyset = base64.RawStdEncoding.EncodeToString(blob)
+		}
+	}
 	payload, err := json.Marshal(encryptedSecretFile{
 		Version:   persistenceVersion,
 		Algorithm: persistenceAlgorithm,
+		Keyset:    keyset,
 		Entries:   entries,
 	})
 	if err != nil {
@@ -265,18 +332,44 @@ func (b *EncryptedSecretBackend) persistLocked() error {
 	return nil
 }
 
-// PutSecret encrypts and stores value for ref.
+func (b *EncryptedSecretBackend) sealStoredValue(ctx context.Context, id, value string) (encryptedSecretEntry, error) {
+	if err := b.initCheck(); err != nil {
+		return encryptedSecretEntry{}, err
+	}
+	aead, err := b.keysets.AEAD(ctx, keyvaultKeySetName)
+	if err != nil {
+		return encryptedSecretEntry{}, errors.New("keyvault: encrypt secret failed")
+	}
+	env, err := aead.Seal(ctx, []byte(value), secretEntryAAD(id))
+	if err != nil {
+		return encryptedSecretEntry{}, errors.New("keyvault: encrypt secret failed")
+	}
+	raw, err := env.MarshalBinary()
+	if err != nil {
+		return encryptedSecretEntry{}, errors.New("keyvault: encrypt secret failed")
+	}
+	entry := encryptedSecretEntry{Format: "tink", Ciphertext: base64.RawStdEncoding.EncodeToString(raw)}
+	return entry, nil
+}
+
+func (b *EncryptedSecretBackend) initCheck() error {
+	if b == nil || b.keysets == nil || b.ring == nil {
+		return ErrCorruptStore
+	}
+	return nil
+}
+
+// PutSecret encrypts and stores value for ref with a Tink AEAD keyset.
 func (b *EncryptedSecretBackend) PutSecret(ctx context.Context, ref SecretRef, value string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	id := secretStorageID(ref)
-	aad := secretEntryAAD(id)
-	nonce, ciphertext, err := sealValue(b.key, aad, []byte(value))
+	entry, err := b.sealStoredValue(ctx, id, value)
 	if err != nil {
-		return errors.New("keyvault: encrypt secret failed")
+		return err
 	}
-	entry := encodeEntry(ref, nonce, ciphertext)
+	entry.VaultURL, entry.Name, entry.Version = ref.VaultURL, ref.Name, ref.Version
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -293,7 +386,8 @@ func (b *EncryptedSecretBackend) PutSecret(ctx context.Context, ref SecretRef, v
 	return nil
 }
 
-// GetSecret decrypts and returns the value stored for ref.
+// GetSecret decrypts and returns the value stored for ref. Tink entries and
+// legacy AES-GCM entries are both supported.
 func (b *EncryptedSecretBackend) GetSecret(ctx context.Context, ref SecretRef) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -301,21 +395,44 @@ func (b *EncryptedSecretBackend) GetSecret(ctx context.Context, ref SecretRef) (
 	id := secretStorageID(ref)
 	b.mu.RLock()
 	entry, ok := b.entries[id]
+	keysets := b.keysets
 	b.mu.RUnlock()
 	if !ok {
 		return "", ErrSecretNotFound
 	}
-	nonce, err := decodeEnvelope(persistenceVersion, persistenceAlgorithm, entry.Nonce)
-	if err != nil {
-		return "", err
-	}
 	ciphertext, err := decodeEnvelope(persistenceVersion, persistenceAlgorithm, entry.Ciphertext)
 	if err != nil {
-		return "", err
+		// Legacy entries carry the v1 algorithm marker.
+		ciphertext, err = decodeEnvelope(persistenceVersionLegacy, persistenceAlgorithmLegacy, entry.Ciphertext)
+		if err != nil {
+			return "", ErrCorruptStore
+		}
 	}
-	plain, err := openValue(b.key, secretEntryAAD(id), nonce, ciphertext)
+	if entry.Format == "legacy" {
+		nonce, err := decodeEnvelope(persistenceVersionLegacy, persistenceAlgorithmLegacy, entry.Nonce)
+		if err != nil {
+			return "", ErrCorruptStore
+		}
+		plain, err := openValue(b.key, secretEntryAAD(id), nonce, ciphertext)
+		if err != nil {
+			return "", ErrCorruptStore
+		}
+		return string(plain), nil
+	}
+	if keysets == nil {
+		return "", ErrCorruptStore
+	}
+	env, err := cryptox.ParseEnvelope(ciphertext)
 	if err != nil {
-		return "", err
+		return "", ErrCorruptStore
+	}
+	aead, err := keysets.AEAD(ctx, keyvaultKeySetName)
+	if err != nil {
+		return "", ErrCorruptStore
+	}
+	plain, err := aead.Open(ctx, env, secretEntryAAD(id))
+	if err != nil {
+		return "", ErrCorruptStore
 	}
 	return string(plain), nil
 }
@@ -553,7 +670,7 @@ func (s *Service) SaveSecretSnapshot(ctx context.Context, vaultURL, path string,
 	if err != nil {
 		return err
 	}
-	snapshot := SecretSnapshot{Version: persistenceVersion, Secrets: versions}
+	snapshot := SecretSnapshot{Version: snapshotVersion, Secrets: versions}
 	return SaveSecretSnapshot(path, masterKey, snapshot)
 }
 
@@ -578,7 +695,7 @@ func SaveSecretSnapshot(path string, masterKey []byte, snapshot SecretSnapshot) 
 		return errors.New("keyvault: snapshot path is required")
 	}
 	if snapshot.Version == 0 {
-		snapshot.Version = persistenceVersion
+		snapshot.Version = snapshotVersion
 	}
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
@@ -591,8 +708,8 @@ func SaveSecretSnapshot(path string, masterKey []byte, snapshot SecretSnapshot) 
 		return errors.New("keyvault: encrypt secret snapshot")
 	}
 	envelope := snapshotEnvelope{
-		Version:    persistenceVersion,
-		Algorithm:  persistenceAlgorithm,
+		Version:    snapshotVersion,
+		Algorithm:  snapshotAlgorithm,
 		Nonce:      base64.RawStdEncoding.EncodeToString(nonce),
 		Ciphertext: base64.RawStdEncoding.EncodeToString(ciphertext),
 	}
@@ -656,13 +773,16 @@ func LoadSecretSnapshot(path string, masterKey []byte) (SecretSnapshot, error) {
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return SecretSnapshot{}, ErrCorruptStore
 	}
-	nonce, err := decodeEnvelope(envelope.Version, envelope.Algorithm, envelope.Nonce)
-	if err != nil {
-		return SecretSnapshot{}, err
+	if envelope.Version != snapshotVersion || envelope.Algorithm != snapshotAlgorithm {
+		return SecretSnapshot{}, ErrCorruptStore
 	}
-	ciphertext, err := decodeEnvelope(envelope.Version, envelope.Algorithm, envelope.Ciphertext)
-	if err != nil {
-		return SecretSnapshot{}, err
+	nonce, err := base64.RawStdEncoding.DecodeString(envelope.Nonce)
+	if err != nil || len(nonce) == 0 {
+		return SecretSnapshot{}, ErrCorruptStore
+	}
+	ciphertext, err := base64.RawStdEncoding.DecodeString(envelope.Ciphertext)
+	if err != nil || len(ciphertext) == 0 {
+		return SecretSnapshot{}, ErrCorruptStore
 	}
 	var key [32]byte
 	copy(key[:], masterKey)
@@ -674,7 +794,7 @@ func LoadSecretSnapshot(path string, masterKey []byte) (SecretSnapshot, error) {
 	if err := json.Unmarshal(plain, &snapshot); err != nil {
 		return SecretSnapshot{}, ErrCorruptStore
 	}
-	if snapshot.Version != persistenceVersion {
+	if snapshot.Version != snapshotVersion {
 		return SecretSnapshot{}, ErrSnapshotInvalid
 	}
 	for i := range snapshot.Secrets {

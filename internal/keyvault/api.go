@@ -8,8 +8,6 @@ package keyvault
 import (
 	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -30,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	aeadsubtle "github.com/tink-crypto/tink-go/v2/aead/subtle"
 )
 
 const (
@@ -663,9 +663,10 @@ func (b *DefaultKeyBackend) gcmDecrypt(ref KeyRef, alg string, ciphertext []byte
 	return openAESGCM(material, alg, ciphertext)
 }
 
-// sealAESGCM encrypts plaintext with AES-GCM using the supplied symmetric key
-// material, prepending the nonce to the ciphertext. It is shared by the default
-// in-memory backend and the repository-backed backend.
+// sealAESGCM encrypts plaintext with Tink's AES-GCM AEAD using the supplied
+// symmetric key material, prepending the nonce to the ciphertext. The wire
+// format is unchanged from the historical AES-GCM helper so existing wrapped
+// keys remain readable.
 func sealAESGCM(material []byte, alg string, plaintext []byte) ([]byte, error) {
 	expected, ok := gcmKeyBytes(alg)
 	if !ok {
@@ -674,22 +675,14 @@ func sealAESGCM(material []byte, alg string, plaintext []byte) ([]byte, error) {
 	if len(material) != expected {
 		return nil, ErrBadParameter
 	}
-	block, err := aes.NewCipher(material)
+	aead, err := aeadsubtle.NewAESGCM(material)
 	if err != nil {
 		return nil, errors.New("cipher unavailable")
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, errors.New("cipher unavailable")
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
+	out, err := aead.Encrypt(plaintext, nil)
+	if err != nil || len(out) < aeadsubtle.AESGCMIVSize {
 		return nil, errors.New("encryption failed")
 	}
-	sealed := gcm.Seal(nil, nonce, plaintext, nil)
-	out := make([]byte, 0, len(nonce)+len(sealed))
-	out = append(out, nonce...)
-	out = append(out, sealed...)
 	return out, nil
 }
 
@@ -702,20 +695,14 @@ func openAESGCM(material []byte, alg string, ciphertext []byte) ([]byte, error) 
 	if len(material) != expected {
 		return nil, ErrBadParameter
 	}
-	block, err := aes.NewCipher(material)
-	if err != nil {
-		return nil, errors.New("cipher unavailable")
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, errors.New("cipher unavailable")
-	}
-	if len(ciphertext) < gcm.NonceSize()+gcm.Overhead() {
+	if len(ciphertext) < aeadsubtle.AESGCMIVSize+aeadsubtle.AESGCMTagSize {
 		return nil, ErrInvalidCiphertext
 	}
-	nonce := ciphertext[:gcm.NonceSize()]
-	payload := ciphertext[gcm.NonceSize():]
-	plaintext, err := gcm.Open(nil, nonce, payload, nil)
+	aead, err := aeadsubtle.NewAESGCM(material)
+	if err != nil {
+		return nil, errors.New("cipher unavailable")
+	}
+	plaintext, err := aead.Decrypt(ciphertext, nil)
 	if err != nil {
 		return nil, ErrInvalidCiphertext
 	}

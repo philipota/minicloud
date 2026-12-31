@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/philipota/minicloud/internal/cryptox"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -60,7 +61,15 @@ func NewServiceWithKeyring(st *store.Store, kr *Keyring) (*Service, error) {
 			return nil, fmt.Errorf("master key %q must be 32 bytes", id)
 		}
 	}
-	return &Service{store: st, kr: kr}, nil
+	ring, err := cryptox.NewMasterKeyRing(kr.ActiveKeyID, kr.Keys)
+	if err != nil {
+		return nil, errors.New("invalid master keyring")
+	}
+	keysets, err := cryptox.NewKeySetManager(ring, newStoreKeySetStore(st))
+	if err != nil {
+		return nil, errors.New("secret keysets unavailable")
+	}
+	return &Service{store: st, kr: kr, ring: ring, keysets: keysets}, nil
 }
 
 // RotateMasterKey adds newKey under newKeyID to the keyring, re-encrypts every
@@ -82,25 +91,37 @@ func (s *Service) RotateMasterKey(ctx context.Context, newKeyID string, newKey [
 	// Add the new key first without switching the active key, so reads of
 	// already-rotated rows keep working while re-encryption is in progress.
 	s.mu.Lock()
+	if err := s.ring.AddKey(newKeyID, newKey); err != nil {
+		s.mu.Unlock()
+		return 0, errors.New("master key id invalid")
+	}
 	s.kr.Keys[newKeyID] = append([]byte(nil), newKey...)
 	s.mu.Unlock()
 
+	// Ensure the data keyset is loaded and cached before opening the database
+	// advisory lock. On SQLite the lock holds the single write connection, so
+	// keyset storage access must already be warm.
+	aead, err := s.secretsAEAD(ctx)
+	if err != nil {
+		return 0, err
+	}
+
 	var rotated int
-	err := s.store.WithAdvisoryLock(ctx, masterKeyRotationLockID, func(ctx context.Context, rot store.SecretRotator) error {
+	err = s.store.WithAdvisoryLock(ctx, masterKeyRotationLockID, func(ctx context.Context, rot store.SecretRotator) error {
 		rows, err := rot.ListSecrets(ctx)
 		if err != nil {
 			return err
 		}
 		for _, row := range rows {
-			plain, err := s.openRow(row)
+			plain, err := s.openRowWithAEAD(ctx, row, aead)
 			if err != nil {
 				return fmt.Errorf("master key rotation: open secret %s: %w", row.UID, err)
 			}
-			ct, nonce, err := sealWithKey(newKey, plain, secretAAD(row.TenantUID, row.Ref, row.Version))
+			ct, nonce, keyID, err := sealSecretWithAEAD(ctx, aead, secretAAD(row.TenantUID, row.Ref, row.Version), plain)
 			if err != nil {
 				return err
 			}
-			if err := rot.UpdateSecretCiphertext(ctx, row.UID, ct, nonce, newKeyID); err != nil {
+			if err := rot.UpdateSecretCiphertext(ctx, row.UID, ct, nonce, keyID); err != nil {
 				return err
 			}
 			rotated++
@@ -112,8 +133,15 @@ func (s *Service) RotateMasterKey(ctx context.Context, newKeyID string, newKey [
 		// readable because both keys are still in the keyring.
 		return rotated, err
 	}
+	if err := s.keysets.RewrapAllTo(ctx, newKeyID); err != nil {
+		return rotated, errors.New("master key rotation: keyset rewrap failed")
+	}
 
 	s.mu.Lock()
+	if err := s.ring.Activate(newKeyID); err != nil {
+		s.mu.Unlock()
+		return rotated, errors.New("master key rotation: active key unavailable")
+	}
 	s.kr.ActiveKeyID = newKeyID
 	s.mu.Unlock()
 	return rotated, nil
