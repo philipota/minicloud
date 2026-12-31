@@ -33,7 +33,11 @@ type TokenSource interface {
 // certificate and key are read from files mounted read-only into the
 // secret-sync container only.
 type AssertionTokenSource struct {
-	TokenURL      string
+	TokenURL string
+	// Audience optionally separates the assertion audience (public issuer URL)
+	// from the endpoint URL used for the token request (internal control-plane
+	// loopback address reachable without public edge).
+	Audience      string
 	ClientID      string
 	Scope         string // "resource" requested from the token endpoint
 	CertFile      string
@@ -81,7 +85,11 @@ func (s *AssertionTokenSource) Token(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("lecture clé d'identité: %w", err)
 	}
-	assertion, err := msi.BuildAssertion(s.ClientID, s.TokenURL, chainPEM, keyPEM, now(), 5*time.Minute)
+	audience := strings.TrimSpace(s.Audience)
+	if audience == "" {
+		audience = s.TokenURL
+	}
+	assertion, err := msi.BuildAssertion(s.ClientID, audience, chainPEM, keyPEM, now(), 5*time.Minute)
 	if err != nil {
 		return "", err
 	}
@@ -217,6 +225,7 @@ func NewFetcher(cfg Config) Fetcher {
 		Endpoint: cfg.VaultURL,
 		Source: &AssertionTokenSource{
 			TokenURL:      cfg.TokenURL,
+			Audience:      cfg.TokenAudience,
 			ClientID:      cfg.ClientID,
 			Scope:         cfg.Scope,
 			CertFile:      cfg.CertFile,

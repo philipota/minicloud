@@ -591,7 +591,7 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 		SecretProjection: secretProjection,
 		User:             p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
 		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
-		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback,
+		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback || secretProjection != nil,
 		NoRestart: noRestart,
 	}
 	obs, err := p.rt.Ensure(ctx, spec)

@@ -171,3 +171,26 @@ func TestLoadAllowlistMissingOrMalformedDenies(t *testing.T) {
 		t.Fatalf("malformed allowlist must deny: %v %v", allowed, ok)
 	}
 }
+
+func TestEnsureIdentityUsesRootlessLoopbackForDataPlaneAndPublicAudience(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bootstrap.json"), []byte(`{"listenAddr":"127.0.0.1:18443","publicUrl":"https://minicloud.example.test"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	proj, err := EnsureIdentity(context.Background(), Config{
+		StateDir: dir, PublicURL: "https://minicloud.example.test",
+		TenantUID: "t1", ResourceUID: "res-corvus", ResourceName: "edge",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proj.TokenURL != "http://169.254.1.2:18443/identity/t1/v1/token" {
+		t.Fatalf("token url must use local loopback: %q", proj.TokenURL)
+	}
+	if proj.TokenAudience != "https://minicloud.example.test/identity/t1/v1/token" {
+		t.Fatalf("token audience must stay public issuer: %q", proj.TokenAudience)
+	}
+	if proj.VaultURL != "http://169.254.1.2:18443/api/v1/secrets/projection" {
+		t.Fatalf("vault url must use local loopback: %q", proj.VaultURL)
+	}
+}

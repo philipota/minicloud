@@ -151,6 +151,7 @@ func buildSecretSyncConfig(spec cloudruntime.ServiceSpec) secretsync.Config {
 	cfg := secretsync.Config{}
 	if proj := spec.SecretProjection; proj != nil {
 		cfg.TokenURL = strings.TrimSpace(proj.TokenURL)
+		cfg.TokenAudience = strings.TrimSpace(proj.TokenAudience)
 		cfg.VaultURL = strings.TrimSpace(proj.VaultURL)
 		cfg.ClientID = strings.TrimSpace(proj.ClientID)
 		cfg.Scope = strings.TrimSpace(proj.Scope)

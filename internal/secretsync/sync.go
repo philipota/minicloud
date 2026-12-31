@@ -44,6 +44,7 @@ type Fetcher interface {
 // Config configures the sync loop and the secret-sync sidecar command.
 type Config struct {
 	TokenURL      string    `json:"tokenUrl,omitempty"`
+	TokenAudience string    `json:"tokenAudience,omitempty"`
 	ClientID      string    `json:"clientId,omitempty"`
 	Scope         string    `json:"scope,omitempty"`
 	VaultURL      string    `json:"vaultUrl,omitempty"`
