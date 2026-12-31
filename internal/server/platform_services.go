@@ -227,7 +227,15 @@ func platformResourceEndpoint(serviceID string, resources []domain.Resource) str
 			continue
 		}
 		spec := architectureSpecMap(res)
-		host := strings.TrimSpace(fmt.Sprint(spec["host"]))
+		host := ""
+		if serviceID == "broker" {
+			if value, ok := spec["consoleHost"].(string); ok {
+				host = strings.TrimSpace(value)
+			}
+		}
+		if host == "" {
+			host = strings.TrimSpace(fmt.Sprint(spec["host"]))
+		}
 		if host != "" && host != "<nil>" && !strings.ContainsAny(host, " /") {
 			if !strings.Contains(host, "://") {
 				host = "https://" + host

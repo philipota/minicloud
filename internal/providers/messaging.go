@@ -34,14 +34,15 @@ type messagingDestinationDecl struct {
 }
 
 type messagingSpec struct {
-	Vault     string                   `json:"vault"`
-	Host      string                   `json:"host"`
-	Exposure  string                   `json:"exposure"`
-	Users     []messagingPrincipalDecl `json:"users"`
-	Clients   []messagingPrincipalDecl `json:"clients"`
-	Addresses json.RawMessage          `json:"addresses"`
-	Queues    json.RawMessage          `json:"queues"`
-	Topics    json.RawMessage          `json:"topics"`
+	Vault       string                   `json:"vault"`
+	Host        string                   `json:"host"`
+	ConsoleHost string                   `json:"consoleHost"`
+	Exposure    string                   `json:"exposure"`
+	Users       []messagingPrincipalDecl `json:"users"`
+	Clients     []messagingPrincipalDecl `json:"clients"`
+	Addresses   json.RawMessage          `json:"addresses"`
+	Queues      json.RawMessage          `json:"queues"`
+	Topics      json.RawMessage          `json:"topics"`
 }
 
 type messagingAdmin interface {

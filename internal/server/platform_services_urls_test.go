@@ -261,3 +261,14 @@ func TestSharedMeetJoinURLUsesPlatformDomainAndCustomEndpoint(t *testing.T) {
 		t.Fatalf("list meetings=%d %v", st, list)
 	}
 }
+
+func TestPlatformBrokerResourceEndpointPrefersConsoleHost(t *testing.T) {
+	withConsole := domain.Resource{Provider: "messaging", Type: "broker", Spec: []byte(`{"host":"mqtt.acme.example.test","consoleHost":"broker.acme.example.test"}`)}
+	if got := platformResourceEndpoint("broker", []domain.Resource{withConsole}); got != "https://broker.acme.example.test" {
+		t.Fatalf("broker consoleHost endpoint=%q", got)
+	}
+	withoutConsole := domain.Resource{Provider: "messaging", Type: "broker", Spec: []byte(`{"host":"broker.acme.example.test"}`)}
+	if got := platformResourceEndpoint("broker", []domain.Resource{withoutConsole}); got != "https://broker.acme.example.test" {
+		t.Fatalf("broker host fallback endpoint=%q", got)
+	}
+}

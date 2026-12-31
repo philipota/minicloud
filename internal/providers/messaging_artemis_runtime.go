@@ -72,7 +72,13 @@ func configureArtemisRuntime(sp *simpleProvider) {
 		if host := strings.TrimSpace(spec.Host); host != "" {
 			out["mqttTlsUrl"] = "mqtts://" + host + ":8883"
 			out["mqttWebSocketTlsUrl"] = "wss://" + host + "/mqtt"
-			out["consoleUrl"] = "https://" + host + "/console"
+		}
+		consoleHost := strings.TrimSpace(spec.ConsoleHost)
+		if consoleHost == "" {
+			consoleHost = strings.TrimSpace(spec.Host)
+		}
+		if consoleHost != "" {
+			out["consoleUrl"] = "https://" + consoleHost + "/console"
 		}
 		return out
 	}

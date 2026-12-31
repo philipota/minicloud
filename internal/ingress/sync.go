@@ -69,9 +69,10 @@ func RoutesFromStoreWithProfiles(ctx context.Context, st *store.Store) (map[stri
 	routes := map[string]RouteConfig{}
 	for _, r := range items {
 		var spec struct {
-			Exposure string          `json:"exposure"`
-			Host     string          `json:"host"`
-			Edge     json.RawMessage `json:"edge"`
+			Exposure    string          `json:"exposure"`
+			Host        string          `json:"host"`
+			ConsoleHost string          `json:"consoleHost"`
+			Edge        json.RawMessage `json:"edge"`
 		}
 		_ = json.Unmarshal(r.Spec, &spec)
 		targetHost := "127.0.0.1"
@@ -87,18 +88,33 @@ func RoutesFromStoreWithProfiles(ctx context.Context, st *store.Store) (map[stri
 						// duplicates at resource creation/update.
 						continue
 					}
-					// A messaging/broker public host serves the Artemis web console,
-					// not the MQTT acceptor: route its HTTP traffic to the console
-					// port published through the pod-local TLS sidecar.
+					profile := resourceRouteProfile(spec.Edge, r.Provider, r.Type, r.Name)
 					target := port
+					consoleHost := ""
 					if strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
-						if consolePort := outputPort(r.Outputs["consolePort"]); consolePort > 0 {
+						consolePort := outputPort(r.Outputs["consolePort"])
+						if normalized, cerr := normalizeHost(spec.ConsoleHost); cerr == nil && normalized != "" && normalized != host && consolePort > 0 {
+							// Distinct console host: keep the MQTT host on the MQTT
+							// acceptor (MQTT over WebSocket) and serve the Artemis
+							// web console on its own hostname.
+							consoleHost = normalized
+						} else if consolePort > 0 {
+							// Legacy single-host broker: its public HTTP host serves
+							// the Artemis web console, not the MQTT acceptor.
 							target = consolePort
 						}
 					}
 					routes[host] = RouteConfig{
 						Target:  outputTarget(r.Outputs, targetHost, target),
-						Profile: resourceRouteProfile(spec.Edge, r.Provider, r.Type, r.Name),
+						Profile: profile,
+					}
+					if consoleHost != "" {
+						if _, exists := routes[consoleHost]; !exists {
+							routes[consoleHost] = RouteConfig{
+								Target:  outputTarget(r.Outputs, targetHost, outputPort(r.Outputs["consolePort"])),
+								Profile: profile,
+							}
+						}
 					}
 				}
 			}

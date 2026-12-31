@@ -37,7 +37,7 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 
 	spec, _ := json.Marshal(map[string]any{
 		"storageGb": 10, "vault": "secrets", "tls": true,
-		"exposure": "public", "host": "mqtt.example.test",
+		"exposure": "public", "host": "mqtt.example.test", "consoleHost": "broker.example.test",
 		"users":     []map[string]any{{"name": "app", "passwordSecret": "mqtt-app-password", "permissions": "readwrite"}},
 		"clients":   []map[string]any{{"name": "device", "permissions": "readwrite"}},
 		"addresses": []map[string]any{{"name": "events", "permissions": "pubsub"}},
@@ -132,7 +132,7 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 	if outputs["consolePort"] == nil {
 		t.Fatalf("console port missing: %v", outputs)
 	}
-	if outputs["consoleUrl"] != "https://mqtt.example.test/console" {
+	if outputs["consoleUrl"] != "https://broker.example.test/console" {
 		t.Fatalf("consoleUrl=%v outputs=%v", outputs["consoleUrl"], outputs)
 	}
 	if outputs["mqttPort"] == nil || outputs["mqttWsPort"] == nil || outputs["mqttStreamPort"] == nil {
@@ -147,5 +147,19 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 	rawOut, _ := json.Marshal(outputs)
 	if strings.Contains(string(rawOut), "mqtt-app-secret") {
 		t.Fatalf("secret leaked in outputs: %s", rawOut)
+	}
+}
+
+func TestArtemisConsoleURLFallsBackToHostWithoutConsoleHost(t *testing.T) {
+	sp := &simpleProvider{}
+	configureArtemisRuntime(sp)
+	r := domain.Resource{Spec: json.RawMessage(`{"storageGb":10,"exposure":"public","host":"mqtt.example.test"}`)}
+	outputs := sp.portOutputFn(r, map[string]int{"mqtt": 20010, "console": 20011})
+	if outputs["consoleUrl"] != "https://mqtt.example.test/console" {
+		t.Fatalf("consoleUrl fallback=%v outputs=%v", outputs["consoleUrl"], outputs)
+	}
+	if outputs["mqttTlsUrl"] != "mqtts://mqtt.example.test:8883" ||
+		outputs["mqttWebSocketTlsUrl"] != "wss://mqtt.example.test/mqtt" {
+		t.Fatalf("mqtt outputs=%v", outputs)
 	}
 }
