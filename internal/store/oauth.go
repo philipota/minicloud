@@ -36,6 +36,8 @@ func oauthRefreshFromEnt(e *ent.OAuthRefreshToken) domain.OAuthRefreshToken {
 const GitManagedClientID = "minicloud-git"
 const MeetManagedClientID = "minicloud-meet"
 const DriveManagedClientID = "minicloud-drive"
+const ChatManagedClientID = "minicloud-chat"
+const BrokerManagedClientID = "minicloud-broker"
 
 // EnsureGitClient returns the managed confidential OIDC application used by
 // the shared MiniCloud Git SaaS bridge. Default application roles are seeded
@@ -223,6 +225,53 @@ func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domai
 	}
 	c.SecretHash = ""
 	return c, nil
+}
+
+// ensureInternalRoleClient creates (idempotently) an internal OAuth client row
+// used to store application roles and group mappings for non-OIDC shared
+// services (Chat and Message Broker). It is not a public login application.
+func (s *Store) ensureInternalRoleClient(ctx context.Context, tenantUID, clientID, name string) (domain.OAuthClient, error) {
+	if c, err := s.GetOAuthClient(ctx, tenantUID, clientID); err == nil {
+		c.SecretHash = ""
+		return c, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return domain.OAuthClient{}, err
+	}
+	now := nowUTC()
+	_, err := s.client.OAuthClient.Create().
+		SetTenantUID(tenantUID).SetClientID(clientID).SetName(name).
+		SetPublic(true).SetPrincipalUID("").SetSecretHash("").SetClientCertificate("").
+		SetRedirectUris([]string{}).SetScopes([]string{"openid", "profile", "email", "groups"}).
+		SetTrusted(true).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
+	if entIsConstraint(err) {
+		c, getErr := s.GetOAuthClient(ctx, tenantUID, clientID)
+		if getErr != nil {
+			return domain.OAuthClient{}, getErr
+		}
+		c.SecretHash = ""
+		return c, nil
+	}
+	if err != nil {
+		return domain.OAuthClient{}, err
+	}
+	c, err := s.GetOAuthClient(ctx, tenantUID, clientID)
+	if err != nil {
+		return domain.OAuthClient{}, err
+	}
+	c.SecretHash = ""
+	return c, nil
+}
+
+// EnsureChatClient returns the managed application used to store Chat
+// application roles (user/admin) mapped from directory groups.
+func (s *Store) EnsureChatClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
+	return s.ensureInternalRoleClient(ctx, tenantUID, ChatManagedClientID, "MiniCloud Chat")
+}
+
+// EnsureBrokerClient returns the managed application used to store Message
+// Broker application roles (user/admin) mapped from directory groups.
+func (s *Store) EnsureBrokerClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
+	return s.ensureInternalRoleClient(ctx, tenantUID, BrokerManagedClientID, "MiniCloud Message Broker")
 }
 
 // EnsureDBStudioClient returns the managed confidential OIDC client used by
@@ -425,7 +474,7 @@ func (s *Store) ListOAuthClients(ctx context.Context, tenantUID string) ([]domai
 }
 
 func (s *Store) DeleteOAuthClient(ctx context.Context, tenantUID, clientID string) error {
-	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" || clientID == "minicloud-git" || clientID == "minicloud-drive" || clientID == MeetManagedClientID {
+	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" || clientID == "minicloud-git" || clientID == "minicloud-drive" || clientID == MeetManagedClientID || clientID == ChatManagedClientID || clientID == BrokerManagedClientID {
 		return ErrConflict
 	}
 	tx, err := s.client.Tx(ctx)

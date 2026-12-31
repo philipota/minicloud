@@ -307,6 +307,13 @@ test("Portal shared services and new surfaces are wired", () => {
     assert.ok(services.includes(marker), `PlatformServicesScreen.svelte missing ${marker}`);
   }
   assert.ok(services.includes('actions.clearPlatformSecrets') && services.includes('onMount'), "one-time secrets must be cleared on service change/unmount");
+  assert.ok(services.includes("serviceAdminAllowed") && services.includes("serviceAdminTarget"), "service surfaces must gate admin links with server-provided admin metadata");
+  assert.ok(services.includes("Administration Artemis") && services.includes("Administration Snikket"), "admin links must be modeled for Artemis and Snikket");
+  const chatPanel = readFileSync(new URL("./components/service-detail/ChatServicePanel.svelte", import.meta.url), "utf8");
+  assert.ok(chatPanel.includes("adminTarget.kind === \"link\"") && chatPanel.includes("Administration Snikket"), "Chat admin link must be conditional");
+  const brokerPanel = readFileSync(new URL("./components/service-detail/MessageBrokerPanel.svelte", import.meta.url), "utf8");
+  assert.ok(brokerPanel.includes("brokerAdmin") && brokerPanel.includes("adminTarget.kind === \"link\"") && brokerPanel.includes("Administration Artemis"), "Broker console link must be admin-only");
+  assert.ok(!brokerPanel.includes("href={consoleSsoHref}"), "Broker console link must not be rendered unconditionally");
 });
 
 

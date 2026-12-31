@@ -766,7 +766,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 		if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, item.Principal.UID); gerr == nil {
 			item.Principal.Groups = groups
 		}
-		roles, _ := s.appRolesFor(r.Context(), ten.UID, clientID, item.Principal.UID)
+		roles, _ := s.effectiveApplicationRoles(r.Context(), ten.UID, clientID, item.Principal)
 		accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), item.Principal.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
@@ -856,7 +856,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, principal.UID); gerr == nil {
 				p.Groups = groups
 			}
-			roles, _ := s.appRolesFor(r.Context(), ten.UID, clientID, principal.UID)
+			roles, _ := s.effectiveApplicationRoles(r.Context(), ten.UID, clientID, auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Groups: principal.Groups})
 			if idToken, err := s.idp.SignIDToken(issuer, clientID, p, "", roles, time.Hour); err == nil {
 				resp["id_token"] = idToken
 			}
@@ -1011,7 +1011,7 @@ func (s *Server) handleIdentityUserinfo(w http.ResponseWriter, r *http.Request) 
 		"preferred_username": firstNonEmpty(p.Name, p.Email, p.Subject),
 		"email":              p.Email, "email_verified": true, "groups": p.Groups,
 	}
-	if roles, err := s.appRolesFor(r.Context(), ten.UID, p.ClientID, p.UID); err == nil && len(roles) > 0 {
+	if roles, err := s.effectiveApplicationRoles(r.Context(), ten.UID, p.ClientID, p); err == nil && len(roles) > 0 {
 		resp["roles"] = roles
 	}
 	writeJSON(w, 200, resp)
@@ -1091,7 +1091,7 @@ func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request
 		if groups, err := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, p.UID); err == nil && len(groups) > 0 {
 			resp["groups"] = groups
 		}
-		if roles, err := s.appRolesFor(r.Context(), ten.UID, tok.ClientID, p.UID); err == nil && len(roles) > 0 {
+		if roles, err := s.effectiveApplicationRoles(r.Context(), ten.UID, tok.ClientID, auth.Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups}); err == nil && len(roles) > 0 {
 			resp["roles"] = roles
 		}
 		writeJSON(w, 200, resp)
@@ -1105,7 +1105,7 @@ func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request
 		if groups, err := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, rt.PrincipalUID); err == nil && len(groups) > 0 {
 			resp["groups"] = groups
 		}
-		if roles, err := s.appRolesFor(r.Context(), ten.UID, rt.ClientID, rt.PrincipalUID); err == nil && len(roles) > 0 {
+		if roles, err := s.effectiveApplicationRoles(r.Context(), ten.UID, rt.ClientID, auth.Principal{UID: rt.PrincipalUID, TenantUID: ten.UID, Kind: "user"}); err == nil && len(roles) > 0 {
 			resp["roles"] = roles
 		}
 		writeJSON(w, 200, resp)

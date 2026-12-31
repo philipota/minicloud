@@ -4,7 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import StatusTag from "../components/StatusTag.svelte";
-  import { isResolvedEndpoint, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
+  import { isResolvedEndpoint, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget, serviceAdminAllowed, serviceAdminTarget } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -39,6 +39,7 @@
         svc,
         allowed,
         target: serviceCardTarget(svc),
+        adminTarget: serviceAdminTarget(app, svc.id),
         accessLabel: accessLabel(access),
       });
     }
@@ -63,9 +64,13 @@
     if (a?.canCreate) labels.push({ key: "create", label: "Créer" });
     if (a?.canConnect) labels.push({ key: "connect", label: "Se connecter" });
     if (a?.canManageOwn) labels.push({ key: "own", label: "Gérer mes accès" });
+    if (a?.canAdmin) labels.push({ key: "admin", label: "Administration" });
     return labels;
   }
   function serviceCardTarget(svc: any) {
+    if (svc.id === "broker" && !serviceAdminAllowed(app, "broker")) {
+      return { kind: "route" as const, route: "/platform/services?service=broker", label: "Gérer mon accès" };
+    }
     return serviceAccessTarget(svc, app);
   }
   function serviceName(id: string) {
@@ -146,6 +151,9 @@
                     <span class="small muted">{item.target.label}</span>
                   {:else}
                     <span class="small muted">Permission requise</span>
+                  {/if}
+                  {#if item.adminTarget?.kind === "link"}
+                    <a class="btn btn-sm" href={item.adminTarget.href} target="_blank" rel="noopener noreferrer">{item.adminTarget.label}</a>
                   {/if}
                   <button class="btn btn-sm" onclick={() => actions.selectPlatformService(item.svc.id)}>Configurer</button>
                 </div>

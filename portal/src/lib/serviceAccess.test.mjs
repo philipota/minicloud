@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sharedServiceForResource, serviceAccessAllowed, serviceAccessTarget, resourceEndpoint, isResolvedEndpoint, serviceAccessLabel, SHARED_SERVICE_ORDER, SHARED_SERVICE_SHORT_LABELS } from "./serviceAccess.ts";
+import { sharedServiceForResource, serviceAccessAllowed, serviceAccessTarget, serviceAdminAllowed, serviceAdminTarget, resourceEndpoint, isResolvedEndpoint, serviceAccessLabel, SHARED_SERVICE_ORDER, SHARED_SERVICE_SHORT_LABELS } from "./serviceAccess.ts";
 
 test("service access labels use uniform public service names", () => {
   const expected = [
@@ -121,4 +121,67 @@ test("service links reject unresolved placeholders and use concrete Drive resour
   const chat = serviceAccessTarget({ id: "chat", endpoints: ["https://chat.minicloud.example.test"] }, { tenant: { name: "homelab" } });
   assert.equal(chat.href, "/api/v1/tenants/homelab/shared-services/chat/sso");
   assert.equal(chat.label, "Ouvrir MiniCloud Chat");
+});
+
+test("service admin links are gated by server-provided canAdmin/adminUrl metadata", () => {
+  const standard = {
+    tenant: { name: "acme" },
+    sharedAccess: [
+      { serviceId: "broker", canUse: true, canAdmin: false, adminUrl: "/api/v1/tenants/acme/shared-services/broker/sso" },
+      { serviceId: "chat", canUse: true, canAdmin: false },
+    ],
+  };
+  assert.equal(serviceAdminAllowed(standard, "broker"), false);
+  assert.equal(serviceAdminAllowed(standard, "chat"), false);
+  assert.equal(serviceAdminTarget(standard, "broker").kind, "none");
+  assert.equal(serviceAdminTarget(standard, "chat").kind, "none");
+
+  // A per-service canAdmin=false is authoritative even if /me has a stale role flag.
+  const explicitDenied = {
+    tenant: { name: "acme" },
+    me: { brokerAdmin: true, chatAdmin: true },
+    sharedAccess: [{ serviceId: "broker", canUse: true, canAdmin: false }, { serviceId: "chat", canUse: true, canAdmin: false }],
+  };
+  assert.equal(serviceAdminAllowed(explicitDenied, "broker"), false);
+  assert.equal(serviceAdminAllowed(explicitDenied, "chat"), false);
+  assert.equal(serviceAdminTarget(explicitDenied, "broker").kind, "none");
+
+  const admin = {
+    tenant: { name: "team a/b" },
+    sharedAccess: [
+      { serviceId: "broker", canUse: true, canAdmin: true, adminUrl: "/api/v1/tenants/team%20a%2Fb/shared-services/broker/sso" },
+      { serviceId: "chat", canUse: true, canAdmin: true, adminUrl: "/api/v1/tenants/team%20a%2Fb/shared-services/chat/admin" },
+    ],
+  };
+  assert.equal(serviceAdminAllowed(admin, "broker"), true);
+  assert.equal(serviceAdminAllowed(admin, "chat"), true);
+  const broker = serviceAdminTarget(admin, "broker");
+  assert.equal(broker.kind, "link");
+  assert.equal(broker.href, "/api/v1/tenants/team%20a%2Fb/shared-services/broker/sso");
+  assert.equal(broker.label, "Administration Artemis");
+  const chat = serviceAdminTarget(admin, "chat");
+  assert.equal(chat.kind, "link");
+  assert.equal(chat.href, "/api/v1/tenants/team%20a%2Fb/shared-services/chat/admin");
+  assert.equal(chat.label, "Administration Snikket");
+
+  // Missing adminUrl falls back only to known relative endpoints; unsafe URLs are ignored.
+  const noUrl = {
+    tenant: { name: "acme" },
+    sharedAccess: [
+      { serviceId: "broker", canAdmin: true },
+      { serviceId: "chat", canAdmin: true, adminUrl: "https://evil.example/admin" },
+    ],
+  };
+  assert.equal(serviceAdminTarget(noUrl, "broker").href, "/api/v1/tenants/acme/shared-services/broker/sso");
+  assert.equal(serviceAdminTarget(noUrl, "chat").href, "/api/v1/tenants/acme/shared-services/chat/admin");
+  const protocolRelative = { tenant: { name: "acme" }, sharedAccess: [{ serviceId: "broker", canAdmin: true, adminUrl: "//evil.example/x" }] };
+  assert.equal(serviceAdminTarget(protocolRelative, "broker").href, "/api/v1/tenants/acme/shared-services/broker/sso");
+
+  // Fallback /me flags only apply when no per-service access object is present.
+  assert.equal(serviceAdminAllowed({ me: { brokerAdmin: true } }, "broker"), true);
+  assert.equal(serviceAdminAllowed({ me: { chatAdmin: true } }, "chat"), true);
+  assert.equal(serviceAdminAllowed({ me: { brokerAdmin: false } }, "broker"), false);
+  // serviceAccessTarget itself remains unchanged for existing callers/tests.
+  const legacy = serviceAccessTarget({ id: "broker", endpoints: ["https://broker.acme.example.test"] }, { tenant: { name: "acme" } });
+  assert.equal(legacy.href, "/api/v1/tenants/acme/shared-services/broker/sso");
 });

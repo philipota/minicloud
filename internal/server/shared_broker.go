@@ -353,6 +353,17 @@ func (s *Server) sharedBrokerAuthorized(w http.ResponseWriter, r *http.Request, 
 	return !s.forbid(w, p, rbac.ActionSharedBrokerUse, scope)
 }
 
+// sharedBrokerAdminAuthorized gates the Artemis administration console and
+// broker registry administration. shared/broker/use remains sufficient for
+// personal self-service (me, reveal, rotate).
+func (s *Server) sharedBrokerAdminAuthorized(w http.ResponseWriter, r *http.Request, p auth.Principal, ten domain.Tenant) bool {
+	if s.isBrokerAdmin(r.Context(), ten.UID, p) {
+		return true
+	}
+	writeErr(w, http.StatusForbidden, "forbidden", "administration Message Broker requise", nil)
+	return false
+}
+
 // handleSharedBrokerMe returns the caller's broker console account state
 // without ever exposing the password. It reports a clear unavailable state when
 // the tenant has no usable messaging/broker resource and does not backfill any
@@ -368,7 +379,8 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 	backend := &brokerConsoleBackend{s: s}
 	passwordStore := &brokerPasswordStore{s: s}
 	if !backend.BrokerResourceAvailable(r.Context(), ten.UID) {
-		writeJSON(w, http.StatusOK, map[string]any{
+		brokerAdmin := s.isBrokerAdmin(r.Context(), ten.UID, p)
+		resp := map[string]any{
 			"serviceId":    sharedservices.ServiceBroker,
 			"tenantUid":    ten.UID,
 			"principalUid": p.UID,
@@ -377,7 +389,13 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 			"available":    false,
 			"hasPassword":  false,
 			"endpoint":     s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker),
-		})
+			"canAdmin":     brokerAdmin,
+			"brokerAdmin":  brokerAdmin,
+		}
+		if brokerAdmin {
+			resp["adminUrl"] = "/api/v1/tenants/" + sharedTenantPathRef(ten) + "/shared-services/broker/sso"
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 	account, ok := s.sharedBrokerAccount(w, r, p, ten)
@@ -389,6 +407,7 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 	if _, err := backend.consoleAdmin(r.Context(), ten.UID); err != nil {
 		available = false
 	}
+	brokerAdmin := s.isBrokerAdmin(r.Context(), ten.UID, p)
 	resp := map[string]any{
 		"serviceId":    sharedservices.ServiceBroker,
 		"tenantUid":    ten.UID,
@@ -398,6 +417,11 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 		"available":    available,
 		"hasPassword":  passwordStore.has(r.Context(), ten.UID, account.PrincipalUID),
 		"endpoint":     s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker),
+		"canAdmin":     brokerAdmin,
+		"brokerAdmin":  brokerAdmin,
+	}
+	if brokerAdmin {
+		resp["adminUrl"] = "/api/v1/tenants/" + sharedTenantPathRef(ten) + "/shared-services/broker/sso"
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -587,7 +611,7 @@ func (s *Server) handleSharedBrokerSSO(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.sharedBrokerAuthorized(w, r, p, ten) {
+	if !s.sharedBrokerAdminAuthorized(w, r, p, ten) {
 		return
 	}
 	endpoint := strings.TrimRight(strings.TrimSpace(s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker)), "/")
@@ -677,6 +701,16 @@ func (s *Server) handleSharedBrokerSSOTicket(w http.ResponseWriter, r *http.Requ
 	var payload brokerSSOTicketPayload
 	if err := json.Unmarshal(rec.Payload, &payload); err != nil || strings.TrimSpace(payload.TenantUID) == "" || strings.TrimSpace(payload.PrincipalUID) == "" {
 		writeErr(w, http.StatusNotFound, "not_found", "ticket SSO invalide", nil)
+		return
+	}
+	principalRow, err := s.deps.Store.GetPrincipal(r.Context(), payload.PrincipalUID)
+	if err != nil || principalRow.Disabled || principalRow.Kind != "user" || principalRow.TenantUID != payload.TenantUID {
+		writeErr(w, http.StatusForbidden, "forbidden", "administration Message Broker requise", nil)
+		return
+	}
+	principal := auth.Principal{UID: principalRow.UID, TenantUID: principalRow.TenantUID, Kind: principalRow.Kind, Subject: principalRow.Subject, Email: principalRow.Email, Name: principalRow.Name, Groups: principalRow.Groups, SecurityStamp: principalRow.SecurityStamp}
+	if !s.isBrokerAdmin(r.Context(), payload.TenantUID, principal) {
+		writeErr(w, http.StatusForbidden, "forbidden", "administration Message Broker requise", nil)
 		return
 	}
 	unlock := sharedservices.LockBrokerAccount(payload.TenantUID, payload.PrincipalUID)

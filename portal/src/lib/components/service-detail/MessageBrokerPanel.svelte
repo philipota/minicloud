@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import SecretReveal from "../SecretReveal.svelte";
-  import { brokerSSOHref } from "../../serviceAccess";
+  import { serviceAdminAllowed, serviceAdminTarget } from "../../serviceAccess";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -13,7 +13,8 @@
   const brokerError = $derived(app.brokerCredentialError || brokerMe?.error || "");
   const brokerLoading = $derived(!!app.brokerCredentialLoading || !!app.brokerMeLoading);
   const consoleEndpoint = $derived(brokerMe?.endpoint || service?.endpoints?.[0] || "");
-  const consoleSsoHref = $derived(app.tenant?.name ? brokerSSOHref(app.tenant.name) : consoleEndpoint);
+  const brokerAdmin = $derived(serviceAdminAllowed(app, "broker"));
+  const adminTarget = $derived(serviceAdminTarget(app, "broker"));
 
   $effect(() => {
     const sid = selectedId;
@@ -81,8 +82,8 @@
           </div>
         {:else}
           <div class="row" style="margin:.75rem 0">
-            {#if consoleEndpoint}
-              <a class="btn btn-primary" href={consoleSsoHref} target="_blank" rel="noopener noreferrer">Ouvrir MiniCloud Message Broker</a>
+            {#if brokerAdmin && adminTarget.kind === "link"}
+              <a class="btn btn-primary" href={adminTarget.href} target="_blank" rel="noopener noreferrer" title="Ouvrir MiniCloud Message Broker">Administration Artemis</a>
             {/if}
             <button class="btn" disabled={app.busy || brokerLoading} onclick={() => actions.revealBrokerCredential()}>
               {app.busy || app.brokerCredentialLoading ? "Chargement…" : brokerMe.hasPassword ? "Afficher le mot de passe" : "Générer le mot de passe"}
@@ -91,6 +92,9 @@
               {app.busy || app.brokerCredentialLoading ? "Rotation…" : "Rotationner le mot de passe"}
             </button>
           </div>
+          {#if !brokerAdmin}
+            <p class="small muted">Interface simple MiniCloud : la console d'administration Artemis est réservée aux administrateurs du service.</p>
+          {/if}
           <p class="small muted">Le mot de passe est généré aléatoirement, configuré sur votre compte Artemis et chiffré côté MiniCloud. Il n'est affiché que lors de la révélation ou de la rotation ; une rotation invalide immédiatement le précédent.</p>
           {#if brokerCredential}
             <div class="panel panel-pad" style="margin-top:.75rem;border-color:var(--warn)" role="status">

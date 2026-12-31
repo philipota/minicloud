@@ -71,6 +71,39 @@ export function brokerSSOHref(tenantName: string): string {
   return `/api/v1/tenants/${encodeURIComponent(tenantName)}/shared-services/broker/sso`;
 }
 
+function safeAdminUrl(raw: unknown): string {
+  const value = String(raw || "").trim();
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return "";
+  if (value.includes("\\") || /[\r\n]/.test(value)) return "";
+  return value;
+}
+
+export function serviceAdminAllowed(app: any, serviceId: string): boolean {
+  const id = String(serviceId || "");
+  if (!id) return false;
+  const access = (app?.sharedAccess || []).find((a: any) => a?.serviceId === id);
+  if (access && Object.prototype.hasOwnProperty.call(access, "canAdmin")) return access.canAdmin === true;
+  if (id === "broker") return app?.me?.brokerAdmin === true;
+  if (id === "chat") return app?.me?.chatAdmin === true;
+  return false;
+}
+
+export function serviceAdminTarget(app: any, serviceId: string): { kind: "link" | "none"; href?: string; label: string } {
+  const id = String(serviceId || "");
+  const label = id === "broker" ? "Administration Artemis" : id === "chat" ? "Administration Snikket" : "Administration";
+  if (!serviceAdminAllowed(app, id)) return { kind: "none", label };
+  const access = (app?.sharedAccess || []).find((a: any) => a?.serviceId === id);
+  const explicit = safeAdminUrl(access?.adminUrl);
+  if (explicit) return { kind: "link", href: explicit, label };
+  const tenant = app?.tenant?.name;
+  if (!tenant) return { kind: "none", label };
+  if (id === "broker") return { kind: "link", href: brokerSSOHref(tenant), label };
+  if (id === "chat") {
+    return { kind: "link", href: `/api/v1/tenants/${encodeURIComponent(tenant)}/shared-services/chat/admin`, label };
+  }
+  return { kind: "none", label };
+}
+
 export function serviceAccessTarget(service: any, app: any, resource?: any): { kind: "link" | "route" | "none"; href?: string; route?: string; label: string } {
   const id = String(service?.id || "");
   const publicName = SHARED_SERVICE_SHORT_LABELS[id] || service?.name || id;

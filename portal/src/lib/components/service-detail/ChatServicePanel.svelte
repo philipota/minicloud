@@ -1,7 +1,7 @@
 <script lang="ts">
   import SecretReveal from "../SecretReveal.svelte";
   import { formatChatCredentialCopy, formatSnikketAndroidInstructions, normalizeChatCredential } from "../../platformSurfaces";
-  import { serviceAccessLabel } from "../../serviceAccess";
+  import { serviceAccessLabel, serviceAdminTarget } from "../../serviceAccess";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -10,6 +10,7 @@
   const chatDisplay = $derived(chatCredential ? normalizeChatCredential(chatCredential) : null);
   const chatInstructions = $derived(chatCredential ? formatSnikketAndroidInstructions(chatCredential) : "");
   const chatSsoHref = $derived(app.tenant?.name ? `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}/shared-services/chat/sso` : "");
+  const adminTarget = $derived(serviceAdminTarget(app, "chat"));
 
   async function requestChatCredential() {
     await actions.requestChatCredential();
@@ -35,6 +36,9 @@
       {#if chatSsoHref}
         <div class="row" style="margin:.5rem 0">
           <a class="btn btn-primary" href={chatSsoHref} target="_blank" rel="noopener noreferrer">{serviceAccessLabel("chat")}</a>
+          {#if adminTarget.kind === "link"}
+            <a class="btn" href={adminTarget.href} target="_blank" rel="noopener noreferrer" aria-label="Administration Snikket">{adminTarget.label || "Administration Snikket"}</a>
+          {/if}
         </div>
       {/if}
       <p class="small muted">Connexion MiniCloud Identity (SSO) ou mot de passe applicatif pour les clients XMPP. Générez un mot de passe applicatif à usage unique pour vous connecter au portail MiniCloud Chat ou à l'application Snikket Android (TLS direct port 5223).</p>

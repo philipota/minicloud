@@ -190,6 +190,8 @@ func (s *Server) removeSetupTokenFile() {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}
+	brokerAdmin := s.isBrokerAdmin(r.Context(), p.TenantUID, p)
+	chatAdmin := s.isChatAdmin(r.Context(), p.TenantUID, p)
 	permissions := map[string]bool{
 		"resourcesRead":           s.allowed(p, rbac.ActionResourcesRead, scope),
 		"resourcesWrite":          s.allowed(p, rbac.ActionResourcesWrite, scope),
@@ -213,12 +215,20 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"transitWrite":            s.allowed(p, rbac.ActionTransitWrite, scope),
 		"transitEncrypt":          s.allowed(p, rbac.ActionTransitEncrypt, scope),
 		"transitDecrypt":          s.allowed(p, rbac.ActionTransitDecrypt, scope),
+		"sharedBrokerUse":         s.allowed(p, rbac.ActionSharedBrokerUse, scope),
+		"sharedBrokerAdmin":       s.allowed(p, rbac.ActionSharedBrokerAdmin, scope),
+		"sharedChatUse":           s.allowed(p, rbac.ActionSharedChatUse, scope),
+		"sharedChatAdmin":         s.allowed(p, rbac.ActionSharedChatAdmin, scope),
+		"brokerAdmin":             brokerAdmin,
+		"chatAdmin":               chatAdmin,
 	}
 	out := struct {
 		auth.Principal
 		CSRFToken   string          `json:"csrfToken,omitempty"`
+		BrokerAdmin bool            `json:"brokerAdmin"`
+		ChatAdmin   bool            `json:"chatAdmin"`
 		Permissions map[string]bool `json:"permissions"`
-	}{Principal: p, Permissions: permissions}
+	}{Principal: p, BrokerAdmin: brokerAdmin, ChatAdmin: chatAdmin, Permissions: permissions}
 	if sess, ok := r.Context().Value(webSessionKey).(*auth.WebSession); ok {
 		out.CSRFToken = sess.CSRFToken
 	}

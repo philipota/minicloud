@@ -45,6 +45,7 @@
     extractNotifyTokenList,
     SecretRequestGuard,
   } from "./platformSurfaces";
+  import { serviceAdminAllowed, serviceAdminTarget } from "./serviceAccess";
 
   function initialAppState() {
     return {
@@ -2035,6 +2036,12 @@
     },
     can(permission: string) {
       return !!(app.me?.permissions && app.me.permissions[permission]);
+    },
+    serviceAdminAllowed(serviceId: string) {
+      return serviceAdminAllowed(app, serviceId);
+    },
+    serviceAdminTarget(serviceId: string) {
+      return serviceAdminTarget(app, serviceId);
     },
     canManage() { return actions.can("rbacManage"); },
     dismissCreatedApplication() { app.createdApplication = null; },

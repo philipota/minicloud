@@ -221,9 +221,25 @@ func (s *Server) handleSharedChatCredential(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleSharedChatSSO(w http.ResponseWriter, r *http.Request) {
+	s.handleSharedChatPortalLogin(w, r, false)
+}
+
+// handleSharedChatAdmin is the admin-only Snikket portal entry point. It is
+// authorized server-side from the Chat application admin role (or equivalent
+// platform admin permissions) and never returns the Snikket service admin
+// secret; it only issues the same short-lived portal login link.
+func (s *Server) handleSharedChatAdmin(w http.ResponseWriter, r *http.Request) {
+	s.handleSharedChatPortalLogin(w, r, true)
+}
+
+func (s *Server) handleSharedChatPortalLogin(w http.ResponseWriter, r *http.Request, adminOnly bool) {
 	p, _ := s.principal(r)
 	if p.Kind != "user" {
-		writeErr(w, http.StatusForbidden, "forbidden", "seuls les utilisateurs actifs peuvent utiliser le SSO Chat", nil)
+		if adminOnly {
+			writeErr(w, http.StatusForbidden, "forbidden", "seuls les utilisateurs actifs peuvent administrer le service Chat", nil)
+		} else {
+			writeErr(w, http.StatusForbidden, "forbidden", "seuls les utilisateurs actifs peuvent utiliser le SSO Chat", nil)
+		}
 		return
 	}
 	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
@@ -231,7 +247,12 @@ func (s *Server) handleSharedChatSSO(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "tenant introuvable", nil)
 		return
 	}
-	if s.forbid(w, p, rbac.ActionSharedChatUse, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+	if adminOnly {
+		if !s.isChatAdmin(r.Context(), ten.UID, p) {
+			writeErr(w, http.StatusForbidden, "forbidden", "administration Chat requise", nil)
+			return
+		}
+	} else if s.forbid(w, p, rbac.ActionSharedChatUse, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
 	adapter, configured, cfgErr := s.resolveChatAdapter()
@@ -291,7 +312,11 @@ func (s *Server) handleSharedChatSSO(w http.ResponseWriter, r *http.Request) {
 		sharedChatUpstreamError(w, err)
 		return
 	}
-	s.record(r, p, ten.UID, "", "shared.chat.sso", account.UID, "shared_service_account", "Succeeded", map[string]any{
+	action := "shared.chat.sso"
+	if adminOnly {
+		action = "shared.chat.admin"
+	}
+	s.record(r, p, ten.UID, "", action, account.UID, "shared_service_account", "Succeeded", map[string]any{
 		"accountUid": account.UID, "principalUid": p.UID, "serviceId": "chat",
 	})
 	w.Header().Set("Cache-Control", "no-store")

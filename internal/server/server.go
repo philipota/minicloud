@@ -599,6 +599,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/notify/inbox", s.auth(s.handleTenantNotifyInbox))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/chat/credential", s.auth(s.handleSharedChatCredential))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/chat/sso", s.auth(s.handleSharedChatSSO))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/chat/admin", s.auth(s.handleSharedChatAdmin))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/drive/sso", s.auth(s.handleSharedDriveSSO))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/git/sso", s.auth(s.handleSharedGitSSO))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/application-password", s.auth(s.handleSharedApplicationPassword))

@@ -15,9 +15,6 @@ func (s *Server) handleSharedServiceAccountsList(w http.ResponseWriter, r *http.
 		writeErr(w, 404, "not_found", "tenant introuvable", nil)
 		return
 	}
-	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
-		return
-	}
 	serviceID := strings.TrimSpace(r.PathValue("service"))
 	known := false
 	for _, id := range domain.DefaultSharedServiceIDs {
@@ -28,6 +25,14 @@ func (s *Server) handleSharedServiceAccountsList(w http.ResponseWriter, r *http.
 	}
 	if !known {
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
+		return
+	}
+	if serviceID == "broker" {
+		if !s.isBrokerAdmin(r.Context(), ten.UID, p) {
+			writeErr(w, http.StatusForbidden, "forbidden", "administration Message Broker requise", nil)
+			return
+		}
+	} else if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
 	page, err := parsePageRequest(r)

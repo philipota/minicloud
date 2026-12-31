@@ -205,7 +205,9 @@ func TestSharedBrokerUnavailableWithoutProviderOrResource(t *testing.T) {
 	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/credential", aliceToken, nil, nil); st != http.StatusServiceUnavailable {
 		t.Fatalf("credential without resource=%d %v", st, body)
 	}
-	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/sso", aliceToken, nil, nil); st != http.StatusServiceUnavailable {
+	// The Artemis console SSO is admin-only; owner is a global admin and
+	// still receives the clear unavailable state without a broker resource.
+	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/sso", e.ownerToken, nil, nil); st != http.StatusServiceUnavailable {
 		t.Fatalf("sso without resource=%d %v", st, body)
 	}
 	provider.mu.Lock()
@@ -357,6 +359,16 @@ func TestSharedBrokerSSORedirectsAndRedeemsSingleUseTicket(t *testing.T) {
 	e := newEnv(t)
 	provider := attachBrokerTestProvider(t, e, true)
 	aliceUID, aliceToken := createBrokerTestUser(t, e, "Alice Broker SSO", "alice.broker.sso@example.test")
+	if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "broker-admin-sso", "permissions": []string{"shared/broker/use", "shared/broker/admin"},
+	}, nil); st != 201 && st != 409 {
+		t.Fatalf("create broker admin role=%d %v", st, body)
+	}
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": aliceUID, "role": "broker-admin-sso", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil); st != 201 {
+		t.Fatalf("assign broker admin role=%d %v", st, body)
+	}
 	username := sharedservices.BrokerConsoleUsername(e.ten.UID, aliceUID)
 	path := "/api/v1/tenants/acme/shared-services/broker/sso"
 

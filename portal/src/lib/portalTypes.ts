@@ -1,4 +1,4 @@
-export type User = { uid: string; tenantUid: string; kind: string; subject?: string; name?: string; email?: string; authSource?: string; groups?: string[]; localGroups?: string[]; disabled?: boolean; hasPassword?: boolean };
+export type User = { uid: string; tenantUid: string; kind: string; subject?: string; name?: string; email?: string; authSource?: string; groups?: string[]; localGroups?: string[]; disabled?: boolean; hasPassword?: boolean; brokerAdmin?: boolean; chatAdmin?: boolean };
 export type Group = { uid: string; name: string; source?: string; members?: any[] };
 export type Application = { clientId: string; name: string; public: boolean; trusted?: boolean; redirectUris?: string[]; scopes?: string[] };
 export type AppRole = { role: string; description?: string };
@@ -11,6 +11,6 @@ export type Resource = any;
 export type Subscription = any;
 export type Project = any;
 export type PlatformService = any;
-export type SharedServiceAccess = { serviceId: string; canUse?: boolean; canCreate?: boolean; canConnect?: boolean; canManageOwn?: boolean };
+export type SharedServiceAccess = { serviceId: string; canUse?: boolean; canCreate?: boolean; canConnect?: boolean; canManageOwn?: boolean; canAdmin?: boolean; brokerAdmin?: boolean; chatAdmin?: boolean; adminUrl?: string };
 export type SharedServiceAccount = { uid: string; tenantUid?: string; principalUid: string; serviceId: string; externalId: string; status: string; lastError?: string; lastSyncedAt?: string; updatedAt?: string };
 export type SharedMeeting = { uid: string; ownerPrincipalUid?: string; room: string; title: string; lobby?: boolean; hasPassword?: boolean; joinUrl?: string; expiresAt?: string; createdAt?: string };
