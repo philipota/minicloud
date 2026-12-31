@@ -61,10 +61,12 @@ type allowlist struct {
 // the scoped allowlist. It returns the SecretProjection fields the provider
 // copies into the runtime spec. It never returns a secret value.
 //
-// When the store is unavailable (for example in unit tests that construct a
-// provider without a store) a deterministic synthetic client id is used so the
-// resulting projection stays structurally complete; no identity row, leaf or
-// bundle files are created in that case.
+// Identity provisioning is fail-closed when a store is available: a store
+// read/write error (including a concurrent-create conflict) is propagated, never
+// silently replaced by a synthetic client id, so a projection is never returned
+// without a real identity row. A concurrent create race (ErrConflict) is
+// recovered by re-reading the now-existing identity. Only the explicit
+// no-store test path uses a deterministic synthetic client id.
 func EnsureIdentity(ctx context.Context, cfg Config) (cloudruntime.SecretProjection, error) {
 	resourceUID := strings.TrimSpace(cfg.ResourceUID)
 	if resourceUID == "" {
@@ -76,23 +78,50 @@ func EnsureIdentity(ctx context.Context, cfg Config) (cloudruntime.SecretProject
 		publicURL = "https://localhost"
 	}
 
-	clientID := "projection-" + resourceUID
-	var mi domain.ManagedIdentity
-	haveIdentity := false
-	if cfg.Store != nil {
-		if got, err := cfg.Store.GetManagedIdentityByResource(ctx, resourceUID); err == nil {
-			mi = got
-			clientID = got.ClientID
-			haveIdentity = true
-		} else if errors.Is(err, store.ErrNotFound) {
-			if created, _, cerr := cfg.Store.CreateManagedIdentity(ctx, tenantUID, resourceUID, cfg.ResourceName); cerr == nil {
-				mi = created
-				clientID = created.ClientID
-				haveIdentity = true
-			}
+	if cfg.Store == nil {
+		// Explicit test-only structural projection: no store means no identity
+		// row, leaf or bundle can exist, so a deterministic synthetic client id
+		// keeps the shape complete for unit tests that never deploy the result.
+		// Production callers always pass a store and take the fail-closed path
+		// below.
+		clientID := "projection-" + resourceUID
+		proj := cloudruntime.SecretProjection{
+			TokenURL: publicURL + "/identity/" + tenantUID + "/v1/token",
+			VaultURL: publicURL + ProjectionReadPath,
+			ClientID: clientID,
+			Scope:    DefaultScope,
 		}
+		proj.CertFile = msipkg.CertMountDir + "/" + clientID + "-fullchain.pem"
+		proj.FullChainFile = proj.CertFile
+		proj.KeyFile = msipkg.CertMountDir + "/" + clientID + "-key.pem"
+		proj.CAFile = msipkg.CertMountDir + "/" + clientID + "-ca.crt"
+		return proj, nil
 	}
 
+	mi, err := cfg.Store.GetManagedIdentityByResource(ctx, resourceUID)
+	switch {
+	case err == nil:
+		// Reuse the existing identity.
+	case errors.Is(err, store.ErrNotFound):
+		created, _, cerr := cfg.Store.CreateManagedIdentity(ctx, tenantUID, resourceUID, cfg.ResourceName)
+		if cerr != nil {
+			if !errors.Is(cerr, store.ErrConflict) {
+				return cloudruntime.SecretProjection{}, fmt.Errorf("identité de projection pour %s: %w", resourceUID, cerr)
+			}
+			// Concurrent creation: re-read the now-existing identity.
+			got, gerr := cfg.Store.GetManagedIdentityByResource(ctx, resourceUID)
+			if gerr != nil {
+				return cloudruntime.SecretProjection{}, fmt.Errorf("identité de projection pour %s: %w", resourceUID, gerr)
+			}
+			mi = got
+		} else {
+			mi = created
+		}
+	default:
+		return cloudruntime.SecretProjection{}, fmt.Errorf("identité de projection pour %s: %w", resourceUID, err)
+	}
+
+	clientID := mi.ClientID
 	proj := cloudruntime.SecretProjection{
 		TokenURL: publicURL + "/identity/" + tenantUID + "/v1/token",
 		VaultURL: publicURL + ProjectionReadPath,
@@ -107,7 +136,12 @@ func EnsureIdentity(ctx context.Context, cfg Config) (cloudruntime.SecretProject
 	proj.KeyFile = msipkg.CertMountDir + "/" + clientID + "-key.pem"
 	proj.CAFile = msipkg.CertMountDir + "/" + clientID + "-ca.crt"
 
-	if haveIdentity && strings.TrimSpace(cfg.StateDir) != "" {
+	// Write the identity bundle (PKI leaf + allowlist). A missing state dir or
+	// any PKI/issuance failure surfaces here instead of silently returning a
+	// projection whose cert files never exist. The bundle is skipped only when
+	// there is no state dir, which is the explicit structural-only path used by
+	// provider unit tests; production always supplies a state dir.
+	if strings.TrimSpace(cfg.StateDir) != "" {
 		if err := writeIdentityBundle(ctx, cfg, mi, clientID); err != nil {
 			return cloudruntime.SecretProjection{}, fmt.Errorf("identité de projection pour %s: %w", resourceUID, err)
 		}

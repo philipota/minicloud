@@ -213,23 +213,36 @@ func (s *Service) migrateLiteralSecrets(ctx context.Context, r domain.Resource) 
 		return r, false, fmt.Errorf("spec: impossible de migrer le secret littéral %q: %w", fields[0].path, err)
 	}
 	repo := keyvault.NewDBRepository(s.store, s.sec)
-	baseURL := "https://minicloud.invalid/api/v1/keyvault/" + vault.Name
+	// The returned SecretBundle is discarded by the migration; only the central
+	// secret row and the vault SecretRefs update matter. Use a neutral empty
+	// base URL rather than a fake hostname so no bogus endpoint is ever emitted.
+	baseURL := ""
 	refs := map[string]string{}
 	for k, v := range vault.SecretRefs {
 		refs[k] = v
 	}
 	for _, f := range fields {
 		value := f.value
-		if _, err := repo.PutSecretVersion(ctx, r.TenantUID, vault.UID, vault.Name, baseURL, f.name, keyvault.SecretSetParameters{Value: &value}); err != nil {
-			return r, false, fmt.Errorf("spec: impossible d'importer le secret littéral %q dans KeyVault", f.path)
+		target := "secret://" + vault.UID + "/" + f.name
+		// Idempotent retry: a prior partial attempt may already have imported
+		// this entry and updated the vault's SecretRefs before failing on a later
+		// step. Re-importing would create a duplicate KeyVault version; instead
+		// keep the already-persisted ref and continue to the scrub.
+		if refs[f.name] != target {
+			if _, err := repo.PutSecretVersion(ctx, r.TenantUID, vault.UID, vault.Name, baseURL, f.name, keyvault.SecretSetParameters{Value: &value}); err != nil {
+				return r, false, fmt.Errorf("spec: impossible d'importer le secret littéral %q dans KeyVault", f.path)
+			}
 		}
-		refs[f.name] = "secret://" + vault.UID + "/" + f.name
+		refs[f.name] = target
 	}
 	// Persist the updated vault SecretRefs map atomically so provider lookup
 	// resolves the imported secret.
 	if _, err := s.store.UpdateResourceObserved(ctx, vault.UID, vault.Generation, vault.Status, vault.Outputs, refs); err != nil {
 		return r, false, fmt.Errorf("spec: impossible d'enregistrer la référence KeyVault du secret littéral %q", fields[0].path)
 	}
+	// Scrub last: the literal value is only removed from the spec once the
+	// import and the ref update have both succeeded, so a failure never loses
+	// the literal before it is safely persisted in KeyVault.
 	scrubbed, err := scrubLiteralSecretFields(r.Spec)
 	if err != nil {
 		return r, false, err

@@ -115,28 +115,28 @@ func projectionBaseRef(ref string) (string, error) {
 }
 
 // revealProjectionRef reads a secret value plus resolved version and ETag. A
-// pinned version is resolved against the versioned ref first, then the current
-// ref, preserving the KeyVault data-plane current + pinned semantics.
+// pinned version resolves against the versioned KeyVault ref first, then against
+// a provider-generated secret's integer version column; a pinned version that
+// matches neither is a not-found rather than a silent fall-back to the current
+// value (so a stale pin never leaks newer data). An empty version keeps the
+// current-ref semantics.
 func revealProjectionRef(ctx context.Context, sec *secrets.Service, tenant, baseRef, version string) (string, string, string, error) {
-	ref := baseRef
 	if version != "" {
-		ref = baseRef + "@" + version
-	}
-	plain, err := sec.Reveal(ctx, tenant, ref)
-	if err == nil {
-		resolved := version
-		if resolved == "" {
-			resolved = ref
+		// KeyVault repo stores versioned refs as baseRef@version rows.
+		if plain, err := sec.Reveal(ctx, tenant, baseRef+"@"+version); err == nil {
+			return string(plain), version, version, nil
 		}
-		return string(plain), resolved, resolved, nil
-	}
-	if version != "" {
-		// Pinned version not found: fall back to the current ref.
-		if cur, cerr := sec.Reveal(ctx, tenant, baseRef); cerr == nil {
-			return string(cur), baseRef, baseRef, nil
+		// Provider-generated secrets store an integer Version column.
+		if plain, err := sec.RevealVersion(ctx, tenant, baseRef, version); err == nil {
+			return string(plain), version, version, nil
 		}
+		return "", "", "", errors.New("version de secret introuvable")
 	}
-	return "", "", "", err
+	plain, err := sec.Reveal(ctx, tenant, baseRef)
+	if err != nil {
+		return "", "", "", err
+	}
+	return string(plain), baseRef, baseRef, nil
 }
 
 func (s *Server) recordProjectionRead(r *http.Request, p auth.Principal, ref, result string) {

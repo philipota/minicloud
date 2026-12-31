@@ -98,6 +98,9 @@ func TestEnsureIdentityWritesBundleAndAllowlist(t *testing.T) {
 }
 
 func TestEnsureIdentitySyntheticFallbackWithoutStore(t *testing.T) {
+	// The explicit no-store test path keeps a deterministic synthetic client id
+	// so unit tests that construct a provider without a store stay structurally
+	// complete. No identity row, leaf or bundle is created.
 	proj, err := EnsureIdentity(context.Background(), Config{
 		TenantUID: "t1", ResourceUID: "res-1", ResourceName: "orders",
 	})
@@ -109,6 +112,42 @@ func TestEnsureIdentitySyntheticFallbackWithoutStore(t *testing.T) {
 	}
 	if !strings.HasPrefix(proj.ClientID, "projection-res-1") {
 		t.Fatalf("synthetic client id=%q", proj.ClientID)
+	}
+}
+
+func TestEnsureIdentityReusesExistingIdentityWithoutSyntheticFallback(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open("file:" + filepath.Join(dir, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Pre-create the identity so GetManagedIdentityByResource finds it: the
+	// store-available path reuses it (no synthetic fallback).
+	_, _, err = st.CreateManagedIdentity(ctx, "t1", "res-1", "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, err := EnsureIdentity(ctx, Config{
+		Store: st, StateDir: dir, PublicURL: "https://cloud.home.lab",
+		TenantUID: "t1", ResourceUID: "res-1", ResourceName: "orders",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mi, err := st.GetManagedIdentityByResource(ctx, "res-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proj.ClientID != mi.ClientID {
+		t.Fatalf("client id=%q want %q", proj.ClientID, mi.ClientID)
+	}
+	if strings.HasPrefix(proj.ClientID, "projection-") {
+		t.Fatalf("synthetic client id must not be used when the store is available: %q", proj.ClientID)
 	}
 }
 
