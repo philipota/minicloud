@@ -25,6 +25,7 @@ func (s *Server) handleSharedServicesAccess(w http.ResponseWriter, r *http.Reque
 		{"serviceId": "gotify", "canUse": s.allowed(p, rbac.ActionSharedNotifyUse, scope)},
 		{"serviceId": "ntfy", "canUse": s.allowed(p, rbac.ActionSharedNotifyUse, scope)},
 		{"serviceId": "dbstudio", "canUse": s.allowed(p, rbac.ActionSharedDBStudioUse, scope)},
+		{"serviceId": "broker", "canUse": s.allowed(p, rbac.ActionSharedBrokerUse, scope)},
 	}
 	writeJSON(w, 200, map[string]any{"items": items, "principalUid": p.UID})
 }

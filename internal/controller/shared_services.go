@@ -145,6 +145,22 @@ func (e *Engine) syncSharedServiceAccounts(ctx context.Context, accounts []domai
 				continue
 			}
 		}
+		if (status == "disabled" || status == "deleted") && sharedservices.IsBrokerStateService(account.ServiceID) {
+			if err := sharedservices.DeleteBrokerAccountPassword(ctx, e.deps.Secrets, account.TenantUID, account.PrincipalUID); err != nil {
+				safe := sanitizeSharedServiceError(err)
+				report.Failed++
+				report.Errors = append(report.Errors, SharedServiceAccountError{
+					AccountUID:   account.UID,
+					TenantUID:    account.TenantUID,
+					PrincipalUID: account.PrincipalUID,
+					ServiceID:    account.ServiceID,
+					Status:       account.Status,
+					Error:        safe,
+				})
+				e.auditSharedServiceFailure(ctx, account, safe)
+				continue
+			}
+		}
 		if status == "deleted" && e.deps.Store != nil && strings.TrimSpace(account.UID) != "" {
 			if err := e.deps.Store.PurgeSharedServiceAccount(ctx, account.UID); err != nil {
 				safe := sanitizeSharedServiceError(err)

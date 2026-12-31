@@ -537,6 +537,8 @@ func (s *Server) handleSharedApplicationPassword(w http.ResponseWriter, r *http.
 		s.handleSharedChatCredential(w, r)
 	case "gotify", "ntfy":
 		s.handleSharedNotifyApplicationPassword(w, r)
+	case "broker":
+		s.handleSharedBrokerApplicationPassword(w, r)
 	default:
 		writeErr(w, http.StatusNotFound, "not_found", "service sans mot de passe applicatif", nil)
 	}

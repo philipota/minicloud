@@ -630,7 +630,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
 	}
-	sharedRuntime, err := openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, rtDriver, secSvc, st, cfg.PublicURL, cfg.PublicIP)
+	sharedRuntime, err := openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, rtDriver, secSvc, st, rsvc, cfg.PublicURL, cfg.PublicIP)
 	if err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("sharedservices: %w", err)
@@ -726,7 +726,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		_ = st.Close()
 		return nil, err
 	}
-	sharedRuntime, err := openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, rtDriver, secSvc, st, cfg.PublicURL, cfg.PublicIP)
+	sharedRuntime, err := openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, rtDriver, secSvc, st, rsvc, cfg.PublicURL, cfg.PublicIP)
 	if err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("sharedservices: %w", err)

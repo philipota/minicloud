@@ -244,8 +244,19 @@ func New(cfg Config, deps Deps) (*Server, error) {
 			return nil, fmt.Errorf("sharedservices: %w", err)
 		}
 	}
+	if rt == nil {
+		// Resource-backed services (Message Broker) can be wired even when no
+		// env-backed shared service is deployed; keep an empty runtime so the
+		// broker adapter can attach below.
+		var err error
+		rt, err = sharedservices.NewRuntime(sharedservices.RuntimeConfig{})
+		if err != nil {
+			return nil, err
+		}
+	}
 	if rt != nil {
 		s.AttachSharedServicesRuntime(rt)
+		s.attachBrokerSharedService(rt)
 	}
 	if err := s.SyncManagedIdentityCertificates(context.Background()); err != nil {
 		return nil, err
@@ -583,6 +594,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/chat/credential", s.auth(s.handleSharedChatCredential))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/chat/sso", s.auth(s.handleSharedChatSSO))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/application-password", s.auth(s.handleSharedApplicationPassword))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/broker/me", s.auth(s.handleSharedBrokerMe))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/broker/credential", s.auth(s.handleSharedBrokerReveal))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/dbstudio/config", s.auth(s.handleDBStudioConfigGet))
 	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/dbstudio/config", s.auth(s.handleDBStudioConfigPut))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/dbstudio/client-secret", s.auth(s.handleDBStudioClientSecretRotate))

@@ -17,6 +17,7 @@ function serviceDetailSources() {
     "./components/service-detail/WireGuardConfigPanel.svelte",
     "./components/service-detail/DbStudioPanel.svelte",
     "./components/service-detail/GitServicePanel.svelte",
+    "./components/service-detail/MessageBrokerPanel.svelte",
   ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
 }
 
@@ -124,6 +125,7 @@ test("PlatformServiceDetailScreen dispatches each service-specific panel", () =>
     "VpnServicePanel",
     "DbStudioPanel",
     "GitServicePanel",
+    "MessageBrokerPanel",
     "ServiceAccessPanel",
     "Retour aux services",
     "app.route?.service",

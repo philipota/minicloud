@@ -26,6 +26,7 @@ type RuntimeConfig struct {
 	Git      GitConfig
 	Gotify   GotifyConfig
 	Ntfy     NtfyConfig
+	Broker   BrokerConfig
 	Adapters map[string]Adapter
 }
 
@@ -114,7 +115,18 @@ func NewRuntime(cfg RuntimeConfig) (*Runtime, error) {
 		}
 		r.adapters[ServiceNtfy] = adapter
 	}
+	if _, ok := r.adapters[ServiceBroker]; !ok && brokerConfigured(cfg.Broker) {
+		adapter, err := NewBrokerAdapter(cfg.Broker)
+		if err != nil {
+			return nil, err
+		}
+		r.adapters[ServiceBroker] = adapter
+	}
 	return r, nil
+}
+
+func brokerConfigured(cfg BrokerConfig) bool {
+	return cfg.Backend != nil && cfg.Password != nil
 }
 
 func gotifyConfigured(cfg GotifyConfig) bool {

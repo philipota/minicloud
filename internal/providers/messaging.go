@@ -55,6 +55,11 @@ type messagingAdmin interface {
 	DeleteQueue(ctx context.Context, name string) error
 	EnsureTopic(ctx context.Context, dest messagingDestinationDecl) error
 	DeleteTopic(ctx context.Context, name string) error
+	// Console account management: Artemis web-console logins (distinct from
+	// messaging clients/users). Secrets must be sent via env/stdin only.
+	EnsureConsoleUser(ctx context.Context, username, password string) error
+	DisableConsoleUser(ctx context.Context, username string) error
+	DeleteConsoleUser(ctx context.Context, username string) error
 }
 
 type messagingAdminFactory func(ctx context.Context, p *simpleProvider, r domain.Resource, outputs map[string]any) (messagingAdmin, error)
@@ -619,5 +624,20 @@ func (a *execMessagingAdmin) EnsureTopic(ctx context.Context, dest messagingDest
 }
 func (a *execMessagingAdmin) DeleteTopic(ctx context.Context, name string) error {
 	_, err := a.p.execInResource(ctx, a.r, []string{"messaging-admin", "delete-topic", "--name", name}, nil, nil)
+	return err
+}
+
+func (a *execMessagingAdmin) EnsureConsoleUser(ctx context.Context, username, password string) error {
+	_, err := a.p.execInResource(ctx, a.r, []string{"messaging-admin", "ensure-console-user", "--name", username}, map[string]string{"MESSAGING_PASSWORD": password}, []byte(password))
+	return err
+}
+
+func (a *execMessagingAdmin) DisableConsoleUser(ctx context.Context, username string) error {
+	_, err := a.p.execInResource(ctx, a.r, []string{"messaging-admin", "disable-console-user", "--name", username}, nil, nil)
+	return err
+}
+
+func (a *execMessagingAdmin) DeleteConsoleUser(ctx context.Context, username string) error {
+	_, err := a.p.execInResource(ctx, a.r, []string{"messaging-admin", "delete-console-user", "--name", username}, nil, nil)
 	return err
 }

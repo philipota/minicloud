@@ -34,6 +34,7 @@ const (
 	ActionSharedGitUse            Action = "shared/git/use"
 	ActionSharedNotifyUse         Action = "shared/notify/use"
 	ActionSharedDBStudioUse       Action = "shared/dbstudio/use"
+	ActionSharedBrokerUse         Action = "shared/broker/use"
 	ActionDatabasesRead           Action = "databases/read"
 	ActionCredentialsIssue        Action = "credentials/issue"
 )
@@ -45,13 +46,13 @@ var AllActions = []Action{
 	ActionProvidersManage, ActionBackupsManage, ActionVaultRead, ActionVaultWrite, ActionVaultReveal,
 	ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt,
 	ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect,
-	ActionSharedGitUse, ActionSharedNotifyUse, ActionSharedDBStudioUse, ActionDatabasesRead, ActionCredentialsIssue,
+	ActionSharedGitUse, ActionSharedNotifyUse, ActionSharedDBStudioUse, ActionSharedBrokerUse, ActionDatabasesRead, ActionCredentialsIssue,
 }
 
 var BuiltInRoles = map[string][]Action{
 	"owner":       AllActions,
-	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead, ActionVaultRead, ActionVaultWrite, ActionVaultReveal, ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt, ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect, ActionSharedGitUse, ActionSharedNotifyUse, ActionSharedDBStudioUse, ActionDatabasesRead, ActionCredentialsIssue},
-	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage, ActionVaultRead, ActionTransitRead, ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect, ActionSharedGitUse, ActionSharedNotifyUse, ActionSharedDBStudioUse, ActionDatabasesRead, ActionCredentialsIssue},
+	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead, ActionVaultRead, ActionVaultWrite, ActionVaultReveal, ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt, ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect, ActionSharedGitUse, ActionSharedNotifyUse, ActionSharedDBStudioUse, ActionSharedBrokerUse, ActionDatabasesRead, ActionCredentialsIssue},
+	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage, ActionVaultRead, ActionTransitRead, ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect, ActionSharedGitUse, ActionSharedNotifyUse, ActionSharedDBStudioUse, ActionSharedBrokerUse, ActionDatabasesRead, ActionCredentialsIssue},
 	"reader":      {ActionResourcesRead, ActionQuotasRead, ActionSettingsRead, ActionAuditRead, ActionVaultRead, ActionTransitRead},
 }
 

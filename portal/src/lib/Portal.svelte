@@ -39,6 +39,7 @@
     buildMeetCreatePayload,
     buildMeetPatchPayload,
     describeChatCredentialError,
+    describeBrokerCredentialError,
     describeNotifyError,
     notifyOneTimeSecret,
     extractNotifyTokenList,
@@ -52,6 +53,7 @@
       catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
       notifySelf: {} as Record<string, any>, notifyTokenSecret: null, notifyAppPassword: null, notifyInbox: null, notifyInboxLoading: false, notifyInboxError: "",
       chatCredential: null, chatCredentialError: "", chatCredentialLoading: false,
+      brokerMe: null, brokerMeLoading: false, brokerCredential: null, brokerCredentialError: "", brokerCredentialLoading: false,
       messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
       dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
       platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, vpnLoaded: false, dbstudio: null, dbstudioConnections: [],
@@ -152,6 +154,9 @@
     app.chatCredential = null;
     app.chatCredentialError = "";
     app.chatCredentialLoading = false;
+    app.brokerCredential = null;
+    app.brokerCredentialError = "";
+    app.brokerCredentialLoading = false;
   }
   function invalidateOneTimePlatformSecrets() {
     secretRequestGuard.invalidate();
@@ -193,7 +198,7 @@
     },
   });
   const base = () => `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}`;
-  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];
+  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio", "broker"];
 
   async function waitForOperation(op: any) {
     const terminal = new Set(["Succeeded", "Failed", "Canceled", "Cancelled"]);
@@ -1043,6 +1048,81 @@
       app.chatCredential = null;
       app.chatCredentialError = "";
       app.chatCredentialLoading = false;
+    },
+    clearBrokerCredential() {
+      secretRequestGuard.invalidate();
+      app.brokerCredential = null;
+    },
+    async loadBrokerMe(force = false) {
+      if (!app.tenant || app.me?.kind !== "user") return null;
+      if (app.brokerMeLoading || (app.brokerMe && !force)) return app.brokerMe;
+      app.brokerMeLoading = true;
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/broker/me`);
+        app.brokerMe = out || null;
+        return app.brokerMe;
+      } catch (e: any) {
+        app.brokerMe = { available: false, error: describeBrokerCredentialError(e) };
+        return app.brokerMe;
+      } finally { app.brokerMeLoading = false; }
+    },
+    async revealBrokerCredential() {
+      if (!app.tenant) return null;
+      if (app.me?.kind !== "user") {
+        app.brokerCredentialError = "L'accès Message Broker est réservé aux comptes utilisateur actifs.";
+        return null;
+      }
+      app.brokerCredentialLoading = true;
+      app.brokerCredentialError = "";
+      app.brokerCredential = null;
+      clearError(); app.notice = "";
+      const scope = captureSecretRequest("broker");
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/broker/credential`);
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("broker"), () => {
+          app.brokerCredential = { ...(out || {}), operation: "revealed" };
+          app.notice = "Mot de passe Message Broker affiché : ne le partagez pas";
+        });
+        return applied ? out : null;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "broker")) return null;
+        app.brokerCredential = null;
+        app.brokerCredentialError = describeBrokerCredentialError(e);
+        return null;
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.brokerCredentialLoading = false;
+      }
+    },
+    async rotateBrokerPassword() {
+      if (!app.tenant) return null;
+      if (app.me?.kind !== "user") {
+        app.brokerCredentialError = "L'accès Message Broker est réservé aux comptes utilisateur actifs.";
+        return null;
+      }
+      app.brokerCredentialLoading = true;
+      app.brokerCredentialError = "";
+      app.brokerCredential = null;
+      clearError(); app.notice = "";
+      const scope = captureSecretRequest("broker");
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.post(`/api/v1/tenants/${t}/shared-services/broker/application-password`, {});
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("broker"), () => {
+          app.brokerCredential = { ...(out || {}), operation: "rotated" };
+          app.notice = "Mot de passe Message Broker rotationné : affiché une seule fois";
+          if (app.brokerMe) app.brokerMe = { ...app.brokerMe, hasPassword: true };
+        });
+        return applied ? out : null;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "broker")) return null;
+        app.brokerCredential = null;
+        app.brokerCredentialError = describeBrokerCredentialError(e);
+        return null;
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.brokerCredentialLoading = false;
+      }
     },
     async ensureServiceAccess(serviceId = "") {
       if (!app.tenant) return;

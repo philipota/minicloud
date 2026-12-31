@@ -148,6 +148,73 @@ func (p *messagingProvider) OpenMessagingArtemisAdmin(ctx context.Context, r dom
 	return &messagingAdminBridge{admin: admin}, nil
 }
 
+// MessagingArtemisConsoleAdmin manages the Artemis web-console accounts of one
+// messaging/broker resource. Implementations must send secrets only through
+// messaging-admin environment variables/stdin and must never leak command
+// output containing credentials in returned errors.
+type MessagingArtemisConsoleAdmin interface {
+	EnsureConsoleUser(ctx context.Context, username, password string) error
+	DisableConsoleUser(ctx context.Context, username string) error
+	DeleteConsoleUser(ctx context.Context, username string) error
+}
+
+// MessagingArtemisConsoleAdminSource is implemented by the messaging/broker
+// provider so the server can open console-account administration without
+// importing private messaging provider types.
+type MessagingArtemisConsoleAdminSource interface {
+	OpenMessagingArtemisConsoleAdmin(ctx context.Context, resource domain.Resource) (MessagingArtemisConsoleAdmin, error)
+}
+
+type messagingConsoleAdminBridge struct {
+	admin messagingAdmin
+}
+
+func sanitizeMessagingConsoleError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return messagingArtemisAdminUnavailable()
+}
+
+func (b *messagingConsoleAdminBridge) EnsureConsoleUser(ctx context.Context, username, password string) error {
+	return sanitizeMessagingConsoleError(b.admin.EnsureConsoleUser(ctx, username, password))
+}
+
+func (b *messagingConsoleAdminBridge) DisableConsoleUser(ctx context.Context, username string) error {
+	return sanitizeMessagingConsoleError(b.admin.DisableConsoleUser(ctx, username))
+}
+
+func (b *messagingConsoleAdminBridge) DeleteConsoleUser(ctx context.Context, username string) error {
+	return sanitizeMessagingConsoleError(b.admin.DeleteConsoleUser(ctx, username))
+}
+
+var _ MessagingArtemisConsoleAdminSource = (*messagingProvider)(nil)
+
+// OpenMessagingArtemisConsoleAdmin opens the typed console-account adapter for
+// a messaging/broker resource. It mirrors OpenMessagingArtemisAdmin's
+// availability guards and sanitizes raw provider errors so credentials or
+// command output cannot escape into Cloud HTTP responses.
+func (p *messagingProvider) OpenMessagingArtemisConsoleAdmin(ctx context.Context, r domain.Resource) (MessagingArtemisConsoleAdmin, error) {
+	if p == nil || p.simpleProvider == nil {
+		return nil, messagingArtemisAdminUnavailable()
+	}
+	factory := p.adminFactory
+	if p.rt == nil && (factory == nil || reflect.ValueOf(factory).Pointer() == reflect.ValueOf(openMessagingAdmin).Pointer()) {
+		return nil, messagingArtemisAdminUnavailable()
+	}
+	if _, ok := p.rt.(cloudruntime.Execer); !ok && (factory == nil || (p.rt != nil && reflect.ValueOf(factory).Pointer() == reflect.ValueOf(openMessagingAdmin).Pointer())) {
+		return nil, messagingArtemisAdminUnavailable()
+	}
+	if factory == nil {
+		factory = openMessagingAdmin
+	}
+	admin, err := factory(ctx, p.simpleProvider, r, r.Outputs)
+	if err != nil || admin == nil {
+		return nil, messagingArtemisAdminUnavailable()
+	}
+	return &messagingConsoleAdminBridge{admin: admin}, nil
+}
+
 // MessagingArtemisConfig configures a MessagingArtemisBackend.
 type MessagingArtemisConfig struct {
 	// AdminProvider is required in normal operation. It resolves the

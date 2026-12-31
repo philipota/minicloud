@@ -377,6 +377,7 @@ test("SecretReveal auto-hides secrets and secret copies clear the clipboard", ()
   const panels = [
     "./components/service-detail/ChatServicePanel.svelte",
     "./components/service-detail/NotifyServicePanel.svelte",
+    "./components/service-detail/MessageBrokerPanel.svelte",
     "./components/service-detail/MeetServicePanel.svelte",
     "./components/service-detail/WireGuardConfigPanel.svelte",
     "./screens/AccountScreen.svelte",

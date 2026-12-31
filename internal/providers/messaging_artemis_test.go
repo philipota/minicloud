@@ -162,6 +162,40 @@ func TestMessagingArtemisProviderBridgeUsesMessagingAdmin(t *testing.T) {
 		t.Fatalf("topic not deleted through messaging-admin: %+v", state.topics)
 	}
 
+	// The console-account admin shares the same availability guard and delegates
+	// ensure/disable/delete without putting the password in an error.
+	consoleAdmin, err := prov.OpenMessagingArtemisConsoleAdmin(context.Background(), domain.Resource{UID: "broker"})
+	if err != nil {
+		t.Fatalf("OpenMessagingArtemisConsoleAdmin: %v", err)
+	}
+	const consolePassword = "synthetic-console-password"
+	if err := consoleAdmin.EnsureConsoleUser(context.Background(), "mc-user", consolePassword); err != nil {
+		t.Fatal(err)
+	}
+	if state.consoleUsers["mc-user"] != consolePassword {
+		t.Fatalf("console user not ensured: %+v", state.consoleUsers)
+	}
+	if err := consoleAdmin.DisableConsoleUser(context.Background(), "mc-user"); err != nil {
+		t.Fatal(err)
+	}
+	if !state.consoleDisabled["mc-user"] {
+		t.Fatalf("console user not disabled: %+v", state.consoleDisabled)
+	}
+	if err := consoleAdmin.DeleteConsoleUser(context.Background(), "mc-user"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := state.consoleUsers["mc-user"]; ok {
+		t.Fatalf("console user not deleted: %+v", state.consoleUsers)
+	}
+
+	// Provider errors are sanitized: no raw command/password text escapes.
+	state.consoleErr = errors.New("messaging-admin failed with MESSAGING_PASSWORD=" + consolePassword)
+	err = consoleAdmin.EnsureConsoleUser(context.Background(), "mc-other", consolePassword)
+	if err == nil || !errors.Is(err, ErrMessagingArtemisUnavailable) || strings.Contains(err.Error(), consolePassword) {
+		t.Fatalf("console admin error not sanitized: %v", err)
+	}
+	state.consoleErr = nil
+
 	// The provider adapter and backend compose: CRUD reaches the fake admin.
 	backend, err := NewMessagingArtemisBackend(MessagingArtemisConfig{
 		AdminProvider: func(context.Context, string) (MessagingArtemisAdmin, error) { return admin, nil },
@@ -553,5 +587,46 @@ func TestMessagingArtemisErrorsDoNotLeakMessagesOrTokens(t *testing.T) {
 	}
 	if _, err := h.Receive(ctx, cloudcompat.MessagingReceiveOptions{}); err == nil || strings.Contains(err.Error(), credValue) {
 		t.Fatalf("deleted queue receive err=%v", err)
+	}
+}
+
+type consoleExecRuntime struct {
+	*fakeRuntime
+	commands [][]string
+	envs     []map[string]string
+	stdins   [][]byte
+}
+
+func (r *consoleExecRuntime) Exec(_ context.Context, _ string, command []string, env map[string]string, stdin []byte) ([]byte, error) {
+	r.commands = append(r.commands, append([]string(nil), command...))
+	copiedEnv := map[string]string{}
+	for k, v := range env {
+		copiedEnv[k] = v
+	}
+	r.envs = append(r.envs, copiedEnv)
+	r.stdins = append(r.stdins, append([]byte(nil), stdin...))
+	return nil, nil
+}
+
+func TestExecMessagingAdminConsoleUserNeverPassesPasswordInArgv(t *testing.T) {
+	rt := &consoleExecRuntime{fakeRuntime: &fakeRuntime{}}
+	admin := &execMessagingAdmin{p: &simpleProvider{rt: rt}, r: domain.Resource{UID: "broker"}}
+	const consolePassword = "synthetic-console-secret"
+	if err := admin.EnsureConsoleUser(context.Background(), "mc-alice", consolePassword); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.commands) != 1 {
+		t.Fatalf("commands=%v", rt.commands)
+	}
+	for _, arg := range rt.commands[0] {
+		if strings.Contains(arg, consolePassword) {
+			t.Fatalf("password leaked into argv: %v", rt.commands[0])
+		}
+	}
+	if rt.envs[0]["MESSAGING_PASSWORD"] != consolePassword || string(rt.stdins[0]) != consolePassword {
+		t.Fatalf("password not sent through env/stdin: env=%v stdin=%q", rt.envs[0], rt.stdins[0])
+	}
+	if !strings.Contains(strings.Join(rt.commands[0], " "), "ensure-console-user") {
+		t.Fatalf("unexpected command: %v", rt.commands[0])
 	}
 }
