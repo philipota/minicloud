@@ -39,11 +39,12 @@ fichier projeté via la variable `<NAME>_FILE` de l'image ont été migrés hors
 vers un `SecretBinding` (projection `secret-sync`, chemin
 `/run/minicloud/secrets/<name>`) :
 
-- `sql/postgresql` → `POSTGRES_PASSWORD_FILE`, `reloadMode: file-reload` ;
+- `sql/postgresql` → `POSTGRES_PASSWORD_FILE`, `reloadMode: container-restart` ;
 - `sql/mariadb` (alias `sql/mysql`) → `MARIADB_ROOT_PASSWORD_FILE`,
-  `reloadMode: file-reload` ;
+  `reloadMode: container-restart` ;
 - `storage/object` → `MINIO_ROOT_PASSWORD_FILE`, `reloadMode: container-restart`
-  (MinIO ne lit le mot de passe root qu'au démarrage).
+  (ces images ne relisent le mot de passe `<NAME>_FILE` qu'au démarrage, sans
+  rechargement natif).
 
 Les alias legacy `db/postgresql` et `storage/s3` restent `type=env` (entrées
 conservées ci-dessous) ; ils sont remplacés par `sql/postgresql` et

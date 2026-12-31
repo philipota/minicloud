@@ -54,7 +54,7 @@ func TestSQLPostgreSQLUsesSecretFileProjection(t *testing.T) {
 	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-sql-proj"}, r); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	assertPasswordFileProjection(t, rt.specs[len(rt.specs)-1], "POSTGRES_PASSWORD_FILE", "file-reload")
+	assertPasswordFileProjection(t, rt.specs[len(rt.specs)-1], "POSTGRES_PASSWORD_FILE", "container-restart")
 }
 
 func TestSQLMariaDBUsesSecretFileProjection(t *testing.T) {
@@ -73,7 +73,7 @@ func TestSQLMariaDBUsesSecretFileProjection(t *testing.T) {
 		t.Fatalf("bindings=%+v want exactly 1", last.SecretBindings)
 	}
 	b := last.SecretBindings[0]
-	if b.Name != "password" || b.Path != "password" || b.ReloadMode != "file-reload" || b.Mode != 0o600 || !strings.HasPrefix(b.Ref, "secret://") {
+	if b.Name != "password" || b.Path != "password" || b.ReloadMode != "container-restart" || b.Mode != 0o600 || !strings.HasPrefix(b.Ref, "secret://") {
 		t.Fatalf("binding=%+v", b)
 	}
 	if len(last.SecretEnv) != 0 {
@@ -176,5 +176,85 @@ func TestRotationFileProjectedSecretRestarts(t *testing.T) {
 	}
 	if v, ok := outputs[resources.RotationRestartKey].(bool); !ok || !v {
 		t.Fatalf("container-restart restart marker missing: %+v", outputs)
+	}
+}
+
+// TestRotationFileProjectedSecretByNameRestarts verifies the named rotation
+// path: rotating a specific file-projected secret (container-restart) re-applies
+// the workload exactly once, marks the restart, and stores the new value
+// server-side without leaking it into outputs or the runtime spec.
+func TestRotationFileProjectedSecretByNameRestarts(t *testing.T) {
+	_, _, sec, rt, _ := setup(t)
+	p := newRotationFileTestProvider(rt, sec, nil, catalog.ResourceType{Provider: "storage", Kind: "object"}, map[string]secretFileDecl{
+		"password": {Env: "MINIO_ROOT_PASSWORD_FILE", Path: "password", Restart: true},
+	})
+	r := domain.Resource{UID: "uid-rot-file-name", Name: "demo", Provider: "storage", Type: "object", TenantUID: "t1", Plan: "small"}
+	before := len(rt.specs)
+	status, outputs, _, err := p.ActionWithParams(context.Background(), domain.Operation{UID: "op-rot-name"}, r, "rotate-secret", map[string]any{"name": "password"})
+	if err != nil {
+		t.Fatalf("named rotate-secret: %v", err)
+	}
+	if status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("status=%+v", status)
+	}
+	if len(rt.specs) != before+1 {
+		t.Fatalf("named container-restart rotation must re-apply once: before=%d after=%d", before, len(rt.specs))
+	}
+	if v, ok := outputs[resources.RotationRestartKey].(bool); !ok || !v {
+		t.Fatalf("restart marker missing: %+v", outputs)
+	}
+	if got, _ := outputs[resources.RotationSecretKey].(string); got != "password" {
+		t.Fatalf("RotationSecretKey=%q want the secret name, never a value", got)
+	}
+	plain, err := sec.Reveal(context.Background(), "t1", "secret://uid-rot-file-name/password")
+	if err != nil {
+		t.Fatalf("rotated file secret not stored: %v", err)
+	}
+	rawSpec, _ := json.Marshal(rt.specs[len(rt.specs)-1])
+	if len(plain) > 0 && strings.Contains(string(rawSpec), string(plain)) {
+		t.Fatalf("rotated secret value leaked into runtime spec")
+	}
+}
+
+// TestStorageObjectRotationRestarts is the per-component rotation test: the
+// real storage/object provider (s3Provider -> simpleProvider) delivers the root
+// password as a container-restart file binding, so rotate-secret re-applies the
+// workload exactly once and marks the restart, without leaking the value.
+func TestStorageObjectRotationRestarts(t *testing.T) {
+	_, rsvc, sec, rt, _ := setup(t)
+	prov, ok := rsvc.Provider("storage", "object")
+	if !ok {
+		t.Fatal("storage/object provider missing")
+	}
+	uid, _ := domain.NewUID()
+	r := domain.Resource{UID: uid, Name: "buckets", Provider: "storage", Type: "object", TenantUID: "t1", Plan: "small", Spec: json.RawMessage(`{"storageGb":50}`)}
+	_, out, refs, err := prov.Apply(context.Background(), domain.Operation{UID: "op-minio-apply"}, r)
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	r.Outputs = out
+	r.SecretRefs = refs
+	plainBefore, err := sec.Reveal(context.Background(), "t1", refs["password"])
+	if err != nil {
+		t.Fatalf("reveal before rotate: %v", err)
+	}
+	before := len(rt.specs)
+	status, outputs, _, err := prov.(resources.ParamActioner).ActionWithParams(context.Background(), domain.Operation{UID: "op-minio-rot"}, r, "rotate-secret", nil)
+	if err != nil {
+		t.Fatalf("rotate-secret: %v", err)
+	}
+	if status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("status=%+v", status)
+	}
+	if len(rt.specs) != before+1 {
+		t.Fatalf("rotation must re-apply exactly once: before=%d after=%d", before, len(rt.specs))
+	}
+	if v, ok := outputs[resources.RotationRestartKey].(bool); !ok || !v {
+		t.Fatalf("restart marker missing: %+v", outputs)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	rawSpec, _ := json.Marshal(last)
+	if len(plainBefore) > 0 && strings.Contains(string(rawSpec), string(plainBefore)) {
+		t.Fatalf("secret value leaked into runtime spec")
 	}
 }
