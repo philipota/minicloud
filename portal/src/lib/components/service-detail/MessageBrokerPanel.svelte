@@ -69,7 +69,7 @@
       <div><p class="eyebrow">MiniCloud Message Broker</p><h3 id="broker-service-title">Console Artemis</h3></div>
       <div class="row" style="align-items:center">
         {#if brokerAdmin && adminTarget.kind === "link"}
-          <a class="btn btn-sm" href={adminTarget.href} target="_blank" rel="noopener noreferrer" title="Ouvrir MiniCloud Message Broker">Administration Artemis</a>
+          <a class="btn btn-sm" href={adminTarget.href} target="_blank" rel="noopener noreferrer" title="Administration Artemis">Administration Artemis</a>
         {/if}
         {#if brokerMe?.status}<span class={`tag ${accountStatusClass(brokerMe.status)}`}>{brokerMe.status}</span>{/if}
         {#if app.me?.kind === "user" && selectedAccess?.canUse}

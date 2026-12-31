@@ -836,11 +836,14 @@ sont stockés dans `$MINICLOUD_CONFIG` ou `~/.config/minicloud/config.json`
   appliquée avant le rendu par `/theme-init.js` (CSP-safe), sans flash au
   chargement. Les boutons d'accès aux services utilisent partout le libellé
   `Ouvrir MiniCloud <service>` ; `Ouvrir MiniCloud Meet` ouvre ou focalise
-  l'écran des réunions `/platform/services?service=meet`. Les panneaux simples
-  Chat et Broker exposent compte, endpoints, copies/QR pertinents (jamais de QR
-  pour les mots de passe/jetons par défaut) et un guide « Comment l'utiliser /
-  me connecter » ; les liens **Administration Snikket** et **Administration
-  Artemis** ne sont rendus et autorisés côté serveur que pour les admins
+  l'écran des réunions `/platform/services?service=meet`, et `Ouvrir MiniCloud
+  Chat` / `Ouvrir MiniCloud Message Broker` ouvrent ou focalisent leurs panneaux
+  simples `/platform/services?service=chat|broker`. Les panneaux simples Chat et
+  Broker exposent compte, endpoints, copies/QR pertinents (jamais de QR pour les
+  mots de passe/jetons par défaut) et un guide « Comment l'utiliser / me
+  connecter » ; les liens **Administration Snikket** (arrivée directe sur
+  `/admin/`) et **Administration Artemis** ne sont rendus et autorisés côté
+  serveur que pour les admins
   (`shared/chat/admin`, `shared/broker/admin` ou rôle applicatif admin).
   L'écran **Coffres & clés** (`/vault`) est l'unique liste des KeyVaults
   plateforme/ressources/internes ; l'éditeur de thème clair/sombre s'applique

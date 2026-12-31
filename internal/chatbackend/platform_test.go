@@ -177,6 +177,7 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 	for _, f := range snikket.Files {
 		if f.Path == PlatformPortalSSOConfigPath && strings.Contains(f.Content, `VirtualHost (ENV_SNIKKET_DOMAIN)`) &&
 			strings.Contains(f.Content, `modules_enabled:append { "minicloud_portal_sso" }`) &&
+			strings.Contains(f.Content, `"SCRAM-SHA-1-PLUS"`) &&
 			!strings.Contains(f.Content, "modules_enabled = modules_enabled or") {
 			foundSSOConfig = true
 		}
@@ -228,6 +229,7 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 		t.Fatalf("proxy env=%v", proxy.Env)
 	}
 	foundTemplate := false
+	foundAdminBridge := false
 	for _, f := range proxy.Files {
 		if f.Path == "/etc/nginx/templates/startup" {
 			foundTemplate = strings.Contains(f.Content, "@portal") &&
@@ -235,12 +237,18 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 				strings.Contains(f.Content, "location /http-bind") &&
 				strings.Contains(f.Content, "location /xmpp-websocket") &&
 				strings.Contains(f.Content, "location /upload") &&
+				strings.Contains(f.Content, "location = /minicloud-admin") &&
 				strings.Contains(f.Content, "groups.${SNIKKET_DOMAIN_ASCII}") &&
 				strings.Contains(f.Content, "share.${SNIKKET_DOMAIN_ASCII}")
 		}
+		if f.Path == platformAdminLoginFile {
+			foundAdminBridge = strings.Contains(f.Content, "/login_result") &&
+				strings.Contains(f.Content, "/admin/") &&
+				strings.Contains(f.Content, "window.location.replace")
+		}
 	}
-	if !foundTemplate {
-		t.Fatalf("proxy startup template missing: %+v", proxy.Files)
+	if !foundTemplate || !foundAdminBridge {
+		t.Fatalf("proxy startup template/admin bridge missing: %+v", proxy.Files)
 	}
 }
 

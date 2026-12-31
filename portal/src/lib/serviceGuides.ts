@@ -157,7 +157,7 @@ function chatGuide(context: ServiceGuideContext): ServiceGuide {
       {
         name: "Gajim / Dino", platform: "Desktop Linux, Windows, macOS",
         steps: [
-          "Ajoutez un compte XMPP avec votre JID et votre mot de passe applicatif.",
+          "Ajoutez un compte XMPP avec votre JID complet (adresse XMPP affichée ci-dessus) et votre mot de passe applicatif.",
           `Dans les réglages avancés, indiquez le serveur ${server || "affiché ci-dessus"}, le port ${port} et TLS direct${directTls ? "" : " désactivé"}.`,
           "Validez le certificat du serveur et laissez la connexion chiffrée s'établir.",
         ],
@@ -165,7 +165,8 @@ function chatGuide(context: ServiceGuideContext): ServiceGuide {
       {
         name: "MiniCloud Chat web", platform: "Navigateur",
         steps: [
-          "Cliquez sur « Ouvrir MiniCloud Chat » : le SSO MiniCloud Identity ouvre la session web sans saisir de mot de passe.",
+          "« Ouvrir MiniCloud Chat » ouvre ce panneau simple MiniCloud ; utilisez « Ouvrir le portail Snikket » pour la gestion de compte via SSO.",
+          "Les administrateurs disposent du lien « Administration Snikket » pour ouvrir directement le panneau d'administration.",
           "Pour un autre client navigateur compatible XMPP, utilisez le WebSocket ou le BOSH affichés ci-dessus.",
         ],
       },

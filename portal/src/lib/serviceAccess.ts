@@ -177,13 +177,8 @@ export function serviceAccessTarget(service: any, app: any, resource?: any): { k
   const available = serviceAccessLabel(id);
   if (id === "vpn") return { kind: "route", route: "/vpn", label: available };
   if (id === "meet") return { kind: "route", route: "/platform/services?service=meet", label: available };
-  if (id === "chat" && app?.tenant?.name) {
-    return {
-      kind: "link",
-      href: `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}/shared-services/chat/sso`,
-      label: available,
-    };
-  }
+  if (id === "chat") return { kind: "route", route: "/platform/services?service=chat", label: available };
+  if (id === "broker") return { kind: "route", route: "/platform/services?service=broker", label: available };
   if (id === "gotify" || id === "ntfy") {
     const ssoUrl = app?.notifySelf?.[id]?.me?.ssoUrl;
     if (ssoUrl) return { kind: "link", href: String(ssoUrl), label: available };
@@ -195,9 +190,6 @@ export function serviceAccessTarget(service: any, app: any, resource?: any): { k
       return { kind: "link", href: `${endpoint}/auth/oidc/login?name=${encodeURIComponent("MiniCloud")}`, label: available };
     }
     return unavailable;
-  }
-  if (id === "broker" && app?.tenant?.name) {
-    return { kind: "link", href: brokerSSOHref(app.tenant.name), label: available };
   }
   if ((id === "drive" || id === "git") && app?.tenant?.name) {
     return {
@@ -225,10 +217,12 @@ export function serviceAccessTarget(service: any, app: any, resource?: any): { k
 }
 
 export const MEET_MEETINGS_SECTION_ID = "meet-meetings";
+export const CHAT_SERVICE_SECTION_ID = "chat-service";
 export const BROKER_SERVICE_SECTION_ID = "broker-service";
 
 const SERVICE_SECTION_BY_ROUTE: Record<string, string> = {
   "/platform/services?service=meet": MEET_MEETINGS_SECTION_ID,
+  "/platform/services?service=chat": CHAT_SERVICE_SECTION_ID,
   "/platform/services?service=broker": BROKER_SERVICE_SECTION_ID,
 };
 

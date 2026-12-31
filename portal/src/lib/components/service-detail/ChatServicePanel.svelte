@@ -5,7 +5,7 @@
   import SecretReveal from "../SecretReveal.svelte";
   import ServiceGuide from "../ServiceGuide.svelte";
   import { formatChatCredentialCopy, formatSnikketAndroidInstructions, normalizeChatCredential } from "../../platformSurfaces";
-  import { isResolvedEndpoint, serviceAccessLabel, serviceAdminTarget } from "../../serviceAccess";
+  import { CHAT_SERVICE_SECTION_ID, isResolvedEndpoint, serviceAdminTarget } from "../../serviceAccess";
   import { resolvePublicUrl } from "../../urlSafety";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
@@ -72,9 +72,9 @@
 </script>
 
 {#if service?.id === "chat"}
-  <div class="panel panel-pad" style="margin-top:1rem">
+  <div id={CHAT_SERVICE_SECTION_ID} class="panel panel-pad chat-service-section" role="region" aria-labelledby="chat-service-title" tabindex="-1" style="margin-top:1rem">
     <div class="section-head">
-      <div><p class="eyebrow">Chat XMPP</p><h3>Connexion et applications</h3></div>
+      <div><p class="eyebrow">Chat XMPP</p><h3 id="chat-service-title">Connexion et applications</h3></div>
       <div class="row" style="align-items:center">
         {#if app.me?.kind === "user" && adminTarget.kind === "link"}
           <a class="btn btn-sm" href={adminTarget.href} target="_blank" rel="noopener noreferrer" aria-label="Administration Snikket">{adminTarget.label || "Administration Snikket"}</a>
@@ -171,7 +171,7 @@
       </dl>
       {#if chatSsoHref}
         <div class="row" style="margin:.5rem 0">
-          <a class="btn btn-primary" href={chatSsoHref} target="_blank" rel="noopener noreferrer">{serviceAccessLabel("chat")}</a>
+          <a class="btn" href={chatSsoHref} target="_blank" rel="noopener noreferrer">Ouvrir le portail Snikket</a>
           <button class="btn btn-sm" disabled={app.chatMeLoading} onclick={() => actions.loadChatMe(true)}>Rafraîchir</button>
         </div>
       {/if}
@@ -214,3 +214,8 @@
     <ServiceGuide serviceId="chat" context={chatGuideContext} />
   </div>
 {/if}
+
+<style>
+  .chat-service-section { scroll-margin-top: 1rem; }
+  .chat-service-section:focus { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+</style>

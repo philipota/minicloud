@@ -72,11 +72,21 @@ func newTestChatBackend(t *testing.T) (*testChatBackend, *httptest.Server) {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/portal-login") && r.Method == http.MethodPost {
+			var payload struct {
+				Admin bool `json:"admin"`
+			}
+			if r.ContentLength != 0 {
+				_ = json.NewDecoder(r.Body).Decode(&payload)
+			}
 			f.mu.Lock()
 			f.portalSSO++
 			f.mu.Unlock()
+			path := "/login_result"
+			if payload.Admin {
+				path = "/minicloud-admin"
+			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"url": "https://chat.minicloud.ar-philipot.fr/login_result?code=single-use-code"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"url": "https://chat.minicloud.ar-philipot.fr" + path + "?code=single-use-code"})
 			return
 		}
 		http.NotFound(w, r)
@@ -220,6 +230,29 @@ func TestSharedChatSSORedirectsWithNoStoreAndEnforcesRBAC(t *testing.T) {
 	if backend.portalSSO != 1 {
 		backend.mu.Unlock()
 		t.Fatalf("portal SSO backend calls=%d", backend.portalSSO)
+	}
+	backend.mu.Unlock()
+
+	// The admin entry point uses the admin landing bridge, never the same path
+	// as the standard user portal SSO.
+	adminPath := "/api/v1/tenants/acme/shared-services/chat/admin"
+	req, _ = http.NewRequest(http.MethodGet, e.ts.URL+adminPath, nil)
+	req.Header.Set("Authorization", "Bearer "+e.ownerToken)
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusFound || !strings.Contains(res.Header.Get("Location"), "/minicloud-admin?code=single-use-code") {
+		t.Fatalf("owner chat admin=%d location=%q", res.StatusCode, res.Header.Get("Location"))
+	}
+	if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("chat admin headers cache=%q referrer=%q", res.Header.Get("Cache-Control"), res.Header.Get("Referrer-Policy"))
+	}
+	backend.mu.Lock()
+	if backend.portalSSO != 2 {
+		backend.mu.Unlock()
+		t.Fatalf("portal SSO/admin backend calls=%d", backend.portalSSO)
 	}
 	backend.mu.Unlock()
 }
