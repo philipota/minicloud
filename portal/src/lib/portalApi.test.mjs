@@ -290,7 +290,7 @@ test("Shared services quick access is available from resources and resource deta
   for (const marker of ["serviceAccessTarget", "Accès autorisé", "target.label"]) {
     assert.ok(access.includes(marker), `ServiceAccessPanel missing ${marker}`);
   }
-  for (const marker of ["notifySelf", "SSO", "Ouvrir", "shared-services/ntfy/sso", "auth/oidc/login"]) {
+  for (const marker of ["notifySelf", "serviceAccessLabel", "Ouvrir", "shared-services/ntfy/sso", "auth/oidc/login"]) {
     assert.ok(accessTargets.includes(marker), `serviceAccess missing ${marker}`);
   }
   assert.ok(detail.includes("sharedServiceForResource"), "ResourceDetail must map shared service resources");
