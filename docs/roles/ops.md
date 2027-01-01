@@ -79,6 +79,12 @@ sudo /opt/minicloud/current/bin/minicloudctl system rollback --restore-state --y
 
 - `update` crée un snapshot pré-update, bascule `current`/`previous`,
   redémarre et vérifie `/healthz` ; en cas d'échec, rollback automatique.
+- Au démarrage après reboot, `minicloudd` attend la disponibilité réelle de la
+  base (ping conditionnel, sans délai fixe) avant les migrations et l'écoute
+  HTTP, que ce soit SQLite, une base managée locale ou une base externe
+  PostgreSQL/MariaDB/TiDB (systemd rootless/system, conteneur/k3s). Les unités
+  systemd générées désactivent le start-limit pour ne jamais rester bloquées en
+  `start-limit-hit`.
 - Sur base externe, le rollback automatique ne restaure jamais la base :
   planifier la restauration avec l'équipe qui gère le SGBD.
 - Tester d'abord sur un environnement de préproduction ; lire les notes de
