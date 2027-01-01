@@ -66,6 +66,11 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	if spec.HostNetwork && spec.HostLoopback {
 		return fmt.Errorf("HostNetwork et HostLoopback sont incompatibles")
 	}
+	for _, device := range spec.Devices {
+		if device != "/dev/fuse" {
+			return fmt.Errorf("device non autorisé: %q (allowlist: /dev/fuse)", device)
+		}
+	}
 	if strings.TrimSpace(spec.VolumeOwner) != "" && !volumeOwnerRE.MatchString(strings.TrimSpace(spec.VolumeOwner)) {
 		return fmt.Errorf("propriétaire de volume invalide: %q", spec.VolumeOwner)
 	}

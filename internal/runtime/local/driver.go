@@ -637,6 +637,23 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	env["NODE_EXTRA_CA_CERTS"] = trustPath
 	env["PGSSLROOTCERT"] = trustPath
 	env["CURL_CA_BUNDLE"] = trustPath
+	setEnvDefault := func(key, value string) {
+		if value == "" {
+			return
+		}
+		if _, exists := env[key]; !exists {
+			env[key] = value
+		}
+	}
+	setEnvDefault("MINICLOUD_CA_BUNDLE", trustPath)
+	setEnvDefault("MINICLOUD_REGION", "local")
+	setEnvDefault("MINICLOUD_URL", workloadControlPlaneURL(d.cfg.StateDir))
+	setEnvDefault("MINICLOUD_TENANT_UID", strings.TrimSpace(spec.TenantUID))
+	setEnvDefault("MINICLOUD_PROJECT_UID", strings.TrimSpace(spec.ProjectUID))
+	setEnvDefault("MINICLOUD_SERVICE_CONNECTORS_FILE", "/run/minicloud/service-connectors.json")
+	if len(spec.Ports) > 0 && spec.Ports[0].ContainerPort > 0 {
+		setEnvDefault("PORT", strconv.Itoa(spec.Ports[0].ContainerPort))
+	}
 	envFile := filepath.Join(resDir, "env")
 	envLines := sortedEnvLines(env)
 	if len(envLines) == 0 {
@@ -825,6 +842,21 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, sidecarErr
 		}
 	}
+	authFilePath := ""
+	if strings.TrimSpace(spec.ImagePullAuth) != "" {
+		if !json.Valid([]byte(spec.ImagePullAuth)) || strings.ContainsRune(spec.ImagePullAuth, 0) {
+			return cloudruntime.ObservedState{}, errors.New("authfile registry invalide")
+		}
+		authFilePath = filepath.Join(resDir, "auth.json")
+		if err := writeFileMode(authFilePath, []byte(spec.ImagePullAuth), 0o600); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(authFilePath, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+	} else {
+		_ = os.Remove(filepath.Join(resDir, "auth.json"))
+	}
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),
 		UID: appUID, GID: appGID, OwnerUID: d.owner.UID, OwnerGID: d.owner.GID, HostPorts: hostPorts,
@@ -836,6 +868,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		LiveTLSDir: liveTLSDir, LiveTLSDirIn: liveTLSContainerDir,
 		ProjectionDir: projectionDir, SecretSyncName: names.SecretSync,
 		SecretSyncConfigPath: projectionConfigPath, SecretSyncIdentityDir: projectionIdentityDir,
+		AuthFile: authFilePath,
 	})
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
@@ -880,6 +913,19 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		return cloudruntime.ObservedState{}, fmt.Errorf("systemctl enable: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return cloudruntime.ObservedState{Running: true, HostPorts: hostPorts, Unit: unitPath}, nil
+}
+
+func workloadControlPlaneURL(stateDir string) string {
+	raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json"))
+	if err == nil {
+		var cfg struct {
+			PublicURL string `json:"publicUrl"`
+		}
+		if json.Unmarshal(raw, &cfg) == nil && strings.TrimSpace(cfg.PublicURL) != "" {
+			return strings.TrimSpace(cfg.PublicURL)
+		}
+	}
+	return "https://localhost"
 }
 
 func (d *Driver) Observe(ctx context.Context, resourceUID string) (cloudruntime.ObservedState, error) {

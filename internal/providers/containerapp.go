@@ -304,7 +304,7 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	}
 	svcSpec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
-		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
+		Tenant: r.Tenant, TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: spec.Image, Command: spec.Command, Args: spec.Args,
 		Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings, SecretProjection: secretProjection,
 		WorkingDir: spec.WorkingDir, User: spec.User,

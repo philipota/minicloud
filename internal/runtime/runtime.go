@@ -133,36 +133,45 @@ type TCPTLSBridge struct {
 }
 
 type ServiceSpec struct {
-	ResourceUID            string            `json:"resourceUid"`
-	Name                   string            `json:"name"`
-	Tenant                 string            `json:"tenant,omitempty"`
-	ServiceType            string            `json:"serviceType,omitempty"`
-	Service                string            `json:"service,omitempty"`
-	Instance               string            `json:"instance,omitempty"`
-	Image                  string            `json:"image"`
-	Command                []string          `json:"command,omitempty"`
-	Args                   []string          `json:"args,omitempty"`
-	MountSidecarBinary     string            `json:"mountSidecarBinary,omitempty"`
-	Env                    map[string]string `json:"env,omitempty"`
-	SecretEnv              map[string]string `json:"-"`
-	Files                  []FileMount       `json:"-"`
-	SecretBindings         []SecretBinding   `json:"secretBindings,omitempty"`
-	SecretProjection       *SecretProjection `json:"secretProjection,omitempty"`
-	WorkingDir             string            `json:"workingDir,omitempty"`
-	User                   string            `json:"user,omitempty"`
-	Ports                  []Port            `json:"ports,omitempty"`
-	Volumes                []Volume          `json:"volumes,omitempty"`
-	Sidecars               []Sidecar         `json:"sidecars,omitempty"`
-	TCPTLSBridges          []TCPTLSBridge    `json:"tcpTlsBridges,omitempty"`
-	CPUMillicores          int               `json:"cpuMillicores,omitempty"`
-	MemoryMB               int               `json:"memoryMb,omitempty"`
-	HostNetwork            bool              `json:"hostNetwork,omitempty"`
-	NativeTLS              bool              `json:"nativeTls,omitempty"`
-	Capabilities           []string          `json:"capabilities,omitempty"`
-	ReadOnlyRootFS         bool              `json:"readOnlyRootfs,omitempty"`
-	NoNewPrivileges        bool              `json:"noNewPrivileges,omitempty"`
-	Tmpfs                  []string          `json:"tmpfs,omitempty"`
-	DisableIdentitySidecar bool              `json:"disableIdentitySidecar,omitempty"`
+	ResourceUID        string            `json:"resourceUid"`
+	Name               string            `json:"name"`
+	Tenant             string            `json:"tenant,omitempty"`
+	TenantUID          string            `json:"tenantUid,omitempty"`
+	ProjectUID         string            `json:"projectUid,omitempty"`
+	ServiceType        string            `json:"serviceType,omitempty"`
+	Service            string            `json:"service,omitempty"`
+	Instance           string            `json:"instance,omitempty"`
+	Image              string            `json:"image"`
+	Command            []string          `json:"command,omitempty"`
+	Args               []string          `json:"args,omitempty"`
+	MountSidecarBinary string            `json:"mountSidecarBinary,omitempty"`
+	Env                map[string]string `json:"env,omitempty"`
+	SecretEnv          map[string]string `json:"-"`
+	Files              []FileMount       `json:"-"`
+	SecretBindings     []SecretBinding   `json:"secretBindings,omitempty"`
+	SecretProjection   *SecretProjection `json:"secretProjection,omitempty"`
+	WorkingDir         string            `json:"workingDir,omitempty"`
+	User               string            `json:"user,omitempty"`
+	// ImagePullAuth carries a registry auth JSON document (dockerconfigjson
+	// format) resolved from KeyVault. It is never serialized to logs/outputs;
+	// the local runtime writes it to a 0600 per-resource auth file.
+	ImagePullAuth string `json:"-"`
+	// Devices is a strict allowlist (currently /dev/fuse) for workloads that
+	// need nested rootless Podman.
+	Devices                []string       `json:"devices,omitempty"`
+	Ports                  []Port         `json:"ports,omitempty"`
+	Volumes                []Volume       `json:"volumes,omitempty"`
+	Sidecars               []Sidecar      `json:"sidecars,omitempty"`
+	TCPTLSBridges          []TCPTLSBridge `json:"tcpTlsBridges,omitempty"`
+	CPUMillicores          int            `json:"cpuMillicores,omitempty"`
+	MemoryMB               int            `json:"memoryMb,omitempty"`
+	HostNetwork            bool           `json:"hostNetwork,omitempty"`
+	NativeTLS              bool           `json:"nativeTls,omitempty"`
+	Capabilities           []string       `json:"capabilities,omitempty"`
+	ReadOnlyRootFS         bool           `json:"readOnlyRootfs,omitempty"`
+	NoNewPrivileges        bool           `json:"noNewPrivileges,omitempty"`
+	Tmpfs                  []string       `json:"tmpfs,omitempty"`
+	DisableIdentitySidecar bool           `json:"disableIdentitySidecar,omitempty"`
 	// HostLoopback puts a rootless workload in an isolated pasta pod whose
 	// RootlessHostLoopbackAddr maps to the host loopback. It is rejected in
 	// rootful mode: a rootful pod has no equivalent host-loopback mapping.

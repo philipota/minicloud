@@ -586,7 +586,7 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	}
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
-		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
+		Tenant: r.Tenant, TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings,
 		SecretProjection: secretProjection,
 		User:             p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,

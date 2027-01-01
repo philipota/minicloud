@@ -319,3 +319,19 @@ func TestValidateServiceSpecPortRange(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateServiceSpecDevicesAllowlist(t *testing.T) {
+	base := ServiceSpec{ResourceUID: "r", Image: testImage}
+	ok := base
+	ok.Devices = []string{"/dev/fuse"}
+	if err := ValidateServiceSpec(ok); err != nil {
+		t.Fatalf("allowlisted device rejected: %v", err)
+	}
+	for _, bad := range [][]string{{"/dev/kvm"}, {"/dev/fuse", "../dev/fuse"}, {"/dev/fuse\n"}, {"/dev/fuse", "/dev/null"}} {
+		spec := base
+		spec.Devices = bad
+		if err := ValidateServiceSpec(spec); err == nil {
+			t.Fatalf("invalid devices accepted: %v", bad)
+		}
+	}
+}

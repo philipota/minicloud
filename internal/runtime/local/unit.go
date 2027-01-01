@@ -53,6 +53,7 @@ type unitConfig struct {
 	// identity certificate and key, mounted read-only only into the
 	// secret-sync sidecar (never into the application container).
 	SecretSyncIdentityDir string
+	AuthFile              string
 }
 
 func systemdArg(value string) (string, error) {
@@ -414,6 +415,9 @@ func renderUnit(cfg unitConfig) (string, error) {
 	for _, mount := range cfg.Spec.Tmpfs {
 		args = append(args, "--tmpfs", mount)
 	}
+	for _, device := range cfg.Spec.Devices {
+		args = append(args, "--device", device)
+	}
 	args = append(args, "--user", fmt.Sprintf("%d:%d", cfg.UID, cfg.GID))
 	if cfg.Spec.MemoryMB > 0 {
 		args = append(args, "--memory", strconv.Itoa(cfg.Spec.MemoryMB)+"m")
@@ -573,6 +577,13 @@ func renderUnit(cfg unitConfig) (string, error) {
 		}
 		fmt.Fprintf(&bridgeExec, "ExecStartPre=%s %s\n", bin, strings.Join(quoted, " "))
 	}
+	authEnvLine := ""
+	if authFile := strings.TrimSpace(cfg.AuthFile); authFile != "" {
+		if err := validateAbsolutePath("authfile registry", authFile); err != nil {
+			return "", err
+		}
+		authEnvLine = "Environment=REGISTRY_AUTH_FILE=" + authFile + "\n"
+	}
 	var genericSidecarExec strings.Builder
 	for _, sidecar := range cfg.Spec.Sidecars {
 		scArgs, err := workloadSidecarArgs(cfg, pod, sidecar)
@@ -593,7 +604,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=forking
-ExecStartPre=%s %s
+%sExecStartPre=%s %s
 %s%s%s%s%s%sExecStart=%s %s
 ExecStop=-%s pod stop --time 10 %s
 ExecStopPost=-%s pod rm -f %s
@@ -604,7 +615,7 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=%s
-`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, secretSyncOnceExec, secretSyncExec, bridgeExec.String(), genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
+`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, authEnvLine, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, secretSyncOnceExec, secretSyncExec, bridgeExec.String(), genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
 	return unit, nil
 }
 
