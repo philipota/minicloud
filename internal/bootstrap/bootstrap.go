@@ -549,7 +549,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	res := Result{StateDir: opts.StateDir, SetupToken: setupToken, ListenAddr: opts.ListenAddr, PublicURL: opts.PublicURL, DatabaseMode: parsed.Requested}
 	if opts.Systemd {
 		path := "/etc/systemd/system/minicloudd.service"
-		content := fmt.Sprintf("[Unit]\nDescription=MiniCloud control plane\nAfter=network.target\n[Service]\nExecStart=/usr/local/bin/minicloudd --state-dir %s\nRestart=always\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
+		content := fmt.Sprintf("[Unit]\nDescription=MiniCloud control plane\nAfter=network.target\nStartLimitIntervalSec=0\n[Service]\nExecStart=/usr/local/bin/minicloudd --state-dir %s\nRestart=always\nRestartSec=5s\nKillMode=mixed\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			return Result{}, err
 		}

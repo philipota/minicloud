@@ -34,10 +34,12 @@ func RenderSystemdUnitFor(prefix, stateDir, databaseMode string, rootless bool) 
 	}
 	return fmt.Sprintf(`[Unit]
 Description=MiniCloud control plane
-%s
+%sStartLimitIntervalSec=0
+
 [Service]
 ExecStart=%s --state-dir %s
 Restart=always
+RestartSec=5s
 KillMode=mixed
 
 [Install]
