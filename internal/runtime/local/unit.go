@@ -589,6 +589,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 Description=MiniCloud pod %s (%s)
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=forking

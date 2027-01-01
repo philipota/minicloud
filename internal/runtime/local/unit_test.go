@@ -92,6 +92,7 @@ func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
 		"Type=forking",
 		"ExecStop=-/usr/bin/podman pod stop --time 10 minicloud-" + uid + "-pod",
 		"ExecStopPost=-/usr/bin/podman pod rm -f minicloud-" + uid + "-pod",
+		"StartLimitIntervalSec=0",
 		"Restart=always",
 		"RestartSec=2s",
 		"KillMode=mixed",
