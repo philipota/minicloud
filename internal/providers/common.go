@@ -32,11 +32,13 @@ import (
 )
 
 type simpleCommonSpec struct {
-	Image   string                `json:"image"`
-	Version *string               `json:"version"`
-	Vault   string                `json:"vault"`
-	Secrets []containerSecretSpec `json:"secrets"`
-	Files   json.RawMessage       `json:"files"`
+	Image             string                 `json:"image"`
+	Version           *string                `json:"version"`
+	Vault             string                 `json:"vault"`
+	Secrets           []containerSecretSpec  `json:"secrets"`
+	Files             json.RawMessage        `json:"files"`
+	ServiceConnectors []serviceConnectorSpec `json:"serviceConnectors,omitempty"`
+	ImagePullSecret   string                 `json:"imagePullSecret,omitempty"`
 }
 
 // secretFileDecl describes a generated secret delivered as a file projection
@@ -439,6 +441,21 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 		}
 		files = append(files, webFiles...)
 	}
+	if len(common.ServiceConnectors) > 0 {
+		raw, err := resolveServiceConnectors(ctx, p.st, r, common.ServiceConnectors)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, cloudruntime.FileMount{Path: "/run/minicloud/service-connectors.json", Content: string(raw), Mode: 0o644})
+	}
+	imagePullAuth := ""
+	if strings.TrimSpace(common.ImagePullSecret) != "" {
+		auth, err := resolveImagePullSecret(ctx, p.st, p.sec, r, common.Vault, common.ImagePullSecret)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		imagePullAuth = auth
+	}
 	env := map[string]string{}
 	if p.env != nil {
 		for k, v := range p.env(r) {
@@ -588,8 +605,8 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings,
-		SecretProjection: secretProjection,
-		User:             p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
+		ImagePullAuth: imagePullAuth, SecretProjection: secretProjection,
+		User: p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
 		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
 		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback || secretProjection != nil,
 		NoRestart: noRestart,

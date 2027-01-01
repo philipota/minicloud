@@ -200,7 +200,19 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 			map[string]any{"type": "boolean"},
 			map[string]any{"type": "object", "additionalProperties": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "boolean"}}}},
 		),
-		"vault": map[string]any{"type": "string"},
+		"vault":           map[string]any{"type": "string"},
+		"imagePullSecret": map[string]any{"type": "string"},
+		"serviceConnectors": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{
+					"name":     map[string]any{"type": "string", "minLength": 1},
+					"resource": map[string]any{"type": "string", "minLength": 1},
+				},
+				"required": []string{"name", "resource"},
+			},
+		},
 		"secrets": map[string]any{
 			"type": "array",
 			"items": map[string]any{
@@ -309,9 +321,26 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 		props["env"] = map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}
 		props["workingDir"] = map[string]any{"type": "string"}
 		props["user"] = map[string]any{"type": "string"}
+		probeObj := map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"},
+				"initialDelaySeconds": map[string]any{"type": "integer", "minimum": 0},
+				"periodSeconds":       map[string]any{"type": "integer", "minimum": 0},
+				"timeoutSeconds":      map[string]any{"type": "integer", "minimum": 0},
+				"failureThreshold":    map[string]any{"type": "integer", "minimum": 0},
+			},
+		}
 		props["probes"] = map[string]any{
 			"type": "object", "additionalProperties": false,
-			"properties": map[string]any{"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"}},
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"},
+				"initialDelaySeconds": map[string]any{"type": "integer", "minimum": 0},
+				"periodSeconds":       map[string]any{"type": "integer", "minimum": 0},
+				"timeoutSeconds":      map[string]any{"type": "integer", "minimum": 0},
+				"failureThreshold":    map[string]any{"type": "integer", "minimum": 0},
+				"readiness":           probeObj, "liveness": probeObj, "startup": probeObj,
+			},
 		}
 		props["files"] = filesSpecProp()
 		props["sidecars"] = map[string]any{

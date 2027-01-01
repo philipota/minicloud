@@ -34,9 +34,24 @@ type containerSecretSpec struct {
 	Path string `json:"path"`
 	Mode uint32 `json:"mode"`
 }
+type containerProbeSpec struct {
+	Path                string `json:"path"`
+	Port                int    `json:"port"`
+	InitialDelaySeconds int    `json:"initialDelaySeconds"`
+	PeriodSeconds       int    `json:"periodSeconds"`
+	TimeoutSeconds      int    `json:"timeoutSeconds"`
+	FailureThreshold    int    `json:"failureThreshold"`
+}
 type containerProbesSpec struct {
-	Path string `json:"path"`
-	Port int    `json:"port"`
+	Path                string              `json:"path"`
+	Port                int                 `json:"port"`
+	InitialDelaySeconds int                 `json:"initialDelaySeconds"`
+	PeriodSeconds       int                 `json:"periodSeconds"`
+	TimeoutSeconds      int                 `json:"timeoutSeconds"`
+	FailureThreshold    int                 `json:"failureThreshold"`
+	Readiness           *containerProbeSpec `json:"readiness,omitempty"`
+	Liveness            *containerProbeSpec `json:"liveness,omitempty"`
+	Startup             *containerProbeSpec `json:"startup,omitempty"`
 }
 type containerAppSidecarSpec struct {
 	Name          string            `json:"name"`
@@ -52,18 +67,20 @@ type containerAppSidecarSpec struct {
 }
 
 type containerAppSpec struct {
-	Image      string                    `json:"image"`
-	Port       int                       `json:"port"`
-	Command    []string                  `json:"command"`
-	Args       []string                  `json:"args"`
-	Env        map[string]string         `json:"env"`
-	WorkingDir string                    `json:"workingDir"`
-	User       string                    `json:"user"`
-	Vault      string                    `json:"vault"`
-	Secrets    []containerSecretSpec     `json:"secrets"`
-	Probes     containerProbesSpec       `json:"probes"`
-	Files      json.RawMessage           `json:"files"`
-	Sidecars   []containerAppSidecarSpec `json:"sidecars"`
+	Image             string                    `json:"image"`
+	Port              int                       `json:"port"`
+	Command           []string                  `json:"command"`
+	Args              []string                  `json:"args"`
+	Env               map[string]string         `json:"env"`
+	WorkingDir        string                    `json:"workingDir"`
+	User              string                    `json:"user"`
+	Vault             string                    `json:"vault"`
+	Secrets           []containerSecretSpec     `json:"secrets"`
+	Probes            containerProbesSpec       `json:"probes"`
+	Files             json.RawMessage           `json:"files"`
+	Sidecars          []containerAppSidecarSpec `json:"sidecars"`
+	ServiceConnectors []serviceConnectorSpec    `json:"serviceConnectors,omitempty"`
+	ImagePullSecret   string                    `json:"imagePullSecret,omitempty"`
 }
 
 var containerAppPlans = []catalog.Plan{
@@ -128,6 +145,21 @@ func containerProbeURL(scheme string, port int, rawPath string) (*url.URL, error
 	return u, nil
 }
 
+func validateContainerProbeTiming(p containerProbeSpec, label string) error {
+	if p.InitialDelaySeconds < 0 || p.PeriodSeconds < 0 || p.TimeoutSeconds < 0 || p.FailureThreshold < 0 {
+		return fmt.Errorf("%s: champs de timing négatifs", label)
+	}
+	if p.Port < 0 || p.Port > 65535 {
+		return fmt.Errorf("%s: port invalide", label)
+	}
+	if p.Path != "" {
+		if _, err := validateContainerProbePath(p.Path); err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+	}
+	return nil
+}
+
 func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error) {
 	var spec containerAppSpec
 	if err := json.Unmarshal(r.Spec, &spec); err != nil {
@@ -161,6 +193,26 @@ func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error
 		return spec, err
 	} else {
 		spec.Probes.Path = validated
+	}
+	if err := validateContainerProbeTiming(containerProbeSpec{
+		Path: spec.Probes.Path, Port: spec.Probes.Port,
+		InitialDelaySeconds: spec.Probes.InitialDelaySeconds, PeriodSeconds: spec.Probes.PeriodSeconds,
+		TimeoutSeconds: spec.Probes.TimeoutSeconds, FailureThreshold: spec.Probes.FailureThreshold,
+	}, "probes"); err != nil {
+		return spec, err
+	}
+	for _, nested := range []struct {
+		label string
+		probe *containerProbeSpec
+	}{{"probes.readiness", spec.Probes.Readiness}, {"probes.liveness", spec.Probes.Liveness}, {"probes.startup", spec.Probes.Startup}} {
+		if nested.probe != nil {
+			if err := validateContainerProbeTiming(*nested.probe, nested.label); err != nil {
+				return spec, err
+			}
+		}
+	}
+	if err := validateServiceConnectors(spec.ServiceConnectors); err != nil {
+		return spec, err
 	}
 	if spec.Port <= 0 {
 		spec.Port = 8080
@@ -269,6 +321,36 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		}
 		files = append(files, extra...)
 	}
+	if len(spec.ServiceConnectors) > 0 {
+		raw, err := resolveServiceConnectors(ctx, p.st, r, spec.ServiceConnectors)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, cloudruntime.FileMount{Path: "/run/minicloud/service-connectors.json", Content: string(raw), Mode: 0o644})
+	}
+	imagePullAuth := ""
+	if strings.TrimSpace(spec.ImagePullSecret) != "" {
+		vault, err := p.findVault(ctx, r, spec.Vault)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		name := strings.TrimSpace(spec.ImagePullSecret)
+		if !vaultSecretNameRE.MatchString(name) {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("nom de secret invalide: %s", spec.ImagePullSecret)
+		}
+		ref := vault.SecretRefs[name]
+		if ref == "" {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q", name, vault.Name)
+		}
+		plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q: %w", name, vault.Name, err)
+		}
+		if !json.Valid(plain) {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("imagePullSecret %q: contenu auth JSON invalide", name)
+		}
+		imagePullAuth = string(plain)
+	}
 	var sidecars []cloudruntime.Sidecar
 	for _, sc := range spec.Sidecars {
 		scFiles, err := parseContainerAppFiles(sc.Files)
@@ -308,6 +390,7 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		Image: spec.Image, Command: spec.Command, Args: spec.Args,
 		Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings, SecretProjection: secretProjection,
 		WorkingDir: spec.WorkingDir, User: spec.User,
+		ImagePullAuth: imagePullAuth,
 		Sidecars:      sidecars,
 		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
