@@ -128,3 +128,37 @@ func TestServiceAdminActionsAreOwnerOnlyByDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveryActionsAndRoleDefaults(t *testing.T) {
+	for _, action := range []Action{ActionRegistryPull, ActionRegistryPush, ActionSharedPipelinesUse} {
+		if !PermissionForAction(action) {
+			t.Fatalf("action %s missing from AllActions", action)
+		}
+	}
+	owner := BuiltInRoles["owner"]
+	for _, wanted := range []Action{ActionRegistryPull, ActionRegistryPush, ActionSharedPipelinesUse} {
+		found := false
+		for _, action := range owner {
+			if action == wanted {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("owner missing %s", wanted)
+		}
+	}
+	for _, role := range []string{"contributor", "operator"} {
+		found := false
+		for _, action := range BuiltInRoles[role] {
+			if action == ActionSharedPipelinesUse {
+				found = true
+			}
+			if action == ActionRegistryPull || action == ActionRegistryPush {
+				t.Fatalf("%s must not receive registry push/pull by default", role)
+			}
+		}
+		if !found {
+			t.Fatalf("%s missing %s", role, ActionSharedPipelinesUse)
+		}
+	}
+}
