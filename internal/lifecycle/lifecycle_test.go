@@ -124,8 +124,11 @@ func TestRootlessSystemdUnitEnablesLingerAndUserSystemctl(t *testing.T) {
 	if !strings.Contains(unit, "WantedBy=default.target") || strings.Contains(unit, "multi-user.target") {
 		t.Fatalf("rootless unit must target default.target:\n%s", unit)
 	}
-	if !strings.Contains(unit, "StartLimitIntervalSec=0") || !strings.Contains(unit, "RestartSec=5s") {
-		t.Fatalf("unit must retry startup without start-limit lockout:\n%s", unit)
+	if !strings.Contains(unit, "StartLimitIntervalSec=0") {
+		t.Fatalf("unit must not enter permanent start-limit lockout:\n%s", unit)
+	}
+	if strings.Contains(unit, "RestartSec=") {
+		t.Fatalf("unit must not rely on a fixed restart delay for readiness:\n%s", unit)
 	}
 	runner := &fakeRunner{}
 	m := NewManager()

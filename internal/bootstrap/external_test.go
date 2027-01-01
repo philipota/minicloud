@@ -2,10 +2,12 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBootstrapExternalPostgres(t *testing.T) {
@@ -40,5 +42,15 @@ func TestBootstrapExternalPostgres(t *testing.T) {
 	}
 	if res2.SetupToken != res.SetupToken {
 		t.Fatalf("setup token changed: %q vs %q", res2.SetupToken, res.SetupToken)
+	}
+}
+
+func TestOpenControlStoreWaitsForDatabaseReadiness(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	time.AfterFunc(150*time.Millisecond, cancel)
+	_, _, err := openControlStore(ctx, t.TempDir(), "postgresql-external", "postgres://minicloud:minicloud@127.0.0.1:1/minicloud?sslmode=disable", "")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("openControlStore err=%v want context.Canceled while waiting for database readiness", err)
 	}
 }

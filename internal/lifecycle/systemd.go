@@ -39,7 +39,6 @@ Description=MiniCloud control plane
 [Service]
 ExecStart=%s --state-dir %s
 Restart=always
-RestartSec=5s
 KillMode=mixed
 
 [Install]

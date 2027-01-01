@@ -328,7 +328,10 @@ func openControlStore(ctx context.Context, stateDir, modeRaw, dsnOverride, dsnFi
 	if err != nil {
 		return nil, parsed, err
 	}
-	if err := st.Ping(ctx); err != nil {
+	// Wait on real database readiness (ping) before migrating/serving. This
+	// works for managed containers, external PostgreSQL/MariaDB/TiDB and every
+	// systemd/container topology without a fixed startup delay.
+	if err := database.WaitForStoreReady(ctx, st); err != nil {
 		_ = st.Close()
 		return nil, parsed, fmt.Errorf("connexion base %s: %w", parsed.Requested, err)
 	}
@@ -549,7 +552,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	res := Result{StateDir: opts.StateDir, SetupToken: setupToken, ListenAddr: opts.ListenAddr, PublicURL: opts.PublicURL, DatabaseMode: parsed.Requested}
 	if opts.Systemd {
 		path := "/etc/systemd/system/minicloudd.service"
-		content := fmt.Sprintf("[Unit]\nDescription=MiniCloud control plane\nAfter=network.target\nStartLimitIntervalSec=0\n[Service]\nExecStart=/usr/local/bin/minicloudd --state-dir %s\nRestart=always\nRestartSec=5s\nKillMode=mixed\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
+		content := fmt.Sprintf("[Unit]\nDescription=MiniCloud control plane\nAfter=network.target\nStartLimitIntervalSec=0\n[Service]\nExecStart=/usr/local/bin/minicloudd --state-dir %s\nRestart=always\nKillMode=mixed\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			return Result{}, err
 		}
