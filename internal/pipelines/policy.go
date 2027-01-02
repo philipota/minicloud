@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -337,9 +338,25 @@ func ValidateCallerWorkflow(raw []byte, approvedRefs []string, tenant, project s
 	}
 	for key := range top {
 		switch key {
-		case "name", "on", "permissions", "jobs":
+		case "name", "on", "permissions", "jobs", "env":
 		default:
 			return nil, fmt.Errorf("clé de workflow non autorisée: %s", key)
+		}
+	}
+	if envNode := top["env"]; envNode != nil {
+		if envNode.Kind != yaml.MappingNode {
+			return nil, errors.New("env de workflow invalide")
+		}
+		for i := 0; i+1 < len(envNode.Content); i += 2 {
+			key := strings.TrimSpace(envNode.Content[i].Value)
+			if key != "MINICLOUD_URL" {
+				return nil, fmt.Errorf("variable d'environnement de workflow non autorisée: %s", key)
+			}
+			value := strings.TrimSpace(envNode.Content[i+1].Value)
+			parsed, err := url.Parse(value)
+			if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+				return nil, errors.New("MINICLOUD_URL invalide")
+			}
 		}
 	}
 	jobs := top["jobs"]

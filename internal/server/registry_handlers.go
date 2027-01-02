@@ -47,6 +47,19 @@ func (s *Server) handleRegistryToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := auth.AuthenticateServicePrincipal(r.Context(), s.deps.Store, clientID, secret)
+	var ciAccess []registry.Access
+	if err != nil {
+		// A CI build exchanges its short-lived CI policy JWT for a scoped
+		// OCI push/pull token through the standard distribution realm.
+		svc, serr := s.registryTokens()
+		if serr == nil {
+			if claims, verr := registry.VerifyToken(svc.Signer, secret, "minicloud-registry", time.Now().UTC()); verr == nil && strings.HasPrefix(claims.Subject, "ci:") {
+				p = auth.Principal{UID: claims.Subject, Kind: "ci"}
+				ciAccess = claims.Access
+				err = nil
+			}
+		}
+	}
 	if err != nil {
 		w.Header().Set("WWW-Authenticate", `Basic realm="minicloud-registry"`)
 		writeErr(w, http.StatusUnauthorized, "invalid_client", "identifiants invalides", nil)
@@ -76,7 +89,7 @@ func (s *Server) handleRegistryToken(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", "tenant introuvable", nil)
 		return
 	}
-	if p.TenantUID != ten.UID {
+	if p.TenantUID != "" && p.TenantUID != ten.UID {
 		writeErr(w, 403, "forbidden", "identité d'un autre tenant", nil)
 		return
 	}
@@ -115,6 +128,22 @@ func (s *Server) handleRegistryToken(w http.ResponseWriter, r *http.Request) {
 			scope := rbac.Scope{Type: domain.ScopeProject, TenantUID: ten.UID, ProjectUID: proj.UID}
 			var allowed []string
 			for _, action := range access.Actions {
+				if ciAccess != nil {
+					grantedByCI := false
+					for _, original := range ciAccess {
+						if original.Type == "repository" && original.Name == access.Name {
+							for _, originalAction := range original.Actions {
+								if originalAction == action || originalAction == "*" {
+									grantedByCI = true
+								}
+							}
+						}
+					}
+					if grantedByCI {
+						allowed = append(allowed, action)
+					}
+					continue
+				}
 				rbacAction := rbac.ActionRegistryPull
 				if action == "push" {
 					rbacAction = rbac.ActionRegistryPush

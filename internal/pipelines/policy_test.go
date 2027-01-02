@@ -234,3 +234,21 @@ func TestAuthorizeReleaseSignsAttestedReleaseAndRejectsNonTag(t *testing.T) {
 func jsonMarshal(v any) ([]byte, error) {
 	return json.Marshal(v)
 }
+
+func TestValidateCallerWorkflowBoundedEnv(t *testing.T) {
+	withEnv := "env:\n  MINICLOUD_URL: https://minicloud.example.test\n" + validCallerWorkflow
+	calls, err := ValidateCallerWorkflow([]byte(withEnv), []string{"v1"}, "acme", "prod")
+	if err != nil || len(calls) != 1 {
+		t.Fatalf("allowed env rejected: calls=%v err=%v", calls, err)
+	}
+	for name, extra := range map[string]string{
+		"secret-key": "env:\n  DEPLOY_SECRET: value\n",
+		"bad-url":    "env:\n  MINICLOUD_URL: javascript:alert(1)\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ValidateCallerWorkflow([]byte(extra+validCallerWorkflow), []string{"v1"}, "acme", "prod"); err == nil {
+				t.Fatalf("workflow env %s accepted", name)
+			}
+		})
+	}
+}

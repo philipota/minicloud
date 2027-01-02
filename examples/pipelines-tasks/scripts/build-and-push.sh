@@ -44,7 +44,19 @@ registry_auth="$(printf '%s' "${auth_json}" | python3 -c 'import json,sys; print
 authdir="$(mktemp -d)"
 chmod 700 "${authdir}"
 authfile="${authdir}/config.json"
-printf '%s' "${registry_auth}" | podman login --authfile "${authfile}" --username oauth --password-stdin "${registry}"
+tls_args=()
+case "${registry}" in
+  127.0.0.1:*|169.254.1.2:*) tls_args=(--tls-verify=false) ;;
+esac
+# Use the short-lived CI registry JWT directly as the OCI basic credential;
+# MiniCloud exchanges it at the standard distribution token realm.
+python3 - "$authfile" "$registry" "$registry_auth" <<'PYAUTH'
+import base64, json, sys
+path, registry, value = sys.argv[1:4]
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump({"auths": {registry: {"auth": base64.b64encode(("ci:" + value).encode()).decode()}}}, handle)
+PYAUTH
+chmod 600 "${authfile}"
 
 build_dir="$(mktemp -d)"
 trap 'rm -rf "${authdir}" "${build_dir}"' EXIT
@@ -54,7 +66,7 @@ if [ "${app_kind}" = "static" ] && [ -f "${template_dir}/Caddyfile" ]; then
   cp "${template_dir}/Caddyfile" "${build_dir}/Caddyfile"
 fi
 podman build --authfile "${authfile}" --build-arg "PORT=${port}" --build-arg "SPA=${SPA:-true}" -f "${build_dir}/Containerfile" -t "${image}:ci-${GITHUB_SHA:-local}" "${build_dir}"
-podman push --authfile "${authfile}" "${image}:ci-${GITHUB_SHA:-local}"
+podman push "${tls_args[@]}" --authfile "${authfile}" "${image}:ci-${GITHUB_SHA:-local}"
 digest_ref="$(podman inspect --format '{{index .RepoDigests 0}}' "${image}:ci-${GITHUB_SHA:-local}")"
 digest="${digest_ref#*@}"
 if [ -z "${digest}" ] || [ "${digest}" = "${digest_ref}" ]; then
