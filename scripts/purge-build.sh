@@ -30,7 +30,9 @@ else
   rm -rf dist
 fi
 
-# Purge les couches/images Podman orphelines de build (jamais les images utilisées).
+# Purge uniquement les images Podman pendantes (aucun tag) ; les images
+# nommées, actives, référencées ou toolchains OCI épinglées ne sont jamais
+# supprimées par la purge de build.
 if command -v podman >/dev/null 2>&1; then
-  podman image prune -f >/dev/null 2>&1 || true
+  podman image prune -f --filter dangling=true >/dev/null 2>&1 || true
 fi

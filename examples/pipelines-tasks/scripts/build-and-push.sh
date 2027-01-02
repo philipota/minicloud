@@ -40,7 +40,7 @@ if [ -z "${assertion}" ]; then
 fi
 
 auth_file="$(mktemp)"
-http_code="$(curl -sS -o "${auth_file}" -w '%{http_code}' -X POST "${minicloud_url%/}/api/v1/tenants/${tenant}/pipelines/ci/authorize"   -H "Authorization: Bearer ${assertion}" -H "Content-Type: application/json"   -d "{\"project\":\"${project}\",\"repository\":\"${GITHUB_REPOSITORY:-}\",\"image\":\"${image}\"}")"
+http_code="$(curl -sS --http1.1 --retry 5 --retry-delay 1 --retry-all-errors -o "${auth_file}" -w '%{http_code}' -X POST "${minicloud_url%/}/api/v1/tenants/${tenant}/pipelines/ci/authorize"   -H "Authorization: Bearer ${assertion}" -H "Content-Type: application/json"   -d "{\"project\":\"${project}\",\"repository\":\"${GITHUB_REPOSITORY:-}\",\"image\":\"${image}\"}")"
 if [ "${http_code}" != "200" ]; then
   echo "autorisation CI refusée (HTTP ${http_code}): $(cat "${auth_file}")" >&2
   rm -f "${auth_file}"
@@ -74,10 +74,9 @@ if [ "${app_kind}" = "static" ] && [ -f "${template_dir}/Caddyfile" ]; then
   cp "${template_dir}/Caddyfile" "${build_dir}/Caddyfile"
 fi
 podman build --network host --authfile "${authfile}" --build-arg "PORT=${port}" --build-arg "SPA=${SPA:-true}" -f "${build_dir}/Containerfile" -t "${image}:ci-${GITHUB_SHA:-local}" "${build_dir}"
-podman push "${tls_args[@]}" --authfile "${authfile}" "${image}:ci-${GITHUB_SHA:-local}"
-digest_ref="$(podman inspect --format '{{index .RepoDigests 0}}' "${image}:ci-${GITHUB_SHA:-local}")"
-digest="${digest_ref#*@}"
-if [ -z "${digest}" ] || [ "${digest}" = "${digest_ref}" ]; then
+podman push "${tls_args[@]}" --authfile "${authfile}" --digestfile "${build_dir}/pushed-digest" "${image}:ci-${GITHUB_SHA:-local}"
+digest="$(tr -d '[:space:]' < "${build_dir}/pushed-digest")"
+if [ -z "${digest}" ]; then
   echo "digest introuvable après push" >&2
   exit 1
 fi

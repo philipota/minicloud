@@ -87,7 +87,10 @@ Avant d'émettre un jeton push court ou de signer une release, MiniCloud vérifi
 le jeton OIDC Forgejo (claims `repository`, `ref`, `sha`, `workflow_ref`,
 `ref_protected`) puis lit le fichier workflow au SHA : seul un appel à une tâche
 standard à un ref approuvé (`settings.pipelines.approvedRefs`, défaut `v1`)
-avec des entrées bornées est acceptée. Un workflow alternatif peuvent
+avec des entrées bornées est acceptée. Comme Forgejo 15/16 émet
+`ref_protected=false` même pour une référence protégée, MiniCloud confirme
+côté serveur via l'API Forgejo qu'une règle de protection tag/branche couvre la
+référence avant d'autoriser le build ou la release. Un workflow alternatif peuvent
 s'exécuter dans Forgejo mais ne peut ni obtenir de jeton push standard ni
 produire de release auto-déployable.
 
@@ -105,6 +108,13 @@ digest via portail, CLI (`resource create/update`), API ou OpenTofu, ou action
 `compute/container-app` et `web/static` partagent :
 
 - `image` épinglée **ou** `release` (mutuellement exclusifs) ;
+- le dépôt public en lecture `minicloud/pipelines-tasks` est l'unique
+  exception à la politique Forgejo privée par défaut ; ses workflows
+  réutilisables récupèrent la bibliothèque via `actions/checkout`, reçoivent
+  `minicloud_url` en entrée bornée et publient l'asset `release.json` attesté ;
+- les images du registre interne reçoivent automatiquement un authfile pull
+  Podman `0600` scopé (jeton échangé via le realm OCI) et l'unité systemd
+  hérite du bundle CA interne pour le pull TLS ;
 - `port`, `command`, `args`, `env`, `workingDir`, `user`, `files`, `vault` +
   `secrets`, `probes` (readiness/liveness/startup), `serviceConnectors`,
   `imagePullSecret` ;
