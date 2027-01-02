@@ -94,3 +94,47 @@ func TestFollowUpDeliveryDocsCoverDriveThemeMeetApiDocsAndMessageBroker(t *testi
 		}
 	}
 }
+
+func TestDeliveryDocsCoverForgejoPipelinesRegistryAndRelease(t *testing.T) {
+	raw, err := os.ReadFile(repoFile("docs", "operations", "delivery.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+	for _, want := range []string{
+		"MiniCloud Container Registry", "MiniCloud Delivery", "pipelines/agent",
+		"pipelines-saas-agents", "minicloud/pipelines-tasks", "PythonBuild@1",
+		"GoBuild@1", "JavaBuild@1", "KotlinBuild@1", "RustBuild@1",
+		"DotNetBuild@1", "NodeBuild@1", "NextBuild@1", "BunBuild@1",
+		"StaticBuild@1", "ContainerBuild@1", "ReleaseAttest@1",
+		"pipelines/ci/authorize", "pipelines/ci/attest", "release.json",
+		"serviceConnectors", "probes", "imagePullSecret", "check-release",
+		"workload-release-sync", "registry-gc", "image-gc",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Fatalf("docs/operations/delivery.md missing %q", want)
+		}
+	}
+	nav, err := os.ReadFile(repoFile("mkdocs.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(nav), "operations/delivery.md") {
+		t.Fatal("mkdocs.yml missing operations/delivery.md nav entry")
+	}
+	example, err := os.ReadFile(repoFile("examples", "webapp-oci", "main.tf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"section = \"registry\"", "section = \"pipelines\"", "spec.release", "serviceConnectors", "probes"} {
+		if want == "spec.release" {
+			if !strings.Contains(string(example), "release = {") {
+				t.Fatal("webapp-oci main.tf missing release block")
+			}
+			continue
+		}
+		if !strings.Contains(string(example), want) {
+			t.Fatalf("examples/webapp-oci/main.tf missing %q", want)
+		}
+	}
+}

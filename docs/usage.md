@@ -478,7 +478,9 @@ provider "minicloud" {
 | `office/eurooffice` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets` (secret JWT injecté via `env = "JWT_SECRET"` ; Euro-Office Document Server 9.3.1) |
 | `messaging/broker`, `messaging/eventbroker` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `users`, `clients`, `addresses`, `queues`, `topics` |
 | `network/vpn` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `server`, `peers` (clés générées exposées via secrets) |
-| `web/static`, `compute/container-app` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `files` (chemins relatifs → contenu), `vault`, `secrets` |
+| `web/static`, `compute/container-app` | `image` épinglée ou `release` (`forge`, `repository`, `asset`, `track`), `port`, `command`, `args`, `env`, `workingDir`, `user`, `probes` (readiness/liveness/startup), `serviceConnectors`, `imagePullSecret`, `version`, `exposure`, `host`, `storageGb`, `tls`, `files` (chemins relatifs → contenu), `vault`, `secrets` |
+| `pipelines/agent` | `git` (référence `dev/git` du projet), `labels`, `capacity`, `description`, `image` optionnelle épinglée ; actions `restart` |
+| plateforme | services `registry` / `pipelines` (`platform service list\|status`), réglages `settings get\|set registry\|pipelines` |
 
 Les références KeyVault (`vault` + `*Secret`) ne contiennent jamais de valeur en
 clair dans les specs ; les valeurs sont résolues côté serveur/provider et la

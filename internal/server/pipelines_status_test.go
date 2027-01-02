@@ -99,4 +99,9 @@ func TestPlatformPipelinesStatusSurfaces(t *testing.T) {
 	if strings.Contains(string(raw), "value-") || strings.Contains(string(raw), "uuid-") {
 		t.Fatalf("runner credentials leaked in status: %s", raw)
 	}
+	// Native registry status exposes effective settings without secrets.
+	st, body, _ = e.do("GET", "/api/v1/platform/services/registry/status", e.readerToken, nil, nil)
+	if st != 200 || body["configured"] != true || body["enabled"] != false {
+		t.Fatalf("registry status=%d body=%v", st, body)
+	}
 }

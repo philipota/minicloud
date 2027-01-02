@@ -697,3 +697,23 @@ func TestContainerAppSidecarsEnvFilesAndCapabilities(t *testing.T) {
 		t.Fatal("unpinned sidecar image accepted")
 	}
 }
+
+func TestWorkloadCatalogExposesCheckReleaseAction(t *testing.T) {
+	cat, _, _, _, _ := setup(t)
+	for _, pair := range [][2]string{{"compute", "container-app"}, {"web", "static"}} {
+		rt, err := cat.Get(pair[0], pair[1])
+		if err != nil {
+			t.Fatalf("catalog missing %s/%s: %v", pair[0], pair[1], err)
+		}
+		found := false
+		for _, action := range rt.Actions {
+			if action == "check-release" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%s/%s actions=%v missing check-release", pair[0], pair[1], rt.Actions)
+		}
+	}
+}

@@ -832,3 +832,31 @@ func runDNSRecords(ctx context.Context, client *APIClient, env *Env, globals Glo
 		return errors.New("sous-commande records inconnue")
 	}
 }
+
+// runPlatformServiceStatus shows the effective platform service status,
+// configuration and delivery agents without exposing secrets.
+func runPlatformServiceStatus(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: platform service status <service>")
+	}
+	serviceID := strings.TrimSpace(args[0])
+	if serviceID == "" {
+		return errors.New("service requis")
+	}
+	path := "/api/v1/platform/services/" + esc(serviceID)
+	if serviceID == "pipelines" || serviceID == "registry" {
+		path += "/status"
+	}
+	var out map[string]any
+	if err := client.Do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return err
+	}
+	rows := [][]string{{
+		serviceID, strField(out, "configured"), strField(out, "available"),
+		strField(out, "running"), strField(out, "enabled"), strField(out, "endpoint"),
+	}}
+	return writeCommandOutput(env, globals, out, &Table{
+		Columns: []string{"SERVICE", "CONFIGURED", "AVAILABLE", "RUNNING", "ENABLED", "ENDPOINT"},
+		Rows:    rows,
+	})
+}

@@ -1,9 +1,11 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/philipota/minicloud/internal/rbac"
+	"github.com/philipota/minicloud/internal/settings"
 	"github.com/philipota/minicloud/internal/sharedservices"
 )
 
@@ -29,4 +31,31 @@ func (s *Server) handlePlatformPipelinesStatus(w http.ResponseWriter, r *http.Re
 		"service": "pipelines", "configured": true, "available": true,
 		"running": status.Running, "agents": status.Agents,
 	})
+}
+
+// handlePlatformRegistryStatus reports the native MiniCloud Container Registry
+// configuration and embedded deployment state without exposing secrets.
+func (s *Server) handlePlatformRegistryStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.sharedAdminPrincipal(w, r, rbac.ActionSettingsRead); !ok {
+		return
+	}
+	out := map[string]any{
+		"service": "registry", "configured": false, "available": false,
+	}
+	if s.deps.Settings != nil {
+		if setting, err := s.deps.Settings.Get(r.Context(), settings.SectionRegistry); err == nil {
+			var cfg map[string]any
+			if json.Unmarshal(setting.Value, &cfg) == nil {
+				out["configured"] = true
+				out["available"] = true
+				out["settings"] = cfg
+				out["enabled"] = cfg["enabled"]
+				out["endpoint"] = cfg["endpoint"]
+				out["publicExposure"] = cfg["publicExposure"]
+				out["retentionKeep"] = cfg["retentionKeep"]
+				out["quotaMb"] = cfg["quotaMb"]
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

@@ -61,6 +61,7 @@ nav:
   - Exploitation:
       - Santé et observabilité: operations/health.md
       - Services partagés: operations/shared-services.md
+      - Livraison continue et registry OCI: operations/delivery.md
       - Credentials de bases de données: operations/database-credentials.md
       - KeyVault, projection de secrets et rotation: operations/secret-projection.md
       - MiniCloud Database Studio: operations/libredb-studio.md

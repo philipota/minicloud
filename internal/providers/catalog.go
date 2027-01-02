@@ -549,7 +549,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			extra: func(r domain.Resource) map[string]any {
 				return map[string]any{"engine": "caddy-static", "docsUrl": "/"}
 			},
-			actions:   []string{"backup", "restore", "restart"},
+			actions:   []string{"backup", "restore", "restart", "check-release"},
 			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
 		},
 		struct {
@@ -695,7 +695,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	caType := catalog.ResourceType{Provider: "compute", Kind: "container-app", Name: "MiniCloud Container App", Versions: []string{"v1"},
 		SpecSchema: serviceSpecSchema("compute", "container-app", nil),
 		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},
-		Actions:    []string{"restart", "backup", "restore", "rotate-secret"},
+		Actions:    []string{"restart", "backup", "restore", "rotate-secret", "check-release"},
 	}
 	if err := registerType(caType); err != nil {
 		return err

@@ -15,7 +15,19 @@
   let customHost = $state("");
   let spec = $state("{}");
   let createdUid = $state("");
+  let gitResource = $state("");
+  let labels = $state("linux,podman,paas");
+  let capacity = $state(1);
+  let imageRef = $state("");
+  let releaseRepo = $state("");
+  let releaseForge = $state("");
+  let releaseAsset = $state("release.json");
+  let serviceConnectors = $state("");
+  let probePath = $state("");
+  let imagePullSecret = $state("");
   const selected = $derived((app.catalog || []).find((rt: any) => rt.provider === provider && rt.kind === type));
+  const isPipelinesAgent = $derived(provider === "pipelines" && type === "agent");
+  const isWorkload = $derived((provider === "compute" && type === "container-app") || (provider === "web" && type === "static"));
   const plans = $derived(selected?.plans || []);
   const groups = $derived((app.allGroups || []).filter((g: any) => g.project === project || g.projectUid === project));
   const typeOptions = $derived((app.catalog || []).map((rt: any) => ({
@@ -48,11 +60,36 @@
     e.preventDefault();
     createdUid = "";
     let effectiveSpec = spec;
-    if (exposure || customHost.trim()) {
+    if (exposure || customHost.trim() || isPipelinesAgent || isWorkload) {
       try {
         const parsed = JSON.parse(spec || "{}");
         if (exposure) parsed.exposure = exposure;
         if (exposure === "public" && customHost.trim()) parsed.host = customHost.trim();
+        if (isPipelinesAgent) {
+          if (gitResource.trim()) parsed.git = gitResource.trim();
+          const parsedLabels = labels.split(",").map((x) => x.trim()).filter(Boolean);
+          if (parsedLabels.length) parsed.labels = parsedLabels;
+          parsed.capacity = Math.max(1, Number(capacity) || 1);
+        }
+        if (isWorkload) {
+          if (imageRef.trim()) parsed.image = imageRef.trim();
+          if (releaseRepo.trim()) {
+            const release = typeof parsed.release === "object" && parsed.release ? parsed.release : {};
+            release.forge = releaseForge.trim() || release.forge || "git";
+            release.repository = releaseRepo.trim();
+            release.asset = releaseAsset.trim() || release.asset || "release.json";
+            parsed.release = release;
+          }
+          if (serviceConnectors.trim()) {
+            try { parsed.serviceConnectors = JSON.parse(serviceConnectors); } catch { parsed.serviceConnectors = serviceConnectors.trim(); }
+          }
+          if (probePath.trim()) {
+            const probes = typeof parsed.probes === "object" && parsed.probes ? parsed.probes : {};
+            probes.path = probePath.trim();
+            parsed.probes = probes;
+          }
+          if (imagePullSecret.trim()) parsed.imagePullSecret = imagePullSecret.trim();
+        }
         effectiveSpec = JSON.stringify(parsed);
       } catch {
         // Laisse actions.createResource signaler le JSON invalide.
@@ -89,6 +126,30 @@
         <p class="muted small">Le domaine doit pointer vers l’ingress MiniCloud et être unique sur la plateforme.</p></div>
     {/if}
   </div>
+  {#if isPipelinesAgent}
+    <div class="panel panel-pad">
+      <p class="eyebrow">MiniCloud Pipelines Agent (PaaS)</p>
+      <div class="grid cols-2">
+        <div class="field"><label for="res-agent-git">Ressource dev/git appariée</label><input id="res-agent-git" class="input mono" bind:value={gitResource} placeholder="git" /><p class="small muted">Un agent PaaS ne peut cibler que le dev/git du projet.</p></div>
+        <div class="field"><label for="res-agent-capacity">Concurrence</label><input id="res-agent-capacity" class="input" type="number" min="1" max="64" bind:value={capacity} /></div>
+        <div class="field"><label for="res-agent-labels">Labels</label><input id="res-agent-labels" class="input mono" bind:value={labels} placeholder="linux,podman,paas" /></div>
+      </div>
+    </div>
+  {/if}
+  {#if isWorkload}
+    <div class="panel panel-pad">
+      <p class="eyebrow">Contrat workload OCI</p>
+      <div class="grid cols-2">
+        <div class="field"><label for="res-workload-image">Image OCI épinglée (ou release)</label><input id="res-workload-image" class="input mono" bind:value={imageRef} placeholder="registry.home.lab/acme/prod/app@sha256:…" /><p class="small muted">Image et release sont mutuellement exclusives ; laisser vide si release est renseignée.</p></div>
+        <div class="field"><label for="res-workload-pull">Secret de pull externe</label><input id="res-workload-pull" class="input mono" bind:value={imagePullSecret} placeholder="registry-pull" /></div>
+        <div class="field"><label for="res-workload-forge">Release · forge</label><input id="res-workload-forge" class="input mono" bind:value={releaseForge} placeholder="git" /></div>
+        <div class="field"><label for="res-workload-repo">Release · dépôt</label><input id="res-workload-repo" class="input mono" bind:value={releaseRepo} placeholder="owner/app" /></div>
+        <div class="field"><label for="res-workload-asset">Release · asset</label><input id="res-workload-asset" class="input mono" bind:value={releaseAsset} placeholder="release.json" /></div>
+        <div class="field"><label for="res-workload-probe">Probe readiness (chemin)</label><input id="res-workload-probe" class="input mono" bind:value={probePath} placeholder="/healthz" /></div>
+      </div>
+      <div class="field"><label for="res-workload-connectors">Service Connectors (JSON)</label><textarea id="res-workload-connectors" class="input mono" style="min-height:80px" bind:value={serviceConnectors} placeholder='[{"name":"db","resource":"orders"}]' spellcheck="false"></textarea></div>
+    </div>
+  {/if}
   {#if !app.projects?.length}<p class="alert">Créez d'abord un projet et un groupe de ressources dans Organisation.</p>{/if}
   <details>
     <summary class="small muted">Options avancées (spec JSON)</summary>
