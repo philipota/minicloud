@@ -81,6 +81,7 @@ type containerAppSpec struct {
 	Sidecars          []containerAppSidecarSpec `json:"sidecars"`
 	ServiceConnectors []serviceConnectorSpec    `json:"serviceConnectors,omitempty"`
 	ImagePullSecret   string                    `json:"imagePullSecret,omitempty"`
+	Release           *workloadReleaseSpec      `json:"release,omitempty"`
 }
 
 var containerAppPlans = []catalog.Plan{
@@ -165,11 +166,13 @@ func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error
 	if err := json.Unmarshal(r.Spec, &spec); err != nil {
 		return spec, fmt.Errorf("spec container-app invalide: %w", err)
 	}
-	if strings.TrimSpace(spec.Image) == "" {
-		return spec, errors.New("image requise pour container-app")
-	}
-	if err := cloudruntime.ValidateImageRef(spec.Image); err != nil {
+	if err := validateWorkloadImageSource(spec.Image, spec.Release); err != nil {
 		return spec, err
+	}
+	if spec.Release == nil {
+		if err := cloudruntime.ValidateImageRef(spec.Image); err != nil {
+			return spec, err
+		}
 	}
 	for _, value := range append(append([]string{}, spec.Command...), spec.Args...) {
 		if strings.ContainsAny(value, "\r\n\x00") {
@@ -262,6 +265,15 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	spec, err := p.parse(r)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
+	}
+	releaseMeta := map[string]any{}
+	if spec.Release != nil {
+		rel, err := resolveWorkloadRelease(ctx, p.st, p.sec, p.stateDir, r, spec.Release)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		spec.Image = rel.ImageRef()
+		releaseMeta = releaseOutputs(rel)
 	}
 	if err := resources.RejectLiteralSecretValues(r.Spec); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
@@ -415,6 +427,13 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		"host": "127.0.0.1", "port": hostPort, "engine": "container-app", "image": spec.Image, "appUrl": "/",
 		"internalHost": ep.InternalHost, "internalPort": ep.InternalPort, "internalUrl": ep.InternalURL,
 	}
+	for k, v := range releaseMeta {
+		outputs[k] = v
+	}
+	if previous, _ := r.Outputs["image"].(string); strings.TrimSpace(previous) != "" && previous != spec.Image {
+		outputs["previousImage"] = previous
+	}
+	outputs["lastHealthyImage"] = spec.Image
 	status := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy", Usage: map[string]float64{"cpuMillicores": float64(plan.CPUMillicores), "memoryMb": float64(plan.MemoryMB), "storageGb": float64(plan.StorageGB)}}
 	return status, outputs, map[string]string{}, nil
 }
@@ -458,6 +477,29 @@ func (p *containerAppProvider) Observe(ctx context.Context, r domain.Resource) (
 
 func (p *containerAppProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	switch strings.ToLower(action) {
+	case "check-release":
+		spec, err := p.parse(r)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		if spec.Release == nil {
+			return domain.ResourceStatus{}, nil, nil, errors.New("check-release requiert spec.release")
+		}
+		rel, err := resolveWorkloadRelease(ctx, p.st, p.sec, p.stateDir, r, spec.Release)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		if current, _ := r.Outputs["image"].(string); current == rel.ImageRef() {
+			outputs := map[string]any{}
+			for k, v := range r.Outputs {
+				outputs[k] = v
+			}
+			for k, v := range releaseOutputs(rel) {
+				outputs[k] = v
+			}
+			return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
+		}
+		return p.Apply(ctx, op, r)
 	case "restart", "rotate-secret":
 		return p.Apply(ctx, op, r)
 	case "backup":

@@ -39,6 +39,7 @@ type simpleCommonSpec struct {
 	Files             json.RawMessage        `json:"files"`
 	ServiceConnectors []serviceConnectorSpec `json:"serviceConnectors,omitempty"`
 	ImagePullSecret   string                 `json:"imagePullSecret,omitempty"`
+	Release           *workloadReleaseSpec   `json:"release,omitempty"`
 }
 
 // secretFileDecl describes a generated secret delivered as a file projection
@@ -352,6 +353,21 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	if common.Version != nil && strings.TrimSpace(*common.Version) == "" {
 		return domain.ResourceStatus{}, nil, nil, errors.New("version ne peut pas être vide")
 	}
+	releaseMeta := map[string]any{}
+	if common.Release != nil {
+		if strings.TrimSpace(common.Image) != "" {
+			return domain.ResourceStatus{}, nil, nil, errors.New("spec.image et spec.release sont mutuellement exclusifs")
+		}
+		if p.typ.Provider != "web" || p.typ.Kind != "static" {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("release non supporté pour %s/%s", p.typ.Provider, p.typ.Kind)
+		}
+		rel, err := resolveWorkloadRelease(ctx, p.st, p.sec, p.stateDir, r, common.Release)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		common.Image = rel.ImageRef()
+		releaseMeta = releaseOutputs(rel)
+	}
 	secretEnv := map[string]string{}
 	// generatedEnv tracks the env-only secrets the provider itself injects
 	// (generated credentials plus prepare() additions). It is validated against
@@ -629,6 +645,13 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	for k, v := range preparedOutputs {
 		outputs[k] = v
 	}
+	for k, v := range releaseMeta {
+		outputs[k] = v
+	}
+	if previous, _ := r.Outputs["lastHealthyImage"].(string); strings.TrimSpace(previous) != "" && previous != image {
+		outputs["previousImage"] = previous
+	}
+	outputs["lastHealthyImage"] = image
 	if p.portOutputFn != nil {
 		for k, v := range p.portOutputFn(r, obs.HostPorts) {
 			outputs[k] = v
@@ -654,6 +677,32 @@ func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r doma
 }
 
 func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	if strings.EqualFold(action, "check-release") {
+		var common simpleCommonSpec
+		if len(r.Spec) > 0 {
+			if err := json.Unmarshal(r.Spec, &common); err != nil {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("spec invalide: %w", err)
+			}
+		}
+		if common.Release == nil {
+			return domain.ResourceStatus{}, nil, nil, errors.New("check-release requiert spec.release")
+		}
+		rel, err := resolveWorkloadRelease(ctx, p.st, p.sec, p.stateDir, r, common.Release)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		if current, _ := r.Outputs["lastHealthyImage"].(string); current == rel.ImageRef() {
+			outputs := map[string]any{}
+			for k, v := range r.Outputs {
+				outputs[k] = v
+			}
+			for k, v := range releaseOutputs(rel) {
+				outputs[k] = v
+			}
+			return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
+		}
+		return p.Apply(ctx, op, r)
+	}
 	switch strings.ToLower(action) {
 	case "restart":
 		return p.Apply(ctx, op, r)

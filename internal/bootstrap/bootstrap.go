@@ -647,6 +647,10 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
+	if err := sched.Register(controller.NewWorkloadReleaseHandler(st, rsvc)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
 	if err := sched.Register(jobs.NewJobHistoryCleanupHandler(st, 30*24*time.Hour)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
@@ -740,6 +744,10 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
 	if err := sched.Register(controller.NewPaasDirectoryHandler(st, rsvc)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	if err := sched.Register(controller.NewWorkloadReleaseHandler(st, rsvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}

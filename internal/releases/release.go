@@ -3,6 +3,7 @@ package releases
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -12,6 +13,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -147,7 +150,57 @@ type ForgejoRelease struct {
 type ForgejoClient struct {
 	BaseURL    string
 	Token      string
+	Username   string
+	Password   string
 	HTTPClient *http.Client
+}
+
+// LoadOrCreateKey loads the control-plane release attestation key (32 bytes),
+// creating it atomically with 0600 permissions when absent.
+func LoadOrCreateKey(path string) ([]byte, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("chemin de clé d'attestation requis")
+	}
+	if raw, err := os.ReadFile(path); err == nil {
+		if len(raw) != 32 {
+			return nil, errors.New("clé d'attestation invalide")
+		}
+		return raw, nil
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".attestation-*.tmp")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return nil, err
+	}
+	if _, err := tmp.Write(key); err != nil {
+		_ = tmp.Close()
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		// Concurrent creation: reuse the winner's key if present.
+		if existing, readErr := os.ReadFile(path); readErr == nil && len(existing) == 32 {
+			return existing, nil
+		}
+		return nil, err
+	}
+	return key, nil
 }
 
 func (c *ForgejoClient) client() *http.Client {
@@ -171,7 +224,9 @@ func (c *ForgejoClient) get(ctx context.Context, rawURL string) ([]byte, error) 
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	if strings.TrimSpace(c.Token) != "" {
+	if strings.TrimSpace(c.Username) != "" {
+		req.SetBasicAuth(strings.TrimSpace(c.Username), c.Password)
+	} else if strings.TrimSpace(c.Token) != "" {
 		req.Header.Set("Authorization", "token "+strings.TrimSpace(c.Token))
 	}
 	resp, err := c.client().Do(req)

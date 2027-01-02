@@ -202,6 +202,16 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 		),
 		"vault":           map[string]any{"type": "string"},
 		"imagePullSecret": map[string]any{"type": "string"},
+		"release": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"forge":      map[string]any{"type": "string", "minLength": 1},
+				"repository": map[string]any{"type": "string", "minLength": 1},
+				"asset":      map[string]any{"type": "string"},
+				"track":      map[string]any{"type": "string", "enum": []any{"stable", ""}},
+			},
+			"required": []string{"forge", "repository"},
+		},
 		"serviceConnectors": map[string]any{
 			"type": "array",
 			"items": map[string]any{

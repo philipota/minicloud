@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -96,5 +98,49 @@ func TestValidateImageNamespaceGrammar(t *testing.T) {
 		if err := ValidateImageNamespace(bad, "acme", "prod"); err == nil {
 			t.Fatalf("invalid namespace accepted: %q", bad)
 		}
+	}
+}
+
+func TestLoadOrCreateAttestationKeyIdempotentAndPermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "attestation.key")
+	key1, err := LoadOrCreateKey(path)
+	if err != nil || len(key1) != 32 {
+		t.Fatalf("key1 len=%d err=%v", len(key1), err)
+	}
+	st, err := os.Stat(path)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("key mode err=%v st=%v", err, st)
+	}
+	key2, err := LoadOrCreateKey(path)
+	if err != nil || string(key1) != string(key2) {
+		t.Fatalf("key not stable err=%v", err)
+	}
+}
+
+func TestForgejoClientBasicAuth(t *testing.T) {
+	key := []byte("k")
+	signed, _ := Sign(key, ReleaseInfo{Version: "1.0.0", Image: "registry.home.lab/acme/prod/app", Tag: "v1.0.0", Digest: "sha256:" + strings.Repeat("c", 64)})
+	raw, _ := json.Marshal(signed)
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != "admin" || pass != "pw" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/api/v1/repos/acme/app/releases" {
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 1, "tag_name": "v1.0.0", "assets": []map[string]any{{"name": "release.json", "browser_download_url": server.URL + "/release.json"}}}})
+			return
+		}
+		if r.URL.Path == "/release.json" {
+			_, _ = w.Write(raw)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	client := &ForgejoClient{BaseURL: server.URL, Username: "admin", Password: "pw", HTTPClient: server.Client()}
+	if _, err := client.Resolve(context.Background(), "acme/app", "release.json", key, "acme", "prod"); err != nil {
+		t.Fatalf("resolve basic auth: %v", err)
 	}
 }
