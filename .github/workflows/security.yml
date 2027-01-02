@@ -43,7 +43,7 @@ jobs:
           source scripts/oci-toolchains.env
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$PWD:/src" -w /src -e HOME=/tmp \
-            "$SEMGREP_IMAGE" scan \
+            "$SEMGREP_IMAGE" semgrep scan \
               --config=p/owasp-top-ten \
               --config=p/secrets \
               --config=p/golang \
