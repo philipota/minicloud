@@ -344,6 +344,11 @@ func (s *Server) ciPolicyContext(w http.ResponseWriter, r *http.Request, project
 		repo = strings.TrimSpace(claims.Repository)
 	}
 	reader := &pipelines.ForgejoRepoReader{BaseURL: baseURL, Username: user, Password: pass, HTTPClient: client}
+	if !claims.RefProtected {
+		if protected, perr := reader.IsRefProtected(r.Context(), claims.Repository, claims.Ref); perr == nil && protected {
+			claims.RefProtected = true
+		}
+	}
 	req := pipelines.PolicyRequest{
 		Tenant: ten.Name, Project: proj.Name, Repository: repo, Image: strings.TrimSpace(image),
 		ApprovedRefs: s.ciApprovedRefs(r.Context()), Reader: reader, Now: time.Now().UTC(),

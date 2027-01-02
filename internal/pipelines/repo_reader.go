@@ -2,11 +2,14 @@ package pipelines
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"path"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -91,4 +94,91 @@ func splitRepository(repository string) (string, string, error) {
 		return "", "", fmt.Errorf("pipelines: dépôt invalide (owner/repo attendu): %q", repository)
 	}
 	return parts[0], parts[1], nil
+}
+
+// IsRefProtected verifies via the Forgejo API that the repository has a tag or
+// branch protection rule matching ref. Forgejo 15/16 emits ref_protected=false
+// in Actions OIDC tokens even when protection is configured, so MiniCloud
+// performs this authoritative server-side check instead of blindly trusting
+// the claim.
+func (r *ForgejoRepoReader) IsRefProtected(ctx context.Context, repository, ref string) (bool, error) {
+	if r == nil {
+		return false, errors.New("pipelines: lecteur Forgejo requis")
+	}
+	owner, name, err := splitRepository(repository)
+	if err != nil {
+		return false, err
+	}
+	ref = strings.TrimSpace(ref)
+	var endpoint, kind, patternKey string
+	switch {
+	case strings.HasPrefix(ref, "refs/tags/"):
+		kind, patternKey = "tag", "name_pattern"
+		endpoint = "/tag_protections"
+	case strings.HasPrefix(ref, "refs/heads/"):
+		kind, patternKey = "branch", "rule_name"
+		endpoint = "/branch_protections"
+	default:
+		return false, errors.New("pipelines: référence protégée non supportée")
+	}
+	base := strings.TrimRight(strings.TrimSpace(r.BaseURL), "/")
+	if base == "" {
+		return false, errors.New("pipelines: URL Forgejo requise")
+	}
+	rawURL := base + "/api/v1/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + endpoint
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(r.Username) != "" {
+		req.SetBasicAuth(strings.TrimSpace(r.Username), r.Password)
+	} else if strings.TrimSpace(r.Token) != "" {
+		req.Header.Set("Authorization", "token "+strings.TrimSpace(r.Token))
+	}
+	resp, err := r.client().Do(req)
+	if err != nil {
+		return false, errors.New("pipelines: lecture protection Forgejo impossible")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return false, fmt.Errorf("pipelines: protection Forgejo HTTP %d", resp.StatusCode)
+	}
+	var rules []map[string]any
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rules); err != nil {
+		return false, errors.New("pipelines: réponse protection Forgejo invalide")
+	}
+	target := ref
+	switch kind {
+	case "tag":
+		target = strings.TrimPrefix(ref, "refs/tags/")
+	case "branch":
+		target = strings.TrimPrefix(ref, "refs/heads/")
+	}
+	for _, rule := range rules {
+		pattern, _ := rule[patternKey].(string)
+		if pattern == "" {
+			pattern, _ = rule["branch_name"].(string)
+		}
+		if pattern != "" && matchProtectionPattern(pattern, target) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func matchProtectionPattern(pattern, name string) bool {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		return false
+	}
+	if ok, err := path.Match(pattern, name); err == nil && ok {
+		return true
+	}
+	if len(pattern) <= 256 && !strings.ContainsAny(pattern, "\r\n\x00") {
+		if re, err := regexp.Compile("^(?:" + pattern + ")$"); err == nil && re.MatchString(name) {
+			return true
+		}
+	}
+	return false
 }
