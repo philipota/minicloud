@@ -34,20 +34,23 @@ Le graphe de code Graphify est maintenu dans `graphify-out/` ; voir
 ## 2. Boucle de développement
 
 ```bash
-(cd portal && npm ci && npm run check && npm run build)
-go build -o /tmp/minicloudctl ./cmd/minicloudctl
-go test ./...
-go vet ./...
-(cd provider-opentofu && go test ./... && go vet ./...)
-./scripts/ci_local.sh
+make portal-install portal-check portal-build
+make build
+make test
+make vet
+make provider-test
+make ci
 ```
+
+Toutes les toolchains sont exécutées depuis des images OCI épinglées via
+Podman (`scripts/oci-toolchains.env`).
 
 Pour un serveur local sans root :
 
 ```bash
 /tmp/minicloudctl system bootstrap \
   --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
-go run ./cmd/minicloudd --state-dir /tmp/minicloud-dev
+/tmp/minicloudd --state-dir /tmp/minicloud-dev
 ```
 
 Le bootstrap imprime un `setupToken` unique ; échangez-le via
@@ -93,8 +96,8 @@ et ne doivent jamais exécuter un shell arbitraire fourni en HCL.
 
 ## 5. Tests et qualité
 
-- `go test ./...` et `go vet ./...` à la racine.
-- `(cd provider-opentofu && go test ./... && go vet ./...)`.
+- `make test` et `make vet` (image OCI Go).
+- `make provider-test` (image OCI Go).
 - Portail : `npm run check`, `npm run build` et tests disponibles.
 - Exemples Python/Go/TypeScript : vérifier l'exécution ou la compilation.
 - CI locale : `./scripts/ci_local.sh` ; hooks `prek` via `make hooks`.

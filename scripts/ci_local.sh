@@ -1,64 +1,108 @@
 #!/usr/bin/env bash
 # CI locale MiniCloud (produit Go + portail SvelteKit + provider OpenTofu).
+# Toutes les toolchains sont exécutées depuis des images OCI épinglées.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# Build-only toolchains run from pinned OCI images; never depend on host
-# Node/npm installations.
-PORTAL_NODE_IMAGE="${PORTAL_NODE_IMAGE:-docker.io/library/node:22-bookworm@sha256:43ec2f95b8038531965a53e6f0ac513eaf732ca2e94684e3f68f8720884201a7}"
+# shellcheck source=scripts/oci-toolchains.env
+source "$ROOT/scripts/oci-toolchains.env"
 
+ENGINE="${CONTAINER_ENGINE:-podman}"
 if [ ! -f go.mod ]; then
   echo "ERREUR: go.mod absent à la racine du dépôt MiniCloud" >&2
   exit 1
 fi
+if ! command -v "$ENGINE" >/dev/null 2>&1; then
+  echo "ERREUR: $ENGINE requis pour exécuter les toolchains OCI" >&2
+  exit 1
+fi
+
+if [ "$ENGINE" = "podman" ]; then
+  USER_FLAGS=(--userns=keep-id --user "$(id -u):$(id -g)")
+  LABEL_RW=":Z"
+  LABEL_RO=":ro,Z"
+else
+  USER_FLAGS=(--user "$(id -u):$(id -g)")
+  LABEL_RW=""
+  LABEL_RO=":ro"
+fi
+GO_CACHE_ROOT="${GO_CACHE_ROOT:-$HOME/.cache/minicloud}"
+mkdir -p "$GO_CACHE_ROOT/go-mod" "$GO_CACHE_ROOT/go-build" "$GO_CACHE_ROOT/test-bin" dist/bin
+./scripts/test-podman-stub.sh "$GO_CACHE_ROOT/test-bin"
+
+container() { "$ENGINE" run --rm "${USER_FLAGS[@]}" "$@"; }
+
+go_container() {
+  local workdir="$1"
+  shift
+  container --network host \
+    -v "$ROOT:/work$LABEL_RW" \
+    -v "$GO_CACHE_ROOT/go-mod:/gomodcache$LABEL_RW" \
+    -v "$GO_CACHE_ROOT/go-build:/gocache$LABEL_RW" \
+    -v "$GO_CACHE_ROOT/test-bin:/opt/testbin$LABEL_RO" \
+    -w "$workdir" -e HOME=/tmp -e GOMODCACHE=/gomodcache -e GOCACHE=/gocache \
+    -e PATH=/opt/testbin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    "$GO_IMAGE" "$@"
+}
+
+portal_container() {
+  container --network host \
+    -v "$ROOT:/work$LABEL_RW" -w /work/portal \
+    -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -e CI=1 \
+    "$NODE_IMAGE" "$@"
+}
+
+python_container() {
+  local workdir="$1"
+  shift
+  container --network host \
+    -v "$ROOT:/work$LABEL_RW" -w "$workdir" -e HOME=/tmp \
+    "$PYTHON_IMAGE" "$@"
+}
 
 echo "== syntaxe shell =="
-bash -n scripts/scan-secrets.sh scripts/ci_local.sh
+bash -n scripts/scan-secrets.sh scripts/ci_local.sh scripts/run-prek.sh scripts/test-podman-stub.sh
 
-if command -v shellcheck >/dev/null 2>&1; then
-  echo "== shellcheck (erreurs uniquement) =="
-  shellcheck --severity=error scripts/scan-secrets.sh scripts/ci_local.sh
-else
-  echo "shellcheck absent : ignoré localement"
-fi
+echo "== shellcheck (image OCI) =="
+container -v "$ROOT:/mnt$LABEL_RO" -w /mnt \
+  "$SHELLCHECK_IMAGE" --severity=error scripts/scan-secrets.sh scripts/ci_local.sh scripts/run-prek.sh scripts/test-podman-stub.sh
 
 echo "== scan anti-secrets =="
 ./scripts/scan-secrets.sh .
 
-echo "== tests et vet Go (MiniCloud) =="
-go test ./internal/integration -run 'Conformance|AdminSurface'
-go test ./...
-go vet ./...
-
-echo "== tests et vet Go (provider OpenTofu) =="
-(cd provider-opentofu && go test ./... && go vet ./...)
+echo "== documentation (image OCI MkDocs Material) =="
+container -v "$ROOT:/work$LABEL_RW" -w /work -e HOME=/tmp \
+  "$MKDOCS_IMAGE" build --strict >/dev/null
 
 echo "== portail SvelteKit (image OCI Node épinglée) =="
-if ! command -v podman >/dev/null 2>&1; then
-  echo "ERREUR: podman requis pour exécuter le portail via l'image OCI Node" >&2
+portal_container sh -c 'npm ci --no-audit --no-fund >/dev/null && npm run check && npm run build && npm test' >/tmp/minicloud-portal-ci.log 2>&1 || {
+  tail -80 /tmp/minicloud-portal-ci.log
   exit 1
-fi
-podman run --rm --userns=keep-id --user "$(id -u):$(id -g)" --network host \
-  -v "$ROOT:/work:Z" -w /work/portal -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -e CI=1 \
-  "$PORTAL_NODE_IMAGE" sh -c 'npm ci --no-audit --no-fund >/dev/null && npm run check && npm run build && npm test' 
+}
+tail -8 /tmp/minicloud-portal-ci.log
 
-echo "== hooks prek (pre-commit) =="
-if command -v prek >/dev/null 2>&1; then
-  prek run --all-files --stage pre-commit
-else
-  echo "prek absent : hooks ignorés localement"
-fi
+echo "== tests et vet Go (image OCI Go) =="
+go_container /work go test ./internal/integration -run 'Conformance|AdminSurface'
+go_container /work go test ./...
+go_container /work go vet ./...
 
-echo "== exemple OpenTofu (format si tofu disponible) =="
-if command -v tofu >/dev/null 2>&1; then
-  for example_dir in examples/homelab/bootstrap examples/homelab/platform; do
-    if [ -d "$example_dir" ]; then
-      (cd "$example_dir" && tofu fmt -check -diff)
-    fi
-  done
-else
-  echo "tofu absent : format exemple ignoré localement"
-fi
+echo "== test E2E MSAL Python (images OCI Go + Python) =="
+go_container /work sh -c 'CGO_ENABLED=0 go test -c -o /work/dist/bin/server.test ./internal/server'
+python_container /work/internal/server sh -c 'python3 -m pip install --quiet --disable-pip-version-check -r /work/requirements-msal.txt && MINICLOUD_REQUIRE_MSAL=1 MINICLOUD_TEST_PYTHON=python3 /work/dist/bin/server.test -test.run TestMSALPythonManagedIdentityEndToEnd'
+
+echo "== tests et vet Go (provider OpenTofu, image OCI Go) =="
+go_container /work/provider-opentofu sh -c 'go test ./... && go vet ./...'
+
+echo "== hooks prek (images OCI prek + Go) =="
+./scripts/run-prek.sh run --all-files --stage pre-commit
+
+echo "== exemple OpenTofu (image OCI OpenTofu) =="
+for example_dir in examples/homelab/bootstrap examples/homelab/platform; do
+  if [ -d "$example_dir" ]; then
+    container -v "$ROOT:/work$LABEL_RW" -w /work -e HOME=/tmp \
+      "$OPENTOFU_IMAGE" -chdir="$example_dir" fmt -check -diff
+  fi
+done
 
 echo "CI locale: OK"

@@ -5,14 +5,14 @@ Merci de contribuer ! Le projet est distribué sous licence MIT (voir
 
 ## Prérequis de développement
 
-- Go **1.27.5** ou compatible 1.27+ ;
-- Podman pour exécuter les toolchains de build depuis des images OCI épinglées
-  (Node 22 bookworm pour le portail, `mkdocs-material` 9 pour la documentation) :
-  aucun Node/npm/Python local n'est requis ; les digests sont déclarés dans le
-  `Makefile` et `scripts/ci_local.sh` ;
-- Linux avec `systemd` et `podman` pour les tests/essais du runtime local ;
-- `tofu` OpenTofu optionnel pour valider `examples/homelab/` et certains tests
-  d'acceptance.
+- Podman et `make`/bash : **toutes** les toolchains de build, test, documentation
+  et validation sont exécutées depuis des images OCI épinglées dans
+  `scripts/oci-toolchains.env` (Go 1.27.5, Node 22, Python 3.12,
+  OpenTofu 1.13.14, MkDocs Material 9, ShellCheck 0.10.0, prek 0.6.2) ;
+  aucun Go/Node/npm/Python/MkDocs/OpenTofu/prek local n'est requis ;
+- Linux avec `systemd` et `podman` pour le runtime local et les tests/essais ;
+- le provider OpenTofu et `examples/homelab/` sont testés/validés dans les
+  images OCI Go et OpenTofu.
 
 ## Mise en route
 
@@ -23,23 +23,23 @@ cd minicloud
 # Portail embarqué (image OCI Node épinglée via Podman)
 make portal-install portal-check portal-build
 
-# CLI / serveur
-go build -o /tmp/minicloudctl ./cmd/minicloudctl
-go test ./...
-go vet ./...
+# CLI / serveur (image OCI Go)
+make build
+make test
+make vet
 
-# Provider OpenTofu (module séparé)
-(cd provider-opentofu && go test ./... && go vet ./...)
+# Provider OpenTofu (image OCI Go)
+make provider-test
 
-# CI locale complète (recommandée avant toute PR)
-./scripts/ci_local.sh
+# CI locale complète (recommandée avant toute PR, toutes toolchains OCI)
+make ci
 ```
 
 Hooks locaux optionnels avec `prek` :
 
 ```bash
 make hooks
-prek run --all-files --stage pre-commit
+make prek-run
 ```
 
 Le pre-push et la CI exécutent `scripts/ci_local.sh` et le scan anti-secrets.

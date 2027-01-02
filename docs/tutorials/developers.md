@@ -9,10 +9,10 @@ et [le parcours développeur](../roles/developers.md).
 
 Prérequis :
 
-- Go 1.27.5+ ;
-- Podman pour exécuter les toolchains Node/mkdocs depuis des images OCI
-  épinglées (aucun Node/npm/Python local requis) ;
-- Python 3.10+ optionnel pour la sonde MSAL ;
+- Podman (et `make`/bash) pour exécuter **toutes** les toolchains depuis des
+  images OCI épinglées (`scripts/oci-toolchains.env` : Go, Node, Python,
+  OpenTofu, MkDocs Material, ShellCheck, prek) ;
+- aucun Go/Node/npm/Python/MkDocs/OpenTofu/prek local requis ;
 - `podman`/`systemd` pour les tests runtime locaux ;
 - `tofu` optionnel pour l'exemple OpenTofu.
 
@@ -20,16 +20,16 @@ Prérequis :
 git clone https://github.com/philipota/minicloud.git
 cd minicloud
 
-# Portail SvelteKit embarqué (nécessaire pour que go:embed compile)
+# Portail SvelteKit embarqué (image OCI Node, nécessaire pour go:embed)
 make portal-install portal-check portal-build
 
-# CLI et tests
-go build -o /tmp/minicloudctl ./cmd/minicloudctl
-go test ./...
-go vet ./...
+# CLI et tests (images OCI Go)
+make build
+make test
+make vet
 
-# Provider OpenTofu
-(cd provider-opentofu && go test ./... && go vet ./...)
+# Provider OpenTofu (image OCI Go)
+make provider-test
 ```
 
 Optionnel : installer les hooks locaux et le site de documentation.
@@ -38,6 +38,7 @@ Optionnel : installer les hooks locaux et le site de documentation.
 make hooks
 make docs-serve       # http://127.0.0.1:8000 via l'image OCI mkdocs-material
 make docs-build       # build strict via l'image OCI mkdocs-material
+make ci               # CI complète (Go, Python/MSAL, Node, OpenTofu, prek, ShellCheck en OCI)
 ```
 
 ## 2. Lancer un MiniCloud local
@@ -47,6 +48,8 @@ make docs-build       # build strict via l'image OCI mkdocs-material
 ```bash
 /tmp/minicloudctl system bootstrap \
   --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
+# puis, après make build
+/tmp/minicloudd --state-dir /tmp/minicloud-dev
 ```
 
 Le terminal affiche un `setupToken`. Dans un autre terminal :
@@ -160,12 +163,9 @@ typées (`argv` validé) et jamais par du shell fourni en HCL.
 ## 7. Provider OpenTofu
 
 ```bash
-cd provider-opentofu
-go test ./... && go vet ./...
-# Acceptance réelle si tofu est installé
-tofu version
-cd ../examples/homelab/bootstrap
-tofu fmt -check -diff && tofu validate
+make provider-test      # image OCI Go
+make example-format     # image OCI OpenTofu
+make example-validate   # image OCI OpenTofu
 ```
 
 Le provider utilise `host` (`local`/`ssh`) pour découvrir les credentials
@@ -187,7 +187,7 @@ Trivy). Le site de documentation est construit et publié par le workflow
 Avant d'ouvrir une PR :
 
 - [ ] tests Go et provider passent ;
-- [ ] `npm run check && npm run build` passe si le portail est modifié ;
+- [ ] `make portal-check portal-build portal-test` passe si le portail est modifié ;
 - [ ] aucun secret/clé/state dans le diff ;
 - [ ] documentation et exemples mis à jour ;
 - [ ] commit clair, PR avec résumé et validations exécutées.
@@ -195,10 +195,8 @@ Avant d'ouvrir une PR :
 ## 9. Construire le site de documentation
 
 ```bash
-python3 -m pip install -r requirements-docs.txt
-mkdocs build --strict
-# Prévisualiser localement
-mkdocs serve
+make docs-build          # build strict via image OCI MkDocs Material
+make docs-serve          # prévisualisation locale via la même image
 ```
 
 Le workflow `.github/workflows/pages.yml` déploie le site sur GitHub Pages à

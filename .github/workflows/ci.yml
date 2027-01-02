@@ -17,34 +17,11 @@ concurrency:
 jobs:
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+    env:
+      # Toutes les toolchains sont exécutées depuis les images OCI épinglées.
+      CONTAINER_ENGINE: docker
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: "1.27.5"
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            provider-opentofu/go.sum
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: portal/package-lock.json
-      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
-        with:
-          install-only: true
-          prek-version: "0.6.2"
-      - name: Installer MSAL Python (test E2E réel du sidecar MSI)
-        run: python3 -m pip install --quiet 'msal>=1.29,<2' requests
-      - name: Installer les dépendances de documentation
-        run: python3 -m pip install --quiet -r requirements-docs.txt
-      - name: Construire la documentation (strict)
-        run: mkdocs build --strict
-      - name: Hooks prek (tous les fichiers)
-        run: prek run --all-files --stage pre-commit
-      - name: CI (script partagé avec la CI locale Fedora)
-        env:
-          MINICLOUD_REQUIRE_MSAL: "1"
+      - name: CI locale complète (toolchains OCI épinglées)
         run: bash scripts/ci_local.sh
