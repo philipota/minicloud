@@ -1,17 +1,17 @@
 # Graph Report - security-plan  (2027-01-02)
 
 ## Corpus Check
-- 1485 files · ~2,022,832 words
+- 1485 files · ~2,022,837 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 31 file(s) not represented in the graph (top: .Containerfile 12, (none) 10, .example 4)
 
 ## Summary
-- 36704 nodes · 125414 edges · 1005 communities (613 shown, 392 thin omitted)
+- 36704 nodes · 125413 edges · 1005 communities (613 shown, 392 thin omitted)
 - Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 24007 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `42508ab1`
+- Built from commit: `9e6d7c66`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -3459,7 +3459,7 @@ Cohesion: 0.50
 Nodes (4): semgrep, name, runs-on, timeout-minutes
 
 ## Knowledge Gaps
-- **11 isolated node(s):** `HOME`, `XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `TMPDIR` (+6 more)
+- **11 isolated node(s):** `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0`, `Microsoft.NET.Sdk`, `dev.minicloud:minicloud-api-client-example` (+6 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 5304 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **392 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -3467,16 +3467,16 @@ Nodes (4): semgrep, name, runs-on, timeout-minutes
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Procédure de mise à jour` connect `Chaîne d'approvisionnement des images OCI` to `Server`, `.get`?**
-  _High betweenness centrality (0.141) - this node is a cross-community bridge._
-- **What connects `HOME`, `XDG_RUNTIME_DIR`, `XDG_DATA_HOME` to the rest of the system?**
+  _High betweenness centrality (0.157) - this node is a cross-community bridge._
+- **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
   _11 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `net/http.ResponseWriter` be split into smaller, more focused modules?**
   _Cohesion score 0.052220838522208386 - nodes in this community are weakly interconnected._
 - **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.141) - this node is a cross-community bridge._
+  _High betweenness centrality (0.157) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03939393939393939 - nodes in this community are weakly interconnected._
 - **Why does `TestCorvusLiveIntegration()` connect `Server` to `Service`, `testing.T`, `go_pkg_context`, `newTestBackend`, `newTestSecretService`, `Manager`, `Chaîne d'approvisionnement des images OCI`, `desiredFromStore`?**
-  _High betweenness centrality (0.141) - this node is a cross-community bridge._
+  _High betweenness centrality (0.157) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03896103896103896 - nodes in this community are weakly interconnected._
