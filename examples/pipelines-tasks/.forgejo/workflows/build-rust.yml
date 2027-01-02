@@ -1,4 +1,5 @@
 name: MiniCloud RustBuild@1
+enable-openid-connect: true
 on:
   workflow_call:
     inputs:

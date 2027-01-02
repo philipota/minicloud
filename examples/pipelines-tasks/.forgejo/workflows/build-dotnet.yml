@@ -1,4 +1,5 @@
 name: MiniCloud DotNetBuild@1
+enable-openid-connect: true
 on:
   workflow_call:
     inputs:
