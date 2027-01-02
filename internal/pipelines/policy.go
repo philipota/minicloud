@@ -383,9 +383,14 @@ func ValidateCallerWorkflow(raw []byte, approvedRefs []string, tenant, project s
 		}
 		for key := range fields {
 			switch key {
-			case "name", "uses", "with", "permissions":
+			case "name", "uses", "with", "permissions", "enable-openid-connect":
 			default:
 				return nil, fmt.Errorf("job %s: clé non autorisée: %s", jobName, key)
+			}
+		}
+		if oidc := fields["enable-openid-connect"]; oidc != nil {
+			if oidc.Kind != yaml.ScalarNode || strings.TrimSpace(oidc.Value) != "true" {
+				return nil, fmt.Errorf("job %s: enable-openid-connect doit être true", jobName)
 			}
 		}
 		usesNode := fields["uses"]

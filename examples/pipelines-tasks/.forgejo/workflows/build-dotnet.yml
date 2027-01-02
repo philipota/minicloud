@@ -24,6 +24,7 @@ on:
 jobs:
   build:
     runs-on: linux
+    enable-openid-connect: true
     env:
       MINICLOUD_URL: ${{ inputs.minicloud_url }}
     permissions:

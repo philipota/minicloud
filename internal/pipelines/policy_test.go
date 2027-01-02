@@ -263,3 +263,14 @@ func TestValidateCallerWorkflowMinicloudURLInput(t *testing.T) {
 		t.Fatal("invalid minicloud_url accepted")
 	}
 }
+
+func TestValidateCallerWorkflowRequiresOIDCBooleanWhenPresent(t *testing.T) {
+	withOIDC := strings.Replace(validCallerWorkflow, "  build:\n", "  build:\n    enable-openid-connect: true\n", 1)
+	if _, err := ValidateCallerWorkflow([]byte(withOIDC), []string{"v1"}, "acme", "prod"); err != nil {
+		t.Fatalf("valid OIDC workflow rejected: %v", err)
+	}
+	bad := strings.Replace(validCallerWorkflow, "  build:\n", "  build:\n    enable-openid-connect: false\n", 1)
+	if _, err := ValidateCallerWorkflow([]byte(bad), []string{"v1"}, "acme", "prod"); err == nil {
+		t.Fatal("disabled OIDC accepted")
+	}
+}
