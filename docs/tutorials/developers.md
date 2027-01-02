@@ -10,7 +10,7 @@ et [le parcours développeur](../roles/developers.md).
 Prérequis :
 
 - Podman (et `make`/bash) pour exécuter **toutes** les toolchains depuis des
-  images OCI épinglées (`scripts/oci-toolchains.env` : Go, Node, Python,
+  images OCI épinglées (`scripts/oci-toolchains.env` : Go, Node, Bun, Python,
   OpenTofu, MkDocs Material, ShellCheck, prek) ;
 - aucun Go/Node/npm/Python/MkDocs/OpenTofu/prek local requis ;
 - `podman`/`systemd` pour les tests runtime locaux ;

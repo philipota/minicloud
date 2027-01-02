@@ -251,7 +251,7 @@ make ci
 graphify update .
 ```
 
-Toutes ces toolchains (Go, Node, Python, OpenTofu, MkDocs, ShellCheck, prek)
+Toutes ces toolchains (Go, Node, Bun, Python, OpenTofu, MkDocs, ShellCheck, prek)
 sont exécutées via les images OCI épinglées de `scripts/oci-toolchains.env`.
 La CI GitHub (`.github/workflows/ci.yml`) exécute les mêmes images OCI via
 `scripts/ci_local.sh`. Le pipeline de sécurité

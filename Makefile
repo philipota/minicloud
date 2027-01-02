@@ -14,11 +14,12 @@ TEST_PODMAN_STUB = ./scripts/test-podman-stub.sh "$(CACHE_ROOT)/test-bin"
 GO_CONTAINER = mkdir -p "$(CACHE_ROOT)/go-mod" "$(CACHE_ROOT)/go-build" && $(TEST_PODMAN_STUB) && $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) --network host -v "$(CURDIR):/work:Z" $(GO_CACHE_FLAGS) -v "$(CACHE_ROOT)/test-bin:/opt/testbin:ro,Z" -w /work $(GO_ENV) $(GO_IMAGE)
 GO_PROVIDER_CONTAINER = mkdir -p "$(CACHE_ROOT)/go-mod" "$(CACHE_ROOT)/go-build" && $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) --network host -v "$(CURDIR):/work:Z" $(GO_CACHE_FLAGS) -w /work/provider-opentofu $(GO_ENV) $(GO_IMAGE)
 PORTAL_CONTAINER = $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) --network host -v "$(CURDIR):/work:Z" -w /work/portal -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -e CI=1 $(NODE_IMAGE)
+BUN_CONTAINER = $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) -v "$(CURDIR):/work:Z" -w /work -e HOME=/tmp $(BUN_IMAGE)
 DOCS_CONTAINER = $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) -v "$(CURDIR):/work:Z" -w /work -e HOME=/tmp $(MKDOCS_IMAGE)
 OPENTOFU_CONTAINER = $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) -v "$(CURDIR):/work:Z" -w /work -e HOME=/tmp $(OPENTOFU_IMAGE)
 SHELLCHECK_CONTAINER = $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) -v "$(CURDIR):/mnt:ro,Z" -w /mnt $(SHELLCHECK_IMAGE)
 
-.PHONY: help build test vet provider-test portal-install portal-check portal-build portal-test docs-build docs-serve release-build ci scan hooks prek-run graphify-update example-format example-validate
+.PHONY: help build test vet provider-test portal-install portal-check portal-build portal-test bun-smoke docs-build docs-serve release-build ci scan hooks prek-run graphify-update example-format example-validate
 
 help:
 	@echo "MiniCloud — commandes (toolchains OCI épinglées via Podman) :"
@@ -30,6 +31,7 @@ help:
 	@echo "  make portal-check     vérifie les types Svelte/TypeScript (image Node OCI)"
 	@echo "  make portal-build     construit le portail embarqué (image Node OCI)"
 	@echo "  make portal-test      exécute les tests portail (image Node OCI)"
+	@echo "  make bun-smoke        vérifie le toolchain Bun/Elysia (image Bun OCI)"
 	@echo "  make docs-build       construit le site MkDocs strict (image Material OCI)"
 	@echo "  make docs-serve       sert le site MkDocs en local (image Material OCI)"
 	@echo "  make release-build    construit une archive release (image Go OCI)"
@@ -68,6 +70,9 @@ portal-build:
 
 portal-test:
 	$(PORTAL_CONTAINER) npm test
+
+bun-smoke:
+	$(BUN_CONTAINER) sh -c 'bun --version && bun build /work/examples/pipelines-tasks/helpers/node/minicloud.mjs --target=bun --outfile=/tmp/minicloud-bun-helper.mjs && test -s /tmp/minicloud-bun-helper.mjs' 
 
 docs-build:
 	$(DOCS_CONTAINER) build --strict

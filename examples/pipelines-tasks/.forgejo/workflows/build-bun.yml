@@ -10,7 +10,7 @@ on:
         description: Standardized bun_version input
         required: false
         type: string
-        default: "1.2"
+        default: "1.5"
       port:
         description: Standardized port input
         required: false

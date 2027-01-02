@@ -71,6 +71,10 @@ container -v "$ROOT:/mnt$LABEL_RO" -w /mnt \
 echo "== scan anti-secrets =="
 ./scripts/scan-secrets.sh .
 
+echo "== toolchain Bun/Elysia (image OCI Bun épinglée) =="
+container -v "$ROOT:/work$LABEL_RW" -w /work -e HOME=/tmp \
+  "$BUN_IMAGE" sh -c 'bun --version && bun build /work/examples/pipelines-tasks/helpers/node/minicloud.mjs --target=bun --outfile=/tmp/minicloud-bun-helper.mjs && test -s /tmp/minicloud-bun-helper.mjs'
+
 echo "== documentation (image OCI MkDocs Material) =="
 container -v "$ROOT:/work$LABEL_RW" -w /work -e HOME=/tmp \
   "$MKDOCS_IMAGE" build --strict >/dev/null

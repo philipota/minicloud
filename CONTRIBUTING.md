@@ -7,7 +7,7 @@ Merci de contribuer ! Le projet est distribué sous licence MIT (voir
 
 - Podman et `make`/bash : **toutes** les toolchains de build, test, documentation
   et validation sont exécutées depuis des images OCI épinglées dans
-  `scripts/oci-toolchains.env` (Go 1.27.5, Node 22, Python 3.12,
+  `scripts/oci-toolchains.env` (Go 1.27.5, Node 22, Bun 1.5, Python 3.12,
   OpenTofu 1.13.14, MkDocs Material 9, ShellCheck 0.10.0, prek 0.6.2) ;
   aucun Go/Node/npm/Python/MkDocs/OpenTofu/prek local n'est requis ;
 - Linux avec `systemd` et `podman` pour le runtime local et les tests/essais ;
