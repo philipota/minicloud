@@ -153,6 +153,7 @@ const (
 	inputPort    inputKind = "port"
 	inputBool    inputKind = "bool"
 	inputPath    inputKind = "path"
+	inputURL     inputKind = "url"
 	inputModule  inputKind = "module"
 	inputTag     inputKind = "tag"
 	inputEnum    inputKind = "enum"
@@ -165,8 +166,9 @@ type inputSpec struct {
 
 func commonInputs() map[string]inputSpec {
 	return map[string]inputSpec{
-		"image": {kind: inputImage},
-		"port":  {kind: inputPort},
+		"image":         {kind: inputImage},
+		"port":          {kind: inputPort},
+		"minicloud_url": {kind: inputURL},
 	}
 }
 
@@ -262,6 +264,11 @@ func validateWorkflowInput(kind inputKind, allowed []string, value any, tenant, 
 	case inputPath:
 		if raw == "" || strings.HasPrefix(raw, "/") || strings.Contains(raw, "..") || strings.ContainsAny(raw, " \t\\") {
 			return "", errors.New("chemin relatif invalide")
+		}
+	case inputURL:
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return "", errors.New("URL invalide")
 		}
 	case inputModule:
 		if raw == "" || len(raw) > 256 || !moduleRE.MatchString(raw) {

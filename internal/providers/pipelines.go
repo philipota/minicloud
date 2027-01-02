@@ -151,7 +151,7 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 			refs["runnerToken"] = ref
 		}
 	}
-	instanceURL, loopback := agentForgejoURL(p.stateDir, git.Outputs)
+	instanceURL, loopback := agentForgejoURL(p.stateDir, git, git.Outputs)
 	cfg := pipelines.AgentConfig{
 		InstanceURL: instanceURL, UUID: runnerUUID, Token: runnerToken,
 		Name: r.Name, Labels: spec.Labels, Capacity: spec.Capacity,
@@ -241,7 +241,18 @@ func (p *pipelinesAgentProvider) ActionWithParams(ctx context.Context, op domain
 	return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour pipelines/agent: %s", action)
 }
 
-func agentForgejoURL(stateDir string, outputs map[string]any) (string, bool) {
+func agentForgejoURL(stateDir string, git *domain.Resource, outputs map[string]any) (string, bool) {
+	// Prefer the public Forgejo URL when the git resource is exposed: its
+	// certificate is trusted by the runner and by job containers, so source
+	// checkouts and task action checkouts verify TLS without custom CA setup.
+	var spec struct {
+		Host string `json:"host"`
+	}
+	if git != nil && len(git.Spec) > 0 && json.Unmarshal(git.Spec, &spec) == nil {
+		if host := strings.TrimSpace(spec.Host); host != "" && host != "127.0.0.1" && !strings.ContainsAny(host, " \t\r\n/") {
+			return "https://" + host, false
+		}
+	}
 	host, _ := outputs["host"].(string)
 	port := sqlPort(outputs["port"])
 	if port > 0 && (strings.TrimSpace(host) == "" || strings.TrimSpace(host) == "127.0.0.1") {

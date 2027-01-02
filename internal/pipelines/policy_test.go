@@ -252,3 +252,14 @@ func TestValidateCallerWorkflowBoundedEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateCallerWorkflowMinicloudURLInput(t *testing.T) {
+	withURL := strings.Replace(validCallerWorkflow, "    with:\n", "    with:\n      minicloud_url: https://minicloud.example.test\n", 1)
+	if _, err := ValidateCallerWorkflow([]byte(withURL), []string{"v1"}, "acme", "prod"); err != nil {
+		t.Fatalf("valid minicloud_url rejected: %v", err)
+	}
+	bad := strings.Replace(validCallerWorkflow, "    with:\n", "    with:\n      minicloud_url: file:///etc/passwd\n", 1)
+	if _, err := ValidateCallerWorkflow([]byte(bad), []string{"v1"}, "acme", "prod"); err == nil {
+		t.Fatal("invalid minicloud_url accepted")
+	}
+}

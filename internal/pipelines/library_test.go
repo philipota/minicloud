@@ -44,7 +44,8 @@ func TestPipelinesTasksLibraryLayoutAndContract(t *testing.T) {
 		for _, want := range []string{
 			"workflow_call:", "image:", "required: true", "runs-on:", "id-token: write",
 			"actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-			"actions/release-attest@v1", task,
+			"repository: minicloud/pipelines-tasks",
+			"./.minicloud-tasks/actions/release-attest", task,
 		} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("workflow %s missing %q", wf, want)

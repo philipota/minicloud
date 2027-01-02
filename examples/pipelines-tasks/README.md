@@ -44,6 +44,7 @@ jobs:
   build:
     uses: minicloud/pipelines-tasks/.forgejo/workflows/build-nextjs.yml@v1
     with:
+      minicloud_url: https://minicloud.example.test
       image: registry.home.lab/acme/prod/web
       node_version: "22"
 ```

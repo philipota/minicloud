@@ -208,7 +208,7 @@ func (c AgentConfig) RenderYAML() (string, error) {
 	b.WriteString("  network: host\n")
 	b.WriteString("  privileged: false\n")
 	b.WriteString("  valid_volumes: []\n")
-	b.WriteString("  force_pull: true\n")
+	b.WriteString("  force_pull: false\n")
 	if strings.TrimSpace(c.WorkDirParent) != "" {
 		b.WriteString("host:\n")
 		b.WriteString(fmt.Sprintf("  workdir_parent: %s\n", strings.TrimSpace(c.WorkDirParent)))

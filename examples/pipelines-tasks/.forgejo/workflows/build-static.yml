@@ -2,6 +2,11 @@ name: MiniCloud StaticBuild@1
 on:
   workflow_call:
     inputs:
+      minicloud_url:
+        description: MiniCloud API base URL
+        required: false
+        type: string
+        default: ""
       image:
         description: OCI image in registry/tenant/project/app namespace
         required: true
@@ -24,15 +29,25 @@ on:
 jobs:
   build:
     runs-on: linux
+    env:
+      MINICLOUD_URL: ${{ inputs.minicloud_url }}
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout Pipelines tasks
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: minicloud/pipelines-tasks
+          ref: v1
+          path: .minicloud-tasks
+          token: ${{ github.token }}
+          persist-credentials: false
       - name: StaticBuild@1
         id: build
-        uses: https://git.homelab.ar-philipot.fr/minicloud/pipelines-tasks/actions/static-build@v1
+        uses: ./.minicloud-tasks/actions/static-build
         with:
           image: ${{ inputs.image }}
           node_version: ${{ inputs.node_version }}
@@ -40,7 +55,7 @@ jobs:
           port: ${{ inputs.port }}
       - name: ReleaseAttest@1
         id: attest
-        uses: https://git.homelab.ar-philipot.fr/minicloud/pipelines-tasks/actions/release-attest@v1
+        uses: ./.minicloud-tasks/actions/release-attest
         with:
           image: ${{ steps.build.outputs.image }}
           digest: ${{ steps.build.outputs.digest }}

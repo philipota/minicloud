@@ -60,7 +60,7 @@ func TestAgentConfigRenderYAML(t *testing.T) {
 	for _, want := range []string{
 		"capacity: 2", "- linux", "- podman", "- paas", "url: https://git.home.lab",
 		"uuid: uuid-1", "token: " + testAgentValue, "docker_host: unix:///run/podman/podman.sock",
-		"privileged: false", "valid_volumes: []", "force_pull: true",
+		"privileged: false", "valid_volumes: []", "force_pull: false",
 	} {
 		if !strings.Contains(raw, want) {
 			t.Fatalf("config missing %q:\n%s", want, raw)
