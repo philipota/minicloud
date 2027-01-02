@@ -24,6 +24,7 @@ import (
 	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/rbac"
+	"github.com/philipota/minicloud/internal/registry"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -183,6 +184,8 @@ type Server struct {
 	// Broker console-account adapter when wired outside the HTTP server
 	// (bootstrap/controller) or with a narrow test fake.
 	brokerSecrets BrokerSecretStore
+
+	registryTokenSvc *registry.TokenService
 }
 type ctxKey string
 
@@ -569,6 +572,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPIYAML)
 	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/registry/token", s.handleRegistryToken)
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/registry/token", s.handleRegistryToken)
 	s.mux.HandleFunc("POST /api/v1/auth/token/revoke", s.handleAuthTokenRevoke)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
 	s.mux.HandleFunc("GET /api/v1/me", s.auth(s.handleMe))
