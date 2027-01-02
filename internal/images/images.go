@@ -19,11 +19,14 @@ const (
 	Drawio3309                  = "docker.io/jgraph/drawio:33.0.9@sha256:cd0eb69925067802fb74735e7730a6d5044f5d6c0405901061981c8617d51626"
 	Forgejo13                   = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
 	ForgejoRunner13             = "data.forgejo.org/forgejo/runner:13@sha256:dfed1649a5ab391f3d62089314e463937f4fb8075f29b1f4bd1d2ca73186ad65"
-	WGEasy15                    = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
-	LibreDBStudio250            = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
-	Caddy210Alpine              = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
-	Registry3                   = "docker.io/library/registry:3@sha256:95c869e56b878d8b286aaac5ae39772c9ce0bb4fbfff740ab105ed4e3495f78e"
-	CorvusGateway1122           = "ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550"
+	// PipelinesAgent is the local OCI image recipe from images/pipelines-agent:
+	// Forgejo Runner plus rootless nested Podman/fuse-overlayfs.
+	PipelinesAgent    = "localhost/minicloud/pipelines-agent:13@sha256:28acbe1a51283ac74362041fc805e6df366b8bd8246545606ec20048cfe82d3b"
+	WGEasy15          = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
+	LibreDBStudio250  = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
+	Caddy210Alpine    = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
+	Registry3         = "docker.io/library/registry:3@sha256:95c869e56b878d8b286aaac5ae39772c9ce0bb4fbfff740ab105ed4e3495f78e"
+	CorvusGateway1122 = "ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550"
 	// Jitsi Meet components used by the embedded MiniCloud Meet backend.
 	JitsiWeb     = "docker.io/jitsi/web:web-1.0.9300-1@sha256:55da49bca20725a6d28e370d3b0fca7cb13845760ae439d5d1644ef6cfa31323"
 	JitsiProsody = "docker.io/jitsi/prosody:prosody-13.0.6@sha256:8a136ac93d037239241dfc9862403be326d34362557d6ccd3656bd59f9a58b28"

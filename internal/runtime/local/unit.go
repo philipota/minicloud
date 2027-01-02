@@ -412,6 +412,9 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if cfg.Spec.NoNewPrivileges {
 		args = append(args, "--security-opt", "no-new-privileges:true")
 	}
+	for _, opt := range cfg.Spec.SecurityOpts {
+		args = append(args, "--security-opt", strings.TrimSpace(opt))
+	}
 	for _, mount := range cfg.Spec.Tmpfs {
 		args = append(args, "--tmpfs", mount)
 	}

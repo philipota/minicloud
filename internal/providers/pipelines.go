@@ -49,7 +49,7 @@ func (s pipelinesAgentSpec) normalized() pipelinesAgentSpec {
 		s.Capacity = 1
 	}
 	if strings.TrimSpace(s.Image) == "" {
-		s.Image = images.ForgejoRunner13
+		s.Image = images.PipelinesAgent
 	}
 	return s
 }
@@ -173,10 +173,17 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 		Image: spec.Image, Args: []string{"daemon", "--config", "/etc/runner/config.yaml"},
 		Files:                  []cloudruntime.FileMount{{Path: "/etc/runner/config.yaml", Content: configRaw, Mode: 0o600}},
 		Volumes:                []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
+		User:                   "0:0",
 		Devices:                []string{"/dev/fuse"},
+		Capabilities:           []string{"SETUID", "SETGID", "SYS_ADMIN", "CHOWN", "DAC_OVERRIDE", "NET_RAW", "NET_ADMIN", "SETPCAP"},
+		SecurityOpts:           []string{"label=disable"},
 		DisableIdentitySidecar: true,
 		NoNewPrivileges:        true,
-		CPUMillicores:          plan.CPUMillicores, MemoryMB: plan.MemoryMB,
+		Env: map[string]string{
+			"HOME": "/data", "XDG_RUNTIME_DIR": "/data/run",
+			"XDG_DATA_HOME": "/data/.local/share", "XDG_CONFIG_HOME": "/data/.config", "TMPDIR": "/data/tmp",
+		},
+		CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB,
 	}
 	obs, err := p.rt.Ensure(ctx, svcSpec)
 	if err != nil {

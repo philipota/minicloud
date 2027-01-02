@@ -74,6 +74,13 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	if strings.TrimSpace(spec.VolumeOwner) != "" && !volumeOwnerRE.MatchString(strings.TrimSpace(spec.VolumeOwner)) {
 		return fmt.Errorf("propriétaire de volume invalide: %q", spec.VolumeOwner)
 	}
+	for _, opt := range spec.SecurityOpts {
+		switch strings.TrimSpace(opt) {
+		case "label=disable", "seccomp=unconfined":
+		default:
+			return fmt.Errorf("option de sécurité non autorisée: %q", opt)
+		}
+	}
 	for _, mount := range spec.Tmpfs {
 		if len(mount) > 256 || !tmpfsRE.MatchString(mount) || strings.Contains(mount, "..") {
 			return fmt.Errorf("tmpfs invalide: %q", mount)

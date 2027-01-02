@@ -335,3 +335,17 @@ func TestValidateServiceSpecDevicesAllowlist(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateServiceSpecSecurityOptsAllowlist(t *testing.T) {
+	base := ServiceSpec{ResourceUID: "uid-1", Name: "agent", Image: "localhost/minicloud/pipelines-agent:13@sha256:" + strings.Repeat("a", 64)}
+	base.SecurityOpts = []string{"label=disable", "seccomp=unconfined"}
+	if err := ValidateServiceSpec(base); err != nil {
+		t.Fatalf("allowlisted security opts rejected: %v", err)
+	}
+	for _, bad := range []string{"privileged", "label=type:spc_t", "seccomp=unconfined,foo"} {
+		base.SecurityOpts = []string{bad}
+		if err := ValidateServiceSpec(base); err == nil {
+			t.Fatalf("unallowlisted security opt accepted: %q", bad)
+		}
+	}
+}

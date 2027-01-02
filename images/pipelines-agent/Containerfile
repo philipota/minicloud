@@ -10,7 +10,7 @@ RUN apk add --no-cache podman conmon crun fuse-overlayfs passt slirp4netns shado
  && printf 'runner:100000:65536\n' >> /etc/subgid \
  && mkdir -p /etc/containers /run/podman /data/containers/storage /data/run /data/tmp \
  && printf '[storage]\ndriver = "overlay"\nrunroot = "/data/run/containers"\ngraphroot = "/data/containers/storage"\n[storage.options.overlay]\nmount_program = "/usr/bin/fuse-overlayfs"\n' > /etc/containers/storage.conf \
- && printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' > /etc/containers/containers.conf \
+ && printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n[containers]\ncgroups = "disabled"\n[network]\ndefault_network = "host"\n' > /etc/containers/containers.conf \
  && chown -R runner:runner /run/podman /data
 
 COPY images/pipelines-agent/entrypoint.sh /usr/local/bin/minicloud-runner-entrypoint

@@ -274,17 +274,24 @@ func (m *PlatformManager) agentSpec(agent saasAgentState, configRaw string, capa
 		ServiceType: "platform",
 		Service:     "pipelines",
 		Instance:    agent.Name,
-		Image:       images.ForgejoRunner13,
+		Image:       images.PipelinesAgent,
+		User:        "0:0",
 		Args:        []string{"daemon", "--config", "/etc/runner/config.yaml"},
 		Files:       []cloudruntime.FileMount{{Path: "/etc/runner/config.yaml", Content: configRaw, Mode: 0o600}},
 		Volumes:     []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
 		// Rootless nested Podman requires the minimal /dev/fuse allowlist,
 		// never privileged mode, and never a host Podman socket/state dir.
 		Devices:                []string{"/dev/fuse"},
+		Capabilities:           []string{"SETUID", "SETGID", "SYS_ADMIN", "CHOWN", "DAC_OVERRIDE", "NET_RAW", "NET_ADMIN", "SETPCAP"},
+		SecurityOpts:           []string{"label=disable"},
 		DisableIdentitySidecar: true,
 		NoNewPrivileges:        true,
-		CPUMillicores:          500,
-		MemoryMB:               512,
+		Env: map[string]string{
+			"HOME": "/data", "XDG_RUNTIME_DIR": "/data/run",
+			"XDG_DATA_HOME": "/data/.local/share", "XDG_CONFIG_HOME": "/data/.config", "TMPDIR": "/data/tmp",
+		},
+		CPUMillicores: 500,
+		MemoryMB:      512,
 	}
 }
 

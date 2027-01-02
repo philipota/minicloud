@@ -151,7 +151,7 @@ func TestPipelinesSaaSUsesGitBridgeAndReusesRegistrations(t *testing.T) {
 		t.Fatalf("specs=%d", len(rt.specs))
 	}
 	for _, spec := range rt.specs {
-		if spec.Image != images.ForgejoRunner13 || !spec.DisableIdentitySidecar || !spec.NoNewPrivileges {
+		if spec.Image != images.PipelinesAgent || !spec.DisableIdentitySidecar || !spec.NoNewPrivileges {
 			t.Fatalf("spec=%+v", spec)
 		}
 		if len(spec.Devices) != 1 || spec.Devices[0] != "/dev/fuse" {

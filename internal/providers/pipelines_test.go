@@ -66,7 +66,7 @@ func TestPipelinesAgentApplyReusesRunnerAndDeprovisionRegistersDelete(t *testing
 		t.Fatalf("posts=%d outputs=%v refs=%v", posts.Load(), outputs, refs)
 	}
 	last := rt.specs[len(rt.specs)-1]
-	if last.Image != images.ForgejoRunner13 || !last.DisableIdentitySidecar || len(last.Args) != 3 {
+	if last.Image != images.PipelinesAgent || !last.DisableIdentitySidecar || len(last.Args) != 3 {
 		t.Fatalf("runtime spec=%+v", last)
 	}
 	var cfg string

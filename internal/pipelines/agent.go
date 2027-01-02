@@ -187,6 +187,7 @@ func (c AgentConfig) RenderYAML() (string, error) {
 	b.WriteString(fmt.Sprintf("      fetch_interval: %s\n", c.FetchInterval))
 	b.WriteString("container:\n")
 	b.WriteString(fmt.Sprintf("  docker_host: %s\n", strings.TrimSpace(c.DockerHost)))
+	b.WriteString("  network: host\n")
 	b.WriteString("  privileged: false\n")
 	b.WriteString("  valid_volumes: []\n")
 	b.WriteString("  force_pull: true\n")

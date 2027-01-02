@@ -158,7 +158,10 @@ type ServiceSpec struct {
 	ImagePullAuth string `json:"-"`
 	// Devices is a strict allowlist (currently /dev/fuse) for workloads that
 	// need nested rootless Podman.
-	Devices                []string       `json:"devices,omitempty"`
+	Devices []string `json:"devices,omitempty"`
+	// SecurityOpts is a strict allowlist of namespaced runtime security options.
+	// Currently only "label=disable" and "seccomp=unconfined" are accepted.
+	SecurityOpts           []string       `json:"securityOpts,omitempty"`
 	Ports                  []Port         `json:"ports,omitempty"`
 	Volumes                []Volume       `json:"volumes,omitempty"`
 	Sidecars               []Sidecar      `json:"sidecars,omitempty"`
