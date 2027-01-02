@@ -414,7 +414,7 @@ func (p *gitProvider) reconcileGitPrivacy(ctx context.Context, r domain.Resource
 	if p.apiBase != nil {
 		base = p.apiBase(r, outputs)
 	}
-	client, err := newForgejoPrivacyClient(base, username, password, providerHTTPClient(p.stateDir, 15*time.Second))
+	client, err := newForgejoPrivacyClient(base, username, password, providerForgejoHTTPClient(p.stateDir, outputs, 15*time.Second))
 	if err != nil {
 		return nil, err
 	}

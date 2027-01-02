@@ -1,17 +1,17 @@
 # Graph Report - security-plan  (2027-01-02)
 
 ## Corpus Check
-- 1488 files · ~2,025,826 words
+- 1488 files · ~2,025,842 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 31 file(s) not represented in the graph (top: .Containerfile 12, (none) 10, .example 4)
 
 ## Summary
-- 36877 nodes · 125642 edges · 1046 communities (655 shown, 391 thin omitted)
-- Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 24023 edges (avg confidence: 0.85)
+- 36877 nodes · 125645 edges · 1048 communities (657 shown, 391 thin omitted)
+- Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 24024 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `33a4174c`
+- Built from commit: `94e0a35d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -996,6 +996,8 @@
 - 90392
 - PathItemServers
 - client_credentials.go
+- .prepare
+- .reconcileBuckets
 - FederatedIdentityCredential
 - clientToSvg
 - Secret
@@ -1042,7 +1044,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (1046 total, 391 thin omitted)
+## Communities (1048 total, 391 thin omitted)
 
 ### Community 0 - "net/http.ResponseWriter"
 Cohesion: 0.05
@@ -1156,8 +1158,8 @@ Cohesion: 0.03
 Nodes (112): And(), Ciphertext(), CiphertextGT(), CiphertextGTE(), CiphertextIn(), CiphertextLT(), CiphertextLTE(), CiphertextNEQ() (+104 more)
 
 ### Community 25 - "providers/messaging.go"
-Cohesion: 0.03
-Nodes (49): oidcFlowClaims, resourcePublicSpec, specHasRelease(), projExtractDatabases(), projExtractSpecDatabases(), projStringFromAny(), projStringsFromAny(), revealVaultNamedSecret() (+41 more)
+Cohesion: 0.04
+Nodes (42): oidcFlowClaims, resourcePublicSpec, specHasRelease(), projExtractDatabases(), projExtractSpecDatabases(), projStringFromAny(), projStringsFromAny(), revealVaultNamedSecret() (+34 more)
 
 ### Community 26 - ".handleMessaging"
 Cohesion: 0.10
@@ -1464,8 +1466,8 @@ Cohesion: 0.04
 Nodes (87): And(), Ciphertext(), CiphertextEQ(), CiphertextGT(), CiphertextGTE(), CiphertextIn(), CiphertextLT(), CiphertextLTE() (+79 more)
 
 ### Community 123 - "postgresAdmin"
-Cohesion: 0.03
-Nodes (55): fakeEnsureCall, fakeLifecycleAdmin, fakeRevokeCall, readOnlyDatabaseProvider, redactSQLCredentialError(), TestSQLProviderCredentialDatabaseAdminRedactsPasswordsFromErrors(), dbStudioOutputInt(), dbStudioOutputString() (+47 more)
+Cohesion: 0.04
+Nodes (34): fakeEnsureCall, fakeLifecycleAdmin, fakeRevokeCall, readOnlyDatabaseProvider, redactSQLCredentialError(), TestSQLProviderCredentialDatabaseAdminRedactsPasswordsFromErrors(), applyPostgresReadOnlyGrants(), isPostgresReadOnlyEngine() (+26 more)
 
 ### Community 124 - "configcrypt.go"
 Cohesion: 0.11
@@ -1509,7 +1511,7 @@ Nodes (3): ResourceIdentityAssignmentGroupBy, ResourceIdentityAssignmentQuery, R
 
 ### Community 136 - "simpleProvider"
 Cohesion: 0.05
-Nodes (44): Global Constraints, MiniCloud Declarative Service Contracts Implementation Plan, Review Focus, Task 1: Complete catalog schemas and enable strict spec validation, Task 2: Internal runtime Exec and artifact operations, Task 3: Image/version overrides and KeyVault secret references for managed services, Task 4: Declarative Forgejo admin and OIDC configuration, Task 5: Declarative SQL databases/users/grants (+36 more)
+Nodes (48): Global Constraints, MiniCloud Declarative Service Contracts Implementation Plan, Review Focus, Task 1: Complete catalog schemas and enable strict spec validation, Task 2: Internal runtime Exec and artifact operations, Task 3: Image/version overrides and KeyVault secret references for managed services, Task 4: Declarative Forgejo admin and OIDC configuration, Task 5: Declarative SQL databases/users/grants (+40 more)
 
 ### Community 137 - "directoryblock/where.go"
 Cohesion: 0.06
@@ -1604,8 +1606,8 @@ Cohesion: 0.09
 Nodes (3): ManagedIdentityGroupBy, ManagedIdentityQuery, ManagedIdentitySelect
 
 ### Community 171 - ".reconcileSQL"
-Cohesion: 0.09
-Nodes (30): Task 3: Provision read-only database users through SQL providers, normalizeCredentialMode(), retryTransient(), startNativeTLSReload(), validateStaticCredentialMode(), TestMessagingAndStorageRejectLeaseCredentialMode(), copyOutputs(), agentForgejoURL() (+22 more)
+Cohesion: 0.12
+Nodes (24): Task 3: Provision read-only database users through SQL providers, normalizeCredentialMode(), startNativeTLSReload(), agentForgejoURL(), isPermanentSQLAuthError(), newMySQLAdmin(), newPostgresAdmin(), openSQLAdmin() (+16 more)
 
 ### Community 172 - "RoleAssignmentQuery"
 Cohesion: 0.09
@@ -1721,7 +1723,7 @@ Nodes (32): CacheAuthRequest, CacheCredential, CacheEngine, CacheTokenGateway, C
 
 ### Community 210 - ".Apply"
 Cohesion: 0.07
-Nodes (34): ensureDBStudioSecret(), adminUserOf(), configureSyncInRuntime(), copyDriveMetadata(), driveConfigHash(), driveDesired(), driveNameOf(), drivePublicURL() (+26 more)
+Nodes (33): providerForgejoHTTPClient(), adminUserOf(), copyDriveMetadata(), driveConfigHash(), driveDesired(), driveNameOf(), TestDriveProviderRejectsInvalidEditors(), normalizeDriveEditorURL() (+25 more)
 
 ### Community 212 - "GroupMemberQuery"
 Cohesion: 0.09
@@ -1980,8 +1982,8 @@ Cohesion: 0.14
 Nodes (7): OAuthAppRoleClient, oauthapproleOption, NewOAuthAppRoleClient(), newOAuthAppRoleMutation(), withOAuthAppRole(), withOAuthAppRoleID(), ID()
 
 ### Community 311 - ".Apply"
-Cohesion: 0.09
-Nodes (19): Task 7: Declarative Drive, Messaging, VPN and Web/Container App files, stringSliceFromAny(), openVPNAdmin(), preserveVPNMetadata(), vpnConfigHash(), vpnPeerHashes(), vpnPeerKeyRefName(), vpnServerHash() (+11 more)
+Cohesion: 0.08
+Nodes (23): Task 7: Declarative Drive, Messaging, VPN and Web/Container App files, storeGeneratedSecret(), addArtemisUser(), artemisConsoleSSOPage(), buildArtemisAddressesXML(), configureArtemisRuntime(), xmlEscape(), TestArtemisConsoleURLRequiresConsoleHost() (+15 more)
 
 ### Community 312 - "ControlKeyMutation"
 Cohesion: 0.03
@@ -2725,7 +2727,7 @@ Nodes (9): AppRoleMapping, ByClientID(), ByCreatedAt(), ByGroupName(), ByID(), B
 
 ### Community 565 - "Resource"
 Cohesion: 0.04
-Nodes (38): bootstrapBrokerProvider, testProvider, DatabaseAdmin, fakeLifecycleProvider, Operation, Resource, ResourceStatus, convergenceCredentialProvider (+30 more)
+Nodes (34): bootstrapBrokerProvider, testProvider, DatabaseAdmin, fakeLifecycleProvider, Operation, Resource, ResourceStatus, convergenceCredentialProvider (+26 more)
 
 ### Community 567 - "SecretClient"
 Cohesion: 0.16
@@ -3016,8 +3018,8 @@ Cohesion: 0.11
 Nodes (18): 5.1 Données, cache et stockage, 5.2 Applications, messagerie, réseau et sécurité, 5. Tous les services disponibles dans le catalogue, MiniCloud Cache Valkey (`cache/valkey`), MiniCloud Container App (`compute/container-app`), MiniCloud DNS (`network/dns-zone`), MiniCloud Drive (`storage/drive`), MiniCloud Euro-Office Document Server (`office/eurooffice`) (+10 more)
 
 ### Community 654 - "Provider"
-Cohesion: 0.19
-Nodes (14): TestKeyVaultOutputsPublicAPIAndPortalURLs(), doProviderAction(), TestProviderGenericResourceSpecObjectValidation(), BrokerBackend, DNSBackend, DriveBackend, GitBackend, NotifyBackend (+6 more)
+Cohesion: 0.23
+Nodes (12): TestProviderGenericResourceSpecObjectValidation(), BrokerBackend, DNSBackend, DriveBackend, GitBackend, NotifyBackend, ObjectStoreBackend, SQLBackend (+4 more)
 
 ### Community 655 - "GotifyAdapter"
 Cohesion: 0.24
@@ -3645,7 +3647,7 @@ Nodes (4): ScopeEQ(), TenantUIDEQ(), keyVaultMigrationConflictFromEnt(), KeyVaul
 
 ### Community 1012 - "encoding/json.RawMessage"
 Cohesion: 0.05
-Nodes (53): Digest-Only Images and Illustrated SVG Diagrams Implementation Plan, Global Constraints, Review Focus, Task 1: Strict SHA-256 image pinning, Task 2: Illustrated SVG diagrams, ensureProjectionIdentity(), providerHTTPClient(), providerPublicURL() (+45 more)
+Nodes (55): Digest-Only Images and Illustrated SVG Diagrams Implementation Plan, Global Constraints, Review Focus, Task 1: Strict SHA-256 image pinning, Task 2: Illustrated SVG diagrams, ensureProjectionIdentity(), providerHTTPClient(), providerPublicURL() (+47 more)
 
 ### Community 1013 - "steps"
 Cohesion: 0.50
@@ -3658,6 +3660,14 @@ Nodes (3): enable-openid-connect, jobs, name
 ### Community 1026 - "client_credentials.go"
 Cohesion: 0.60
 Nodes (4): CredentialLease, DatabaseCredentialIssued, SharedServiceAccess, SharedServiceAccessItem
+
+### Community 1027 - ".prepare"
+Cohesion: 0.11
+Nodes (18): providerInternalDomain(), dbStudioOutputInt(), dbStudioOutputString(), dbStudioPostgresURL(), dbStudioPublicBase(), dbStudioResolveStudioURL(), dbStudioStorageSchema(), dbStudioTenantIdentifier() (+10 more)
+
+### Community 1028 - ".reconcileBuckets"
+Cohesion: 0.17
+Nodes (13): retryTransient(), validateStaticCredentialMode(), TestMessagingAndStorageRejectLeaseCredentialMode(), stringSet(), parseBucketVersioning(), parseS3Spec(), preserveS3OutputMetadata(), bucketAdminFactory (+5 more)
 
 ### Community 1030 - "clientToSvg"
 Cohesion: 0.40
@@ -3684,16 +3694,16 @@ Nodes (4): buildCloudProjects(), cloudFlow, cloudProjects, resourceZone()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Procédure de mise à jour` connect `Chaîne d'approvisionnement des images OCI` to `Server`, `.get`?**
-  _High betweenness centrality (0.105) - this node is a cross-community bridge._
+  _High betweenness centrality (0.136) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
   _11 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `net/http.ResponseWriter` be split into smaller, more focused modules?**
   _Cohesion score 0.047263899856687434 - nodes in this community are weakly interconnected._
-- **Why does `TestCorvusLiveIntegration()` connect `Server` to `Service`, `testing.T`, `desiredFromStore`, `newTestBackend`, `newTestSecretService`, `Manager`, `Chaîne d'approvisionnement des images OCI`, `go_pkg_context`?**
-  _High betweenness centrality (0.105) - this node is a cross-community bridge._
+- **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
+  _High betweenness centrality (0.136) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03791208791208791 - nodes in this community are weakly interconnected._
-- **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.105) - this node is a cross-community bridge._
+- **Why does `TestCorvusLiveIntegration()` connect `Server` to `Service`, `testing.T`, `desiredFromStore`, `newTestBackend`, `newTestSecretService`, `Manager`, `Chaîne d'approvisionnement des images OCI`, `go_pkg_context`?**
+  _High betweenness centrality (0.136) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.037662589788390606 - nodes in this community are weakly interconnected._

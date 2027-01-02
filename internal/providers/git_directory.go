@@ -25,12 +25,15 @@ type forgejoDirectoryClient struct {
 	client  *http.Client
 }
 
-func newForgejoDirectoryClient(baseURL, user, pass string) (*forgejoDirectoryClient, error) {
+func newForgejoDirectoryClient(baseURL, user, pass string, client *http.Client) (*forgejoDirectoryClient, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
 		return nil, errors.New("forgejo directory: URL API requise")
 	}
-	return &forgejoDirectoryClient{baseURL: baseURL, user: user, pass: pass, client: &http.Client{Timeout: 15 * time.Second}}, nil
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	return &forgejoDirectoryClient{baseURL: baseURL, user: user, pass: pass, client: client}, nil
 }
 
 func (c *forgejoDirectoryClient) do(ctx context.Context, method, path string, body any) (int, error) {
@@ -258,7 +261,7 @@ func (p *gitProvider) SyncDirectory(ctx context.Context, r domain.Resource, desi
 	if p.apiBase != nil {
 		base = p.apiBase(r, r.Outputs)
 	}
-	client, err := newForgejoDirectoryClient(base, spec.Admin.Username, adminPass)
+	client, err := newForgejoDirectoryClient(base, spec.Admin.Username, adminPass, providerForgejoHTTPClient(p.stateDir, r.Outputs, 15*time.Second))
 	if err != nil {
 		return directorysync.ApplyResult{}, err
 	}
