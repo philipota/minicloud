@@ -7,6 +7,7 @@ export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-/data/.config}"
 export TMPDIR="${TMPDIR:-/data/tmp}"
 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$TMPDIR" /run/podman
 chmod 700 "$XDG_RUNTIME_DIR"
+rm -f /run/podman/podman.sock
 
 # Nested rootless Podman: prefer the configured overlay/fuse-overlayfs storage
 # and fall back to vfs when the host kernel does not support it.

@@ -151,10 +151,12 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 			refs["runnerToken"] = ref
 		}
 	}
+	instanceURL, loopback := agentForgejoURL(p.stateDir, git.Outputs)
 	cfg := pipelines.AgentConfig{
-		InstanceURL: gitResourceBaseURL(p.stateDir, git.Outputs), UUID: runnerUUID, Token: runnerToken,
+		InstanceURL: instanceURL, UUID: runnerUUID, Token: runnerToken,
 		Name: r.Name, Labels: spec.Labels, Capacity: spec.Capacity,
 		DockerHost: "unix:///run/podman/podman.sock", WorkDirParent: "/data",
+		Insecure: loopback,
 	}
 	configRaw, err := cfg.RenderYAML()
 	if err != nil {
@@ -174,6 +176,7 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 		Files:                  []cloudruntime.FileMount{{Path: "/etc/runner/config.yaml", Content: configRaw, Mode: 0o600}},
 		Volumes:                []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
 		User:                   "0:0",
+		HostLoopback:           loopback,
 		Devices:                []string{"/dev/fuse"},
 		Capabilities:           []string{"SETUID", "SETGID", "SYS_ADMIN", "CHOWN", "DAC_OVERRIDE", "NET_RAW", "NET_ADMIN", "SETPCAP"},
 		SecurityOpts:           []string{"label=disable"},
@@ -236,4 +239,13 @@ func (p *pipelinesAgentProvider) ActionWithParams(ctx context.Context, op domain
 		return p.Apply(ctx, op, r)
 	}
 	return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour pipelines/agent: %s", action)
+}
+
+func agentForgejoURL(stateDir string, outputs map[string]any) (string, bool) {
+	host, _ := outputs["host"].(string)
+	port := sqlPort(outputs["port"])
+	if port > 0 && (strings.TrimSpace(host) == "" || strings.TrimSpace(host) == "127.0.0.1") {
+		return fmt.Sprintf("https://169.254.1.2:%d", port), true
+	}
+	return gitResourceBaseURL(stateDir, outputs), false
 }

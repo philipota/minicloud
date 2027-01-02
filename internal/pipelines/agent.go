@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -137,6 +138,8 @@ type AgentConfig struct {
 	WorkDirParent string
 	Timeout       string
 	FetchInterval string
+	Insecure      bool
+	Envs          map[string]string
 }
 
 func validLabel(label string) bool {
@@ -179,6 +182,21 @@ func (c AgentConfig) RenderYAML() (string, error) {
 	b.WriteString("  labels:\n")
 	for _, label := range c.Labels {
 		b.WriteString("    - " + strings.TrimSpace(label) + "\n")
+	}
+	if c.Insecure {
+		b.WriteString("  insecure: true\n")
+	}
+	if len(c.Envs) > 0 {
+		b.WriteString("  envs:\n")
+		keys := make([]string, 0, len(c.Envs))
+		for key := range c.Envs {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			val := strings.ReplaceAll(strings.TrimSpace(c.Envs[key]), "\n", "")
+			b.WriteString(fmt.Sprintf("    %s: %q\n", key, val))
+		}
 	}
 	b.WriteString("server:\n  connections:\n    forgejo:\n")
 	b.WriteString(fmt.Sprintf("      url: %s\n", strings.TrimSpace(c.InstanceURL)))
