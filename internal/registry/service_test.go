@@ -45,16 +45,16 @@ func TestRegistryServiceEnsureBuildsNativePodSpec(t *testing.T) {
 	var config, cert string
 	for _, f := range spec.Files {
 		switch f.Path {
-		case "/etc/registry/config.yml":
+		case "/etc/distribution/config.yml":
 			config = f.Content
-		case "/etc/registry/token-signer.crt":
+		case "/etc/distribution/token-signer.crt":
 			cert = f.Content
 		}
 	}
 	for _, want := range []string{
 		"rootdirectory: /var/lib/registry", "addr: :5000", "delete:\n    enabled: true",
 		"realm: https://minicloud.example/api/v1/registry/token", "service: registry.home.lab",
-		"rootcertbundle: /etc/registry/token-signer.crt",
+		"rootcertbundle: /etc/distribution/token-signer.crt",
 	} {
 		if !strings.Contains(config, want) {
 			t.Fatalf("config missing %q:\n%s", want, config)
@@ -62,6 +62,12 @@ func TestRegistryServiceEnsureBuildsNativePodSpec(t *testing.T) {
 	}
 	if !strings.Contains(cert, "BEGIN CERTIFICATE") {
 		t.Fatalf("cert content missing: %q", cert)
+	}
+	if deploy.BaseURL != "https://127.0.0.1:15050" {
+		t.Fatalf("baseUrl=%q", deploy.BaseURL)
+	}
+	if _, err := LoadDeployment(svc.cfg.StateDir); err != nil {
+		t.Fatalf("persisted deployment: %v", err)
 	}
 	if err := cloudruntime.ValidateServiceSpec(spec); err != nil {
 		t.Fatalf("invalid service spec: %v", err)

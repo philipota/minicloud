@@ -3,10 +3,13 @@ package bootstrap
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"path/filepath"
+	"time"
 
 	"github.com/philipota/minicloud/internal/registry"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/sharedservices"
 )
 
 func ensureEmbeddedRegistry(ctx context.Context, stateDir string, rt cloudruntime.Runtime, publicURL, internalDomain string) (*registry.Service, error) {
@@ -40,7 +43,13 @@ func registryGCReclaimer(stateDir string, svc *registry.Service) *registry.Recla
 	if err != nil {
 		return nil
 	}
+	client, _ := sharedservices.NewHTTPClient(sharedservices.HTTPOptions{
+		CAFile: filepath.Join(stateDir, "pki", "trust-bundle.pem"), Timeout: 30 * time.Second,
+	})
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
 	return &registry.Reclaimer{
-		BaseURL: deployment.BaseURL, Service: deployment.Service, Signer: signer,
+		BaseURL: deployment.BaseURL, Service: deployment.Service, Signer: signer, HTTPClient: client,
 	}
 }

@@ -102,7 +102,7 @@ auth:
     realm: %s
     service: %s
     issuer: minicloud
-    rootcertbundle: /etc/registry/token-signer.crt
+    rootcertbundle: /etc/distribution/token-signer.crt
 `, ContainerPort, s.Realm(), s.ServiceName())
 }
 
@@ -123,8 +123,8 @@ func (s *Service) Ensure(ctx context.Context) (Deployment, error) {
 		Ports:                  []cloudruntime.Port{{Name: "http", ContainerPort: ContainerPort, Protocol: "tcp"}},
 		Volumes:                []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/registry"}},
 		Files: []cloudruntime.FileMount{
-			{Path: "/etc/registry/config.yml", Content: s.configYAML(), Mode: 0o644},
-			{Path: "/etc/registry/token-signer.crt", Content: string(signer.CertPEM), Mode: 0o644},
+			{Path: "/etc/distribution/config.yml", Content: s.configYAML(), Mode: 0o644},
+			{Path: "/etc/distribution/token-signer.crt", Content: string(signer.CertPEM), Mode: 0o644},
 		},
 		CPUMillicores: 100,
 		MemoryMB:      128,
@@ -142,7 +142,7 @@ func (s *Service) Ensure(ctx context.Context) (Deployment, error) {
 		HostPort:    hostPort,
 		Realm:       s.Realm(),
 		Service:     s.ServiceName(),
-		BaseURL:     fmt.Sprintf("http://127.0.0.1:%d", hostPort),
+		BaseURL:     fmt.Sprintf("https://127.0.0.1:%d", hostPort),
 		UpdatedAt:   time.Now().UTC(),
 	}
 	if err := writeDeployment(s.cfg.StateDir, deployment); err != nil {
