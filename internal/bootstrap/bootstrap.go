@@ -668,6 +668,14 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
+	if err := sched.Register(jobs.NewImageGCHandler(st, &jobs.PodmanImageReclaimer{}, 5)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	if err := sched.Register(jobs.NewRegistryGCHandler(st, nil, 10)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
 	if err := sched.Register(jobs.NewJobHistoryCleanupHandler(st, 30*24*time.Hour)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
@@ -782,6 +790,14 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		pipelinesSaaSManager = pipelinesMgr
 	}
 	if err := sched.Register(jobs.NewPipelinesSaaSHandler(pipelinesSaaSManager, setSvc)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	if err := sched.Register(jobs.NewImageGCHandler(st, &jobs.PodmanImageReclaimer{}, 5)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	if err := sched.Register(jobs.NewRegistryGCHandler(st, nil, 10)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}

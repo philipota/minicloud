@@ -708,6 +708,7 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	if modeChanged && migrationSQLiteBackup != "" {
 		archiveOldSQLiteState(cfg.StateDir)
 	}
+	pruneReleaseDirs(prefix)
 	st, err := m.Status(ctx, prefix)
 	if err != nil {
 		return Status{}, err
@@ -804,5 +805,12 @@ func (m *Manager) ProviderInstall(ctx context.Context, prefix, fromVersion, to, 
 			return "", err
 		}
 	}
+	keep := []string{version}
+	for _, link := range []string{"current", "previous"} {
+		if v, err := currentVersionLink(prefix, link); err == nil && strings.TrimSpace(v) != "" {
+			keep = append(keep, v)
+		}
+	}
+	pruneProviderVersions(to, keep...)
 	return dest, nil
 }

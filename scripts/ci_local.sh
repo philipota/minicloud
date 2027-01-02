@@ -31,6 +31,14 @@ GO_CACHE_ROOT="${GO_CACHE_ROOT:-$HOME/.cache/minicloud}"
 mkdir -p "$GO_CACHE_ROOT/go-mod" "$GO_CACHE_ROOT/go-build" "$GO_CACHE_ROOT/test-bin" dist/bin
 ./scripts/test-podman-stub.sh "$GO_CACHE_ROOT/test-bin"
 
+cleanup_build_artifacts() {
+  local rc=$?
+  trap - EXIT
+  ./scripts/purge-build.sh >/dev/null 2>&1 || true
+  exit "$rc"
+}
+trap cleanup_build_artifacts EXIT
+
 container() { "$ENGINE" run --rm "${USER_FLAGS[@]}" "$@"; }
 
 go_container() {

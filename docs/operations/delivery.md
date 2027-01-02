@@ -115,6 +115,21 @@ digest via portail, CLI (`resource create/update`), API ou OpenTofu, ou action
 - jobs `workload-release-sync`, `registry-gc` et `image-gc` ; actions
   `check-release` et `restart`.
 
+## Purge automatique et rétention
+
+- Les mises à jour/rollbacks de l'hôte conservent uniquement la release courante
+  et la précédente (`releases/`), et `system provider install` ne garde que les
+  versions de provider correspondantes ; les snapshots pré-update sont limités
+  à 5.
+- Le job `image-gc` (planifié automatiquement) supprime les images Podman
+  locales non référencées par une ressource/rollback et non utilisées par un
+  conteneur actif, en conservant les plus récentes ; les digests des specs,
+  outputs, `lastHealthyImage` et `previousImage` sont toujours protégés.
+- `registry-gc` est enregistré dans le scheduler avec la rétention du registre.
+- Les builds locaux et la CI exécutent systématiquement `scripts/purge-build.sh`
+  (dist temporaire, `.svelte-kit`, sortie docs locale, images Podman orphelines) ;
+  `make purge` est disponible manuellement.
+
 `release.json` contient version, image, tag, digest, commit, tâche/ref,
 builder, dépôt et attestation. Seules les releases publiées stables `v*`
 portant une attestation valide et une tâche standard sont déployées

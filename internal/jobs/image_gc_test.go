@@ -2,6 +2,8 @@ package jobs
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -32,5 +34,48 @@ func TestImageGCHandlerNoopWithoutReclaimerAndPruneWithOne(t *testing.T) {
 	res, err = h.Run(ctx, Scope{Key: "platform"}, "")
 	if err != nil || res.Failed != 0 || res.Succeeded != 4 || rec.keep != 3 {
 		t.Fatalf("result=%+v keep=%d err=%v", res, rec.keep, err)
+	}
+}
+
+func TestPlanPodmanImagePruneProtectsReferencedUsedAndKeepsNewest(t *testing.T) {
+	covered := "sha256:" + strings.Repeat("a", 64)
+	usedID := strings.Repeat("b", 64)
+	oldID := strings.Repeat("c", 64)
+	keepID := strings.Repeat("d", 64)
+	images := []PodmanImage{
+		{ID: covered, RepoDigests: []string{"localhost/app@sha256:" + strings.Repeat("a", 64)}, Created: 10},
+		{ID: usedID, RepoDigests: []string{"localhost/active@sha256:" + strings.Repeat("e", 64)}, Created: 20},
+		{ID: keepID, RepoDigests: []string{"localhost/keep@sha256:" + strings.Repeat("f", 64)}, Created: 30},
+		{ID: oldID, RepoDigests: []string{"localhost/old@sha256:" + strings.Repeat("1", 64)}, Created: 1},
+	}
+	got := PlanPodmanImagePrune(images, map[string]bool{usedID: true}, map[string]struct{}{covered: {}}, 1)
+	if len(got) != 1 || got[0] != oldID {
+		t.Fatalf("remove=%v want [%s]", got, oldID)
+	}
+	// keep=2 keeps both keepID and oldID.
+	if got := PlanPodmanImagePrune(images, map[string]bool{usedID: true}, map[string]struct{}{covered: {}}, 2); len(got) != 0 {
+		t.Fatalf("keep=2 remove=%v want none", got)
+	}
+}
+
+func TestPodmanImageReclaimerUsesPodmanCommands(t *testing.T) {
+	var calls []string
+	imagesJSON := `[{"Id":"old","RepoDigests":["localhost/old@sha256:` + strings.Repeat("1", 64) + `"],"Created":1},{"Id":"new","RepoDigests":["localhost/new@sha256:` + strings.Repeat("2", 64) + `"],"Created":2}]`
+	rec := &PodmanImageReclaimer{Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		switch strings.Join(args, " ") {
+		case "images --format json":
+			return []byte(imagesJSON), nil
+		case "ps -aq --all":
+			return []byte(""), nil
+		case "image rm -f old":
+			return []byte("old\n"), nil
+		default:
+			return nil, fmt.Errorf("unexpected: %s %v", name, args)
+		}
+	}}
+	n, err := rec.PruneImages(context.Background(), map[string]struct{}{}, 1)
+	if err != nil || n != 1 {
+		t.Fatalf("removed=%d err=%v calls=%v", n, err, calls)
 	}
 }

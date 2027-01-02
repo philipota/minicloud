@@ -19,7 +19,7 @@ DOCS_CONTAINER = $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) -v "$(CUR
 OPENTOFU_CONTAINER = $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) -v "$(CURDIR):/work:Z" -w /work -e HOME=/tmp $(OPENTOFU_IMAGE)
 SHELLCHECK_CONTAINER = $(PODMAN) run --rm --userns=keep-id $(CONTAINER_USER) -v "$(CURDIR):/mnt:ro,Z" -w /mnt $(SHELLCHECK_IMAGE)
 
-.PHONY: help build test vet provider-test portal-install portal-check portal-build portal-test bun-smoke docs-build docs-serve release-build ci scan hooks prek-run graphify-update example-format example-validate
+.PHONY: help build test vet provider-test portal-install portal-check portal-build portal-test bun-smoke docs-build docs-serve release-build purge ci scan hooks prek-run graphify-update example-format example-validate
 
 help:
 	@echo "MiniCloud — commandes (toolchains OCI épinglées via Podman) :"
@@ -35,6 +35,7 @@ help:
 	@echo "  make docs-build       construit le site MkDocs strict (image Material OCI)"
 	@echo "  make docs-serve       sert le site MkDocs en local (image Material OCI)"
 	@echo "  make release-build    construit une archive release (image Go OCI)"
+	@echo "  make purge            purge toujours les artefacts de build et images orphelines"
 	@echo "  make ci               CI locale complète"
 	@echo "  make scan             scan anti-secrets local"
 	@echo "  make hooks            installe les hooks git appelant Podman"
@@ -49,6 +50,7 @@ build:
 	cp dist/bin/minicloudctl /tmp/minicloudctl
 	cp dist/bin/minicloudd /tmp/minicloudd
 	cp dist/bin/minicloud-sidecar /tmp/minicloud-sidecar
+	./scripts/purge-build.sh
 
 test:
 	$(GO_CONTAINER) go test ./...
@@ -85,7 +87,11 @@ GOOS ?= linux
 GOARCH ?= amd64
 release-build: portal-install portal-build
 	mkdir -p dist
-	$(GO_CONTAINER) sh -c 'go build -o /work/dist/bin/minicloudctl ./cmd/minicloudctl && /work/dist/bin/minicloudctl release build --version "$(VERSION)" --output /work/dist --source-dir /work --os $(GOOS) --arch $(GOARCH)'
+	$(GO_CONTAINER) sh -c 'go build -o /tmp/minicloudctl ./cmd/minicloudctl && /tmp/minicloudctl release build --version "$(VERSION)" --output /work/dist --source-dir /work --os $(GOOS) --arch $(GOARCH)'
+	./scripts/purge-build.sh --keep-release "$(VERSION)"
+
+purge:
+	./scripts/purge-build.sh
 
 scan:
 	./scripts/scan-secrets.sh .
