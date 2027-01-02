@@ -4,6 +4,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# Build-only toolchains run from pinned OCI images; never depend on host
+# Node/npm installations.
+PORTAL_NODE_IMAGE="${PORTAL_NODE_IMAGE:-docker.io/library/node:22-bookworm@sha256:43ec2f95b8038531965a53e6f0ac513eaf732ca2e94684e3f68f8720884201a7}"
+
 if [ ! -f go.mod ]; then
   echo "ERREUR: go.mod absent à la racine du dépôt MiniCloud" >&2
   exit 1
@@ -30,13 +34,14 @@ go vet ./...
 echo "== tests et vet Go (provider OpenTofu) =="
 (cd provider-opentofu && go test ./... && go vet ./...)
 
-echo "== portail SvelteKit =="
-if command -v npm >/dev/null 2>&1; then
-  (cd portal && npm ci --no-audit --no-fund >/dev/null && npm run check && npm run build && npm test)
-else
-  echo "ERREUR: npm absent (Node 22 requis pour le portail SvelteKit)" >&2
+echo "== portail SvelteKit (image OCI Node épinglée) =="
+if ! command -v podman >/dev/null 2>&1; then
+  echo "ERREUR: podman requis pour exécuter le portail via l'image OCI Node" >&2
   exit 1
 fi
+podman run --rm --userns=keep-id --user "$(id -u):$(id -g)" --network host \
+  -v "$ROOT:/work:Z" -w /work/portal -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -e CI=1 \
+  "$PORTAL_NODE_IMAGE" sh -c 'npm ci --no-audit --no-fund >/dev/null && npm run check && npm run build && npm test' 
 
 echo "== hooks prek (pre-commit) =="
 if command -v prek >/dev/null 2>&1; then

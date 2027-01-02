@@ -51,12 +51,13 @@ runtime conteneur Podman (`local-systemd-podman`), DNS/ingress TLS/ACME et sauve
 
 ## Démarrage local en quelques minutes
 
-Prérequis : Go 1.27+, Node 22 pour le portail, Linux avec systemd/Podman pour
-le runtime complet. Pour un essai sans root :
+Prérequis : Go 1.27+ et Podman pour exécuter les toolchains depuis des images OCI
+épinglées (Node 22 bookworm pour le portail, `mkdocs-material` pour la doc),
+Linux avec systemd/Podman pour le runtime complet. Pour un essai sans root :
 
 ```bash
-# 1. Construire le portail embarqué
-(cd portal && npm ci && npm run build)
+# 1. Construire le portail embarqué via l'image OCI Node épinglée
+make portal-install portal-build
 
 # 2. Construire le CLI
 go build -o /tmp/minicloudctl ./cmd/minicloudctl
@@ -182,16 +183,17 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 
 ## Démarrage rapide
 
-Prérequis : Go 1.27 pour compiler depuis les sources, Node 22 uniquement pour
-construire les assets du portail (aucun runtime Node en production), Linux avec
+Prérequis : Go 1.27 pour compiler depuis les sources, Podman pour exécuter les
+builds portail/documentation depuis des images OCI épinglées (aucun Node/npm ni
+Python mkdocs local requis, aucun runtime Node en production), Linux avec
 systemd et Podman (sans dépendance Quadlet ; Podman secrets) pour le service
 géré et les conteneurs (les flags `--no-systemd --no-start` permettent une
 installation locale sans root).
 
 ```bash
 # Depuis la racine du dépôt
-# 1. Construire le portail (assets embarqués) puis le CLI
-(cd portal && npm ci && npm run check && npm run build)
+# 1. Construire le portail (assets embarqués, image OCI Node) puis le CLI
+make portal-install portal-check portal-build
 go build -o /tmp/minicloudctl ./cmd/minicloudctl
 
 # 2. Construire une release versionnée et ses checksums

@@ -6,12 +6,13 @@ Merci de contribuer ! Le projet est distribué sous licence MIT (voir
 ## Prérequis de développement
 
 - Go **1.27.5** ou compatible 1.27+ ;
-- Node.js **22** et npm pour construire le portail SvelteKit ;
-- Linux avec `systemd` et `podman` uniquement pour les tests/essais du runtime
-  local (les tests Go utilisent majoritairement des fixtures) ;
+- Podman pour exécuter les toolchains de build depuis des images OCI épinglées
+  (Node 22 bookworm pour le portail, `mkdocs-material` 9 pour la documentation) :
+  aucun Node/npm/Python local n'est requis ; les digests sont déclarés dans le
+  `Makefile` et `scripts/ci_local.sh` ;
+- Linux avec `systemd` et `podman` pour les tests/essais du runtime local ;
 - `tofu` OpenTofu optionnel pour valider `examples/homelab/` et certains tests
-  d'acceptance ;
-- Python 3 optionnel pour le site de documentation (`mkdocs-material`).
+  d'acceptance.
 
 ## Mise en route
 
@@ -19,8 +20,8 @@ Merci de contribuer ! Le projet est distribué sous licence MIT (voir
 git clone https://github.com/philipota/minicloud.git
 cd minicloud
 
-# Portail embarqué
-(cd portal && npm ci && npm run check && npm run build)
+# Portail embarqué (image OCI Node épinglée via Podman)
+make portal-install portal-check portal-build
 
 # CLI / serveur
 go build -o /tmp/minicloudctl ./cmd/minicloudctl
@@ -45,8 +46,7 @@ Le pre-push et la CI exécutent `scripts/ci_local.sh` et le scan anti-secrets.
 Le site de documentation se construit séparément :
 
 ```bash
-python3 -m pip install -r requirements-docs.txt
-mkdocs build
+make docs-build   # image OCI mkdocs-material épinglée via Podman
 ```
 
 ## Organisation du dépôt

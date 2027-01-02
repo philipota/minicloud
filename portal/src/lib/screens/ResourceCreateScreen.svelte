@@ -147,7 +147,7 @@
         <div class="field"><label for="res-workload-asset">Release · asset</label><input id="res-workload-asset" class="input mono" bind:value={releaseAsset} placeholder="release.json" /></div>
         <div class="field"><label for="res-workload-probe">Probe readiness (chemin)</label><input id="res-workload-probe" class="input mono" bind:value={probePath} placeholder="/healthz" /></div>
       </div>
-      <div class="field"><label for="res-workload-connectors">Service Connectors (JSON)</label><textarea id="res-workload-connectors" class="input mono" style="min-height:80px" bind:value={serviceConnectors} placeholder='[{"name":"db","resource":"orders"}]' spellcheck="false"></textarea></div>
+      <div class="field"><label for="res-workload-connectors">Service Connectors (JSON)</label><textarea id="res-workload-connectors" class="input mono" style="min-height:80px" bind:value={serviceConnectors} placeholder={"[{\"name\":\"db\",\"resource\":\"orders\"}]"} spellcheck="false"></textarea></div>
     </div>
   {/if}
   {#if !app.projects?.length}<p class="alert">Créez d'abord un projet et un groupe de ressources dans Organisation.</p>{/if}

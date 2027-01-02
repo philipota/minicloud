@@ -1,17 +1,17 @@
 # Graph Report - security-plan  (2027-01-02)
 
 ## Corpus Check
-- 1477 files · ~2,018,116 words
+- 1477 files · ~2,018,236 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 29 file(s) not represented in the graph (top: .Containerfile 12, (none) 9, .example 4)
 
 ## Summary
-- 36664 nodes · 125216 edges · 1024 communities (596 shown, 428 thin omitted)
-- Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 23971 edges (avg confidence: 0.85)
+- 36664 nodes · 125218 edges · 1024 communities (596 shown, 428 thin omitted)
+- Extraction: 81% EXTRACTED · 19% INFERRED · 0% AMBIGUOUS · INFERRED: 23973 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `aac94ee1`
+- Built from commit: `5fb11f99`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -985,16 +985,16 @@
 10. `newEnv()` - 244 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `2. Portail web` --references--> `autonomy`  [INFERRED]
-  docs/usage.md → internal/controller/controller.go
-- `Coffres & clés unifiés (`minicloudctl vault`)` --references--> `Service`  [INFERRED]
-  docs/usage.md → internal/secrets/secrets.go
-- `Services, réglages, audit et opérations` --references--> `autonomy`  [INFERRED]
-  docs/usage.md → internal/controller/controller.go
 - `2.1 Classification` --references--> `ResourceType`  [INFERRED]
   docs/reference/services-homelab-inventory.md → internal/catalog/catalog.go
 - `Task 0: Matrice de conformité, matrice d’administration et harnais de tests croisés` --references--> `ResourceType`  [INFERRED]
   docs/superpowers/plans/2026-12-23-minicloud-mini-cloud-completion.md → internal/catalog/catalog.go
+- `Goals` --references--> `ServiceSpec`  [INFERRED]
+  docs/superpowers/specs/2026-12-30-security-secrets-projection-design.md → internal/runtime/runtime.go
+- `6.4 Réglages et activité` --references--> `autonomy`  [INFERRED]
+  docs/guide-produit-homelab.md → internal/controller/controller.go
+- `3.3 Tester une restauration (obligatoire)` --references--> `autonomy`  [INFERRED]
+  docs/tutorials/operations.md → internal/controller/controller.go
 
 ## Import Cycles
 - None detected.
@@ -3405,16 +3405,16 @@ Nodes (3): ControlKey, JobRun, PrincipalMFA
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Procédure de mise à jour` connect `Chaîne d'approvisionnement des images OCI` to `Server`, `.get`?**
-  _High betweenness centrality (0.144) - this node is a cross-community bridge._
+  _High betweenness centrality (0.147) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
   _6 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `net/http.ResponseWriter` be split into smaller, more focused modules?**
   _Cohesion score 0.054661763579253814 - nodes in this community are weakly interconnected._
 - **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.144) - this node is a cross-community bridge._
+  _High betweenness centrality (0.147) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.040807560137457045 - nodes in this community are weakly interconnected._
 - **Why does `TestCorvusLiveIntegration()` connect `Server` to `testing.T`, `Manager`, `desiredFromStore`, `go_pkg_context`, `Resource`, `sync.Mutex`, `Chaîne d'approvisionnement des images OCI`, `newTestBackend`?**
-  _High betweenness centrality (0.144) - this node is a cross-community bridge._
+  _High betweenness centrality (0.146) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.039167182024324884 - nodes in this community are weakly interconnected._

@@ -10,9 +10,10 @@ et [le parcours développeur](../roles/developers.md).
 Prérequis :
 
 - Go 1.27.5+ ;
-- Node 22 + npm ;
-- Python 3.10+ pour le site de documentation et la sonde MSAL ;
-- `podman`/`systemd` optionnels pour les tests runtime locaux ;
+- Podman pour exécuter les toolchains Node/mkdocs depuis des images OCI
+  épinglées (aucun Node/npm/Python local requis) ;
+- Python 3.10+ optionnel pour la sonde MSAL ;
+- `podman`/`systemd` pour les tests runtime locaux ;
 - `tofu` optionnel pour l'exemple OpenTofu.
 
 ```bash
@@ -20,7 +21,7 @@ git clone https://github.com/philipota/minicloud.git
 cd minicloud
 
 # Portail SvelteKit embarqué (nécessaire pour que go:embed compile)
-(cd portal && npm ci && npm run check && npm run build)
+make portal-install portal-check portal-build
 
 # CLI et tests
 go build -o /tmp/minicloudctl ./cmd/minicloudctl
@@ -35,9 +36,8 @@ Optionnel : installer les hooks locaux et le site de documentation.
 
 ```bash
 make hooks
-python3 -m pip install -r requirements-docs.txt
-mkdocs serve          # http://127.0.0.1:8000
-mkdocs build --strict
+make docs-serve       # http://127.0.0.1:8000 via l'image OCI mkdocs-material
+make docs-build       # build strict via l'image OCI mkdocs-material
 ```
 
 ## 2. Lancer un MiniCloud local
@@ -124,8 +124,8 @@ Voir [la documentation des clients API](../examples/api-clients.md) et le
 ## 5. Tester le portail et les sidecars
 
 ```bash
-# Vérifier types et build SvelteKit
-(cd portal && npm run check && npm run build)
+# Vérifier types, build et tests SvelteKit via l'image OCI Node épinglée
+make portal-check portal-build portal-test
 
 # Tests ciblés du sidecar MSI / identité / store
 go test ./internal/msi ./internal/server ./internal/store
