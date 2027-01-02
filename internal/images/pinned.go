@@ -16,6 +16,7 @@ var ToolchainImages = []string{
 	"docker.io/semgrep/semgrep:latest@sha256:5884bd496a9a72a5f30c6660970c19ee1925b2ef9df24b677ca579e8e2de6b8f",
 	"docker.io/rhysd/actionlint:latest@sha256:9d36088643581e728c969f35141f88139fec77280b2be23c1f66f8e40e1025e7",
 	"docker.io/aquasec/trivy:latest@sha256:2549d88efbca87517ad102cbd43e741624b5ecd04cb86fa17798774f5a80844c",
+	"ghcr.io/gohugoio/hugo:v0.174.0@sha256:1fc4ed8bcea9bded61894cfa1438c7b726bdcf03fa9202596b2e677a28d7df75",
 }
 
 // PinnedReferences returns every platform/toolchain image reference that local

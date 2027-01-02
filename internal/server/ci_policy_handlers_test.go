@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +46,9 @@ func setupCIPolicyEnv(t *testing.T, workflow string) (*testEnv, string, string, 
 	ctx := context.Background()
 	e := newEnv(t)
 	e.srv.cfg.StateDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(e.srv.cfg.StateDir, "platform-registry.json"), []byte(`{"resourceUid":"platform-registry","hostPort":15033,"realm":"https://minicloud.example/api/v1/registry/token","service":"registry.home.lab","endpoint":"registry.home.lab","baseUrl":"https://127.0.0.1:15033"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	projUID, _ := domain.NewUID()
 	if err := e.st.CreateProject(ctx, domain.Project{UID: projUID, TenantUID: e.ten.UID, Name: "prod"}); err != nil {
 		t.Fatal(err)
@@ -157,6 +162,27 @@ jobs:
 	e.srv.deps.PipelinesClaims = fakePipelineClaims{claims: unknown}
 	if st, _, _ := e.do("POST", path, "assertion-value", body, nil); st != 403 {
 		t.Fatalf("missing workflow status=%d want 403", st)
+	}
+	// Arbitrary/loopback registry hosts are rejected even for a valid workflow.
+	e.srv.deps.PipelinesClaims = fakePipelineClaims{claims: claims}
+	for _, badImage := range []string{
+		"evil.example/acme/prod/web",
+		"127.0.0.1:15033/acme/prod/web",
+		"169.254.1.2:15033/acme/prod/web",
+	} {
+		badBody := map[string]any{"project": "prod", "repository": "acme/app", "image": badImage}
+		if st, out, _ := e.do("POST", path, "assertion-value", badBody, nil); st != 403 {
+			t.Fatalf("image host %q accepted: status=%d out=%v", badImage, st, out)
+		}
+	}
+	// Attestation also rejects a non-canonical registry host.
+	attestPath := "/api/v1/tenants/acme/pipelines/ci/attest"
+	badAttest := map[string]any{
+		"project": "prod", "repository": "acme/app", "image": "evil.example/acme/prod/web",
+		"version": "1.2.0", "tag": "v1.2.0", "digest": "sha256:" + strings.Repeat("c", 64),
+	}
+	if st, _, _ := e.do("POST", attestPath, "assertion-value", badAttest, nil); st != 403 {
+		t.Fatalf("evil registry host attestation status=%d want 403", st)
 	}
 }
 

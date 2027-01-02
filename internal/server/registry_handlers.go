@@ -181,9 +181,20 @@ func (s *Server) handleRegistryToken(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "unavailable", "jetons registry indisponibles", nil)
 		return
 	}
+	allowedAudience := "registry." + strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s.cfg.InternalDomain)), ".")
+	if allowedAudience == "registry." {
+		allowedAudience = "registry.home.lab"
+	}
+	if dep, derr := registry.LoadDeployment(s.cfg.StateDir); derr == nil && strings.TrimSpace(dep.Service) != "" {
+		allowedAudience = strings.TrimSpace(dep.Service)
+	}
 	audience := strings.TrimSpace(r.URL.Query().Get("service"))
 	if audience == "" {
-		audience = "minicloud-registry"
+		audience = allowedAudience
+	}
+	if !strings.EqualFold(audience, allowedAudience) {
+		writeErr(w, 400, "invalid_target", "service registry invalide", nil)
+		return
 	}
 	token, exp, err := svc.Issue(p.UID, audience, granted)
 	if err != nil {

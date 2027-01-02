@@ -9,7 +9,7 @@ build logic is duplicated in application repositories.
 `.forgejo/workflows/build-{python,go,java,kotlin,rust,dotnet,node,nextjs,bun,static,oci}.yml`
 map to `PythonBuild@1`, `GoBuild@1`, `JavaBuild@1`, `KotlinBuild@1`,
 `RustBuild@1`, `DotNetBuild@1` (.NET), `NodeBuild@1`, `NextBuild@1`, `BunBuild@1`,
-`StaticBuild@1` and `ContainerBuild@1`. `ReleaseAttest@1` signs the attested
+`StaticBuild@1` (Hugo sites are detected from `hugo.toml` and built with the pinned Hugo image) and `ContainerBuild@1`. `ReleaseAttest@1` signs the attested
 `release.json` for a protected `v*` tag.
 
 ## Contract

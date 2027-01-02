@@ -22,6 +22,16 @@
 - [`node/msi-client/`](node/msi-client/README.md) : appel HTTP direct du sidecar
   MSI compatible IMDS/App Service depuis Node.js.
 
+## Delivery — applications par stack
+
+- [`pipelines-tasks/`](pipelines-tasks/README.md) : bibliothèque de tâches
+  standardisées (`minicloud/pipelines-tasks`) — workflows réutilisables et
+  actions composites pour toutes les stacks ;
+- [`pipelines-apps/`](pipelines-apps/README.md) : exemples réels prêts à
+  livrer (Python, Go, Java Spring Boot/Quarkus, Kotlin Ktor/Spring
+  Boot/Quarkus, Rust, .NET, Node, Bun, Next.js, Hugo, OCI générique) avec
+  workflow mince `.forgejo/workflows/build.yml`.
+
 ## MiniCloud Database Studio
 
 - [`libredb-studio/`](libredb-studio/README.md) : exemple de configuration et

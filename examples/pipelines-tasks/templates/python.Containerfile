@@ -6,7 +6,8 @@ RUN if [ -f requirements.txt ]; then pip install --no-cache-dir --prefix=/instal
 
 FROM docker.io/library/python:3.12-slim@sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd AS runtime
 ARG PORT=8080
-ENV PORT=${PORT} PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 SSL_CERT_FILE=/etc/minicloud/ca/trust-bundle.pem
+ARG APP_MODULE=app:app
+ENV PORT=${PORT} APP_MODULE=${APP_MODULE} PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 SSL_CERT_FILE=/etc/minicloud/ca/trust-bundle.pem
 WORKDIR /app
 COPY --from=builder /install /usr/local
 COPY . .

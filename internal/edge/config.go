@@ -69,6 +69,7 @@ func PlatformSharedHosts(platformHost string) []string {
 		"chat." + platformHost,
 		"meet." + platformHost,
 		"vpn." + platformHost,
+		"registry." + platformHost,
 	}
 }
 

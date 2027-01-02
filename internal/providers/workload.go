@@ -167,9 +167,9 @@ func resolveImagePullSecret(ctx context.Context, st *store.Store, sec *secrets.S
 	return string(plain), nil
 }
 
-// normalizeInternalRegistryImage rewrites the CI loopback alias (the job
-// container reaches the host registry through pasta) to the host-facing
-// 127.0.0.1 endpoint used by the workload runtime's Podman.
+// normalizeInternalRegistryImage maps legacy loopback/IP:port registry
+// references to the canonical registry.<host> endpoint so image names never
+// expose an IP address or an implementation port.
 func normalizeInternalRegistryImage(stateDir, image string) string {
 	image = strings.TrimSpace(image)
 	dep, err := registry.LoadDeployment(stateDir)
@@ -177,14 +177,15 @@ func normalizeInternalRegistryImage(stateDir, image string) string {
 		return image
 	}
 	host, rest, _ := strings.Cut(image, "/")
-	for _, candidate := range []string{
-		fmt.Sprintf("169.254.1.2:%d", dep.HostPort),
-		fmt.Sprintf("127.0.0.1:%d", dep.HostPort),
-		fmt.Sprintf("localhost:%d", dep.HostPort),
-	} {
-		if host == candidate {
-			return fmt.Sprintf("127.0.0.1:%d/%s", dep.HostPort, rest)
+	legacy := host == fmt.Sprintf("169.254.1.2:%d", dep.HostPort) ||
+		host == fmt.Sprintf("127.0.0.1:%d", dep.HostPort) ||
+		host == fmt.Sprintf("localhost:%d", dep.HostPort)
+	endpoint := dep.EndpointHost()
+	if legacy {
+		if endpoint != "" {
+			return endpoint + "/" + rest
 		}
+		return fmt.Sprintf("127.0.0.1:%d/%s", dep.HostPort, rest)
 	}
 	return image
 }
@@ -195,7 +196,13 @@ func internalRegistryHost(stateDir, image string) string {
 		return ""
 	}
 	host, _, _ := strings.Cut(image, "/")
+	if endpoint := dep.EndpointHost(); endpoint != "" && strings.EqualFold(host, endpoint) {
+		return endpoint
+	}
 	if host == fmt.Sprintf("127.0.0.1:%d", dep.HostPort) || host == fmt.Sprintf("169.254.1.2:%d", dep.HostPort) || host == fmt.Sprintf("localhost:%d", dep.HostPort) {
+		if endpoint := dep.EndpointHost(); endpoint != "" {
+			return endpoint
+		}
 		return fmt.Sprintf("127.0.0.1:%d", dep.HostPort)
 	}
 	return ""

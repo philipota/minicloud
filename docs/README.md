@@ -93,6 +93,10 @@ Exemples Managed Identity dans un pod (sidecar MSI + MSAL) :
 [Python](https://github.com/philipota/minicloud/tree/main/examples/python/msi_mariadb)
 et [Node](https://github.com/philipota/minicloud/tree/main/examples/node/msi-client).
 
+Exemples réels prêts à livrer pour toutes les stacks (Python, Go, Java
+Spring Boot/Quarkus, Kotlin Ktor/Spring Boot/Quarkus, Rust, .NET, Node, Bun,
+Next.js, Hugo, OCI générique) : [`examples/pipelines-apps/`](https://github.com/philipota/minicloud/tree/main/examples/pipelines-apps/README.md).
+
 ## Documentation de référence
 
 - [Architecture — vue d'ensemble](architecture-overview.md) : composants,

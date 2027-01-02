@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,8 +34,33 @@ type Deployment struct {
 	HostPort    int       `json:"hostPort"`
 	Realm       string    `json:"realm"`
 	Service     string    `json:"service"`
+	Endpoint    string    `json:"endpoint,omitempty"`
 	BaseURL     string    `json:"baseUrl,omitempty"`
 	UpdatedAt   time.Time `json:"updatedAt,omitempty"`
+}
+
+// EndpointHost returns the canonical hostname clients use in OCI image
+// references (registry.<platformHost>). Empty means legacy deployment state.
+func (d Deployment) EndpointHost() string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(d.Endpoint)), ".")
+}
+
+// EndpointFromPlatformURL derives the canonical registry hostname from the
+// platform public URL: https://minicloud.example -> registry.minicloud.example.
+func EndpointFromPlatformURL(platformURL string) string {
+	raw := strings.TrimSpace(platformURL)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(u.Hostname())), ".")
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || net.ParseIP(host) != nil {
+		return ""
+	}
+	return "registry." + host
 }
 
 // PlatformEmbeddedEnabled reports whether the bootstrap should deploy the
@@ -143,6 +170,7 @@ func (s *Service) Ensure(ctx context.Context) (Deployment, error) {
 		HostPort:    hostPort,
 		Realm:       s.Realm(),
 		Service:     s.ServiceName(),
+		Endpoint:    EndpointFromPlatformURL(s.cfg.PlatformURL),
 		BaseURL:     fmt.Sprintf("https://127.0.0.1:%d", hostPort),
 		UpdatedAt:   time.Now().UTC(),
 	}

@@ -1,0 +1,4 @@
+baseURL = "https://example.test/"
+title = "Static Hugo example"
+locale = "en-us"
+disableKinds = ["taxonomy", "term"]

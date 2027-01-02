@@ -69,6 +69,19 @@ func TestRegistryTokenEndpointScopesAndRBAC(t *testing.T) {
 		t.Fatalf("wrong credentials status=%d", resp2.StatusCode)
 	}
 
+	// Arbitrary service audience is rejected.
+	badAudURL := e.ts.URL + "/api/v1/tenants/acme/registry/token?service=evil.example&scope=repository:acme/prod/app:pull"
+	reqBadAud, _ := http.NewRequest("GET", badAudURL, nil)
+	reqBadAud.SetBasicAuth(clientID, secret)
+	respBadAud, err := http.DefaultClient.Do(reqBadAud)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respBadAud.Body.Close()
+	if respBadAud.StatusCode != 400 {
+		t.Fatalf("bad audience status=%d want 400", respBadAud.StatusCode)
+	}
+
 	// Cross-tenant namespace denied.
 	crossURL := e.ts.URL + "/api/v1/tenants/acme/registry/token?service=registry.home.lab&scope=repository:other/prod/app:pull"
 	req3, _ := http.NewRequest("GET", crossURL, nil)

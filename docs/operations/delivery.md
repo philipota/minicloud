@@ -7,7 +7,8 @@ moteur CI ni de stockage d'archives dédié :
 2. workflow mince qui appelle une tâche standardisée approuvée de
    `minicloud/pipelines-tasks` ;
 3. build et push vers **MiniCloud Container Registry** avec un jeton court
-   scopé au namespace `registry.<host>/<tenant>/<project>/<app>` ;
+   scopé au namespace `registry.<host>/<tenant>/<project>/<app>` (nom d'hôte
+   propre routé par l'edge, jamais d'IP:port dans les noms d'images) ;
 4. `release.json` signé/attesté par MiniCloud ;
 5. déploiement de `compute/container-app` ou `web/static` en mode
    `spec.release`, avec rollout healthchecké et rollback automatique.
@@ -69,7 +70,7 @@ dans `examples/pipelines-tasks/`) publie des workflows réutilisables
 | `build-node.yml` | `NodeBuild@1` | Node SSR non-root |
 | `build-nextjs.yml` | `NextBuild@1` | Next standalone non-root |
 | `build-bun.yml` | `BunBuild@1` | Bun/Elysia non-root |
-| `build-static.yml` | `StaticBuild@1` | Caddy non-root, fallback SPA |
+| `build-static.yml` | `StaticBuild@1` | Caddy non-root, fallback SPA ; sites Hugo détectés via `hugo.toml` et construits avec l'image Hugo épinglée |
 | `build-oci.yml` | `ContainerBuild@1` | Containerfile générique contrôlé |
 | — | `ReleaseAttest@1` | attestation signée `release.json` |
 
@@ -80,6 +81,23 @@ Containerfiles sont multi-stage et non-root, lisent `$PORT`, exposent
 montrent la lecture de `MINICLOUD_SERVICE_CONNECTORS_FILE` et l'obtention d'un
 jeton MSI via `IDENTITY_ENDPOINT`/`IDENTITY_HEADER` (ou
 `MSI_ENDPOINT`/`MSI_SECRET`).
+
+Des exemples réels et testables pour chaque stack (Python, Go, Java
+Spring Boot/Quarkus, Kotlin Ktor/Spring Boot/Quarkus, Rust, .NET, Node, Bun,
+Next.js, Hugo et OCI générique) sont fournis dans `examples/pipelines-apps/`,
+chacun avec son workflow mince `.forgejo/workflows/build.yml`.
+
+### Accès registre par nom d'hôte propre
+
+Le registre est exposé sous `registry.<platformHost>` (par exemple
+`registry.minicloud.ar-philipot.fr`) via l'edge Corvus et l'ingress interne,
+avec le profil `registry` (upload jusqu'à 2 Go, pas d'inspection de corps WAF,
+timeout 600 s) et TLS public. Toute opération OCI exige un jeton Bearer émis
+par le realm `/api/v1/registry/token`. Le déploiement persiste l'endpoint
+canonique dans `platform-registry.json` ; les providers workload normalisent
+d'éventuelles anciennes références locales vers ce nom d'hôte et génèrent un
+authfile pull `0600` scopé. Les builds CI utilisent le même nom avec
+vérification TLS standard, sans `--tls-verify=false`.
 
 ## Politique CI, OIDC et attestation
 
@@ -140,8 +158,11 @@ digest via portail, CLI (`resource create/update`), API ou OpenTofu, ou action
   tag, même lorsqu'aucun conteneur ne les utilise à cet instant.
 - `registry-gc` est enregistré dans le scheduler avec la rétention du registre.
 - Les builds locaux et la CI exécutent systématiquement `scripts/purge-build.sh`
-  (dist temporaire, `.svelte-kit`, sortie docs locale, images Podman orphelines) ;
-  `make purge` est disponible manuellement.
+  (dist temporaire, `.svelte-kit`, sortie docs locale, uniquement les images
+  Podman dangling) ; `make purge` est disponible manuellement. Les images
+  locales utiles (toolchains épinglées, images actives, digests référencés ou
+  de rollback, images plateforme) ne sont jamais supprimées par la purge
+  automatique.
 
 `release.json` contient version, image, tag, digest, commit, tâche/ref,
 builder, dépôt et attestation. Seules les releases publiées stables `v*`
@@ -163,4 +184,7 @@ minicloudctl resource action agent-uid restart
 ```
 
 Limites : l'isolation Podman imbriqué doit être validée par un smoke test sur
-l'hôte cible ; aucune archive de site n'est stockée par MiniCloud.
+l'hôte cible ; aucune archive de site n'est stockée par MiniCloud. Le parcours
+développeur pédagogique complet (développement web, déploiement, exposition
+publique/privée, DB, DB Studio et secrets, avec schémas) est décrit dans
+[Parcours développeur](../roles/developers.md).

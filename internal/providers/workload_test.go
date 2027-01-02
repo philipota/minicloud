@@ -2,6 +2,8 @@ package providers
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -84,5 +86,28 @@ func TestContainerAppParseServiceConnectorsPullsAndProbes(t *testing.T) {
 		if _, err := p.parse(domain.Resource{Spec: raw}); err == nil || !strings.Contains(strings.ToLower(err.Error()), "probe") && !strings.Contains(strings.ToLower(err.Error()), "connector") {
 			t.Fatalf("invalid spec accepted: %+v err=%v", m, err)
 		}
+	}
+}
+
+func TestWorkloadRegistryNormalizesLegacyHostToCanonicalEndpoint(t *testing.T) {
+	stateDir := t.TempDir()
+	deployment := `{"resourceUid":"platform-registry","hostPort":15033,"realm":"https://minicloud.example/api/v1/registry/token","service":"registry.home.lab","endpoint":"registry.minicloud.example","baseUrl":"https://127.0.0.1:15033"}`
+	if err := os.WriteFile(filepath.Join(stateDir, "platform-registry.json"), []byte(deployment), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := normalizeInternalRegistryImage(stateDir, "169.254.1.2:15033/acme/prod/web@sha256:abc"); got != "registry.minicloud.example/acme/prod/web@sha256:abc" {
+		t.Fatalf("normalized legacy host=%q", got)
+	}
+	if got := normalizeInternalRegistryImage(stateDir, "127.0.0.1:15033/acme/prod/web"); got != "registry.minicloud.example/acme/prod/web" {
+		t.Fatalf("normalized loopback host=%q", got)
+	}
+	if got := normalizeInternalRegistryImage(stateDir, "registry.minicloud.example/acme/prod/web"); got != "registry.minicloud.example/acme/prod/web" {
+		t.Fatalf("canonical host altered=%q", got)
+	}
+	if host := internalRegistryHost(stateDir, "registry.minicloud.example/acme/prod/web"); host != "registry.minicloud.example" {
+		t.Fatalf("canonical registry host=%q", host)
+	}
+	if host := internalRegistryHost(stateDir, "169.254.1.2:15033/acme/prod/web"); host != "registry.minicloud.example" {
+		t.Fatalf("legacy registry host=%q", host)
 	}
 }

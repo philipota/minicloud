@@ -356,6 +356,49 @@ func (s *Server) ciPolicyContext(w http.ResponseWriter, r *http.Request, project
 	return ten, proj, req, claims, true
 }
 
+// validateCIRegistryImageHost enforces that CI builds and attestations only
+// target the platform's canonical registry hostname (registry.<host>), never
+// an arbitrary registry, loopback address or IP:port alias.
+func (s *Server) validateCIRegistryImageHost(image string) error {
+	image = strings.TrimSpace(image)
+	parts := strings.Split(image, "/")
+	if len(parts) != 4 || strings.TrimSpace(parts[0]) == "" {
+		return errors.New("image invalide (namespace registry/tenant/project/app attendu)")
+	}
+	expected := ""
+	if strings.TrimSpace(s.cfg.StateDir) != "" {
+		if dep, err := registry.LoadDeployment(s.cfg.StateDir); err == nil {
+			expected = dep.EndpointHost()
+		}
+	}
+	if expected == "" && s.deps.Settings != nil {
+		if setting, err := s.deps.Settings.Get(context.Background(), settings.SectionRegistry); err == nil {
+			var cfg struct {
+				Endpoint string `json:"endpoint"`
+			}
+			if json.Unmarshal(setting.Value, &cfg) == nil {
+				endpoint := strings.TrimSpace(cfg.Endpoint)
+				if endpoint != "" && !strings.Contains(endpoint, "://") && !strings.ContainsAny(endpoint, "/ \t\r\n") {
+					expected = strings.TrimSuffix(strings.ToLower(endpoint), ".")
+				}
+			}
+		}
+	}
+	if expected == "" {
+		// No embedded registry deployment/settings in tests or unconfigured
+		// installs: fall back to the internal service name.
+		domain := strings.TrimSpace(s.cfg.InternalDomain)
+		if domain == "" {
+			domain = "home.lab"
+		}
+		expected = "registry." + strings.TrimSuffix(strings.ToLower(domain), ".")
+	}
+	if !strings.EqualFold(parts[0], expected) {
+		return fmt.Errorf("hôte registry non autorisé: %q (attendu %q)", parts[0], expected)
+	}
+	return nil
+}
+
 func (s *Server) handleCIPolicyAuthorize(w http.ResponseWriter, r *http.Request) {
 	var body ciAuthorizeRequest
 	if err := decodeJSON(r, &body); err != nil {
@@ -368,6 +411,10 @@ func (s *Server) handleCIPolicyAuthorize(w http.ResponseWriter, r *http.Request)
 	}
 	ten, proj, req, claims, ok := s.ciPolicyContext(w, r, body.Project, body.Repository, body.Image, body.Forge, rawOIDC)
 	if !ok {
+		return
+	}
+	if err := s.validateCIRegistryImageHost(req.Image); err != nil {
+		writeErr(w, 403, "policy_denied", err.Error(), nil)
 		return
 	}
 	buildAuth, err := pipelines.AuthorizeBuild(r.Context(), claims, req)
@@ -416,6 +463,10 @@ func (s *Server) handleCIPolicyAttest(w http.ResponseWriter, r *http.Request) {
 	}
 	ten, proj, policyReq, claims, ok := s.ciPolicyContext(w, r, body.Project, body.Repository, body.Image, body.Forge, rawOIDC)
 	if !ok {
+		return
+	}
+	if err := s.validateCIRegistryImageHost(policyReq.Image); err != nil {
+		writeErr(w, 403, "policy_denied", err.Error(), nil)
 		return
 	}
 	if strings.TrimSpace(s.cfg.StateDir) == "" {

@@ -73,3 +73,33 @@ func TestRegistryServiceEnsureBuildsNativePodSpec(t *testing.T) {
 		t.Fatalf("invalid service spec: %v", err)
 	}
 }
+
+func TestRegistryEndpointFromPlatformURLAndDeployment(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://minicloud.ar-philipot.fr": "registry.minicloud.ar-philipot.fr",
+		"https://cloud.example.test/base":  "registry.cloud.example.test",
+		"http://127.0.0.1:8443":            "",
+		"http://localhost:8443":            "",
+		"":                                 "",
+	} {
+		if got := EndpointFromPlatformURL(in); got != want {
+			t.Fatalf("EndpointFromPlatformURL(%q)=%q want %q", in, got, want)
+		}
+	}
+	rt := &fakeRuntime{}
+	svc, err := NewService(ServiceConfig{Runtime: rt, StateDir: t.TempDir(), PlatformURL: "https://minicloud.example", InternalDomain: "home.lab"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := svc.Ensure(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dep.Endpoint != "registry.minicloud.example" || dep.EndpointHost() != "registry.minicloud.example" {
+		t.Fatalf("deployment endpoint=%q", dep.Endpoint)
+	}
+	loaded, err := LoadDeployment(svc.cfg.StateDir)
+	if err != nil || loaded.EndpointHost() != "registry.minicloud.example" {
+		t.Fatalf("loaded=%+v err=%v", loaded, err)
+	}
+}

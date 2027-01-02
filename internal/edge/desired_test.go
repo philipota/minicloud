@@ -90,14 +90,14 @@ func TestDesiredFromStoreProtectsAllTenantPublicHostsViaInternalIngress(t *testi
 	for _, r := range desired.Routes {
 		byHost[r.Host] = r
 	}
-	if len(byHost) != 8 {
-		t.Fatalf("routes=%+v want platform + shared hosts + Snikket groups/share + 2 tenants", desired.Routes)
+	if len(byHost) != 9 {
+		t.Fatalf("routes=%+v want platform + shared hosts (incl. registry) + Snikket groups/share + 2 tenants", desired.Routes)
 	}
 	platform, ok := byHost["minicloud.example.test"]
 	if !ok || !platform.Platform || platform.Profile != "browser" {
 		t.Fatalf("platform route=%+v", platform)
 	}
-	for _, sharedHost := range []string{"chat.minicloud.example.test", "meet.minicloud.example.test", "vpn.minicloud.example.test"} {
+	for _, sharedHost := range []string{"chat.minicloud.example.test", "meet.minicloud.example.test", "vpn.minicloud.example.test", "registry.minicloud.example.test"} {
 		route, ok := byHost[sharedHost]
 		if !ok || !route.Platform || route.Kind != "platform-shared" || route.UpstreamHost != "127.0.0.1" || route.UpstreamPort != 18080 {
 			t.Fatalf("shared platform route %s=%+v", sharedHost, route)
@@ -105,6 +105,10 @@ func TestDesiredFromStoreProtectsAllTenantPublicHostsViaInternalIngress(t *testi
 		if sharedHost == "chat.minicloud.example.test" {
 			if route.Profile != "streaming" || !route.Policy.WebSocket || route.Policy.UpstreamTimeoutSeconds != 3600 {
 				t.Fatalf("chat route must use realtime/websocket streaming profile: %+v", route)
+			}
+		} else if sharedHost == "registry.minicloud.example.test" {
+			if route.Profile != "registry" || route.Policy.MaxUploadMB < 1024 || route.Policy.BodyInspection != "off" {
+				t.Fatalf("registry route must use large-upload registry profile without WAF body blocking: %+v", route)
 			}
 		} else if route.Profile != "browser" {
 			t.Fatalf("shared platform route %s profile=%q want browser", sharedHost, route.Profile)

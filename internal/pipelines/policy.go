@@ -24,7 +24,7 @@ var (
 	branchRefRE = regexp.MustCompile(`^refs/heads/[A-Za-z0-9._/-]+$`)
 	cleanRefRE  = regexp.MustCompile(`^[A-Za-z0-9._/@+-]+$`)
 	versionVal  = regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,2}([-+][A-Za-z0-9._-]+)?$`)
-	moduleRE    = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	moduleRE    = regexp.MustCompile(`^[A-Za-z0-9_.-]+(:[A-Za-z0-9_.-]+)?$`)
 	inputTagRE  = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 )
 
