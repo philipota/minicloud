@@ -185,6 +185,7 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		}
 	}
 	m.pruneSnapshots(cfg.StateDir, 5)
+	pruneReleaseDirs(prefix)
 	return m.Status(ctx, prefix)
 }
 
@@ -310,5 +311,6 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 			return Status{}, rollbackErr(err)
 		}
 	}
+	pruneReleaseDirs(prefix)
 	return m.Status(ctx, prefix)
 }

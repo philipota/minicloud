@@ -24,13 +24,18 @@ type fakeRuntime struct {
 	backups  []string
 	deleted  []string
 	restored []string
+	port     int
 }
 
 func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
 	f.specs = append(f.specs, spec)
 	ports := map[string]int{}
 	for i, p := range spec.Ports {
-		ports[p.Name] = 16000 + i
+		if f.port > 0 {
+			ports[p.Name] = f.port
+		} else {
+			ports[p.Name] = 16000 + i
+		}
 	}
 	return cloudruntime.ObservedState{Running: true, HostPorts: ports}, nil
 }
@@ -690,5 +695,25 @@ func TestContainerAppSidecarsEnvFilesAndCapabilities(t *testing.T) {
 	r.Spec = badRaw
 	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-sidecar-bad"}, r); err == nil {
 		t.Fatal("unpinned sidecar image accepted")
+	}
+}
+
+func TestWorkloadCatalogExposesCheckReleaseAction(t *testing.T) {
+	cat, _, _, _, _ := setup(t)
+	for _, pair := range [][2]string{{"compute", "container-app"}, {"web", "static"}} {
+		rt, err := cat.Get(pair[0], pair[1])
+		if err != nil {
+			t.Fatalf("catalog missing %s/%s: %v", pair[0], pair[1], err)
+		}
+		found := false
+		for _, action := range rt.Actions {
+			if action == "check-release" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%s/%s actions=%v missing check-release", pair[0], pair[1], rt.Actions)
+		}
 	}
 }

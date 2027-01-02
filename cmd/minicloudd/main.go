@@ -26,6 +26,7 @@ import (
 	"github.com/philipota/minicloud/internal/ingress"
 	"github.com/philipota/minicloud/internal/meetbackend"
 	"github.com/philipota/minicloud/internal/pki"
+	"github.com/philipota/minicloud/internal/registry"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/version"
 )
@@ -237,6 +238,9 @@ func main() {
 			}
 			if host := publicHostname(cfg.PublicURL); host != "" {
 				staticRoutes := platformStaticRouteConfigs(host, cfg.ListenAddr, meetbackend.PlatformEmbeddedEnabled(), srv.SharedChatWebTarget())
+				if dep, derr := registry.LoadDeployment(*state); derr == nil && dep.EndpointHost() != "" && dep.BaseURL != "" {
+					staticRoutes[dep.EndpointHost()] = ingress.RouteConfig{Target: dep.BaseURL, Profile: "registry"}
+				}
 				if err := ing.SetStaticRouteConfigs(staticRoutes); err != nil {
 					log.Printf("ingress: route plateforme: %v", err)
 				}
@@ -319,6 +323,9 @@ func platformStaticRouteConfigs(host, listen string, meetEmbedded bool, chatWebT
 	}
 	for _, sharedHost := range edge.PlatformSharedHosts(host) {
 		route := ingress.RouteConfig{Target: target, Profile: "browser"}
+		if sharedHost == "registry."+host {
+			route.Profile = "registry"
+		}
 		if meetEmbedded && sharedHost == "meet."+host {
 			route.Target = meetbackend.PlatformWebTarget()
 		}

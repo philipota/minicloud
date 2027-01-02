@@ -319,3 +319,33 @@ func TestValidateServiceSpecPortRange(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateServiceSpecDevicesAllowlist(t *testing.T) {
+	base := ServiceSpec{ResourceUID: "r", Image: testImage}
+	ok := base
+	ok.Devices = []string{"/dev/fuse"}
+	if err := ValidateServiceSpec(ok); err != nil {
+		t.Fatalf("allowlisted device rejected: %v", err)
+	}
+	for _, bad := range [][]string{{"/dev/kvm"}, {"/dev/fuse", "../dev/fuse"}, {"/dev/fuse\n"}, {"/dev/fuse", "/dev/null"}} {
+		spec := base
+		spec.Devices = bad
+		if err := ValidateServiceSpec(spec); err == nil {
+			t.Fatalf("invalid devices accepted: %v", bad)
+		}
+	}
+}
+
+func TestValidateServiceSpecSecurityOptsAllowlist(t *testing.T) {
+	base := ServiceSpec{ResourceUID: "uid-1", Name: "agent", Image: "localhost/minicloud/pipelines-agent:13@sha256:" + strings.Repeat("a", 64)}
+	base.SecurityOpts = []string{"label=disable", "seccomp=unconfined"}
+	if err := ValidateServiceSpec(base); err != nil {
+		t.Fatalf("allowlisted security opts rejected: %v", err)
+	}
+	for _, bad := range []string{"privileged", "label=type:spc_t", "seccomp=unconfined,foo"} {
+		base.SecurityOpts = []string{bad}
+		if err := ValidateServiceSpec(base); err == nil {
+			t.Fatalf("unallowlisted security opt accepted: %q", bad)
+		}
+	}
+}

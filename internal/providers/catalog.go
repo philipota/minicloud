@@ -200,7 +200,29 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 			map[string]any{"type": "boolean"},
 			map[string]any{"type": "object", "additionalProperties": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "boolean"}}}},
 		),
-		"vault": map[string]any{"type": "string"},
+		"vault":           map[string]any{"type": "string"},
+		"imagePullSecret": map[string]any{"type": "string"},
+		"release": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"forge":      map[string]any{"type": "string", "minLength": 1},
+				"repository": map[string]any{"type": "string", "minLength": 1},
+				"asset":      map[string]any{"type": "string"},
+				"track":      map[string]any{"type": "string", "enum": []any{"stable", ""}},
+			},
+			"required": []string{"forge", "repository"},
+		},
+		"serviceConnectors": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{
+					"name":     map[string]any{"type": "string", "minLength": 1},
+					"resource": map[string]any{"type": "string", "minLength": 1},
+				},
+				"required": []string{"name", "resource"},
+			},
+		},
 		"secrets": map[string]any{
 			"type": "array",
 			"items": map[string]any{
@@ -309,9 +331,26 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 		props["env"] = map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}
 		props["workingDir"] = map[string]any{"type": "string"}
 		props["user"] = map[string]any{"type": "string"}
+		probeObj := map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"},
+				"initialDelaySeconds": map[string]any{"type": "integer", "minimum": 0},
+				"periodSeconds":       map[string]any{"type": "integer", "minimum": 0},
+				"timeoutSeconds":      map[string]any{"type": "integer", "minimum": 0},
+				"failureThreshold":    map[string]any{"type": "integer", "minimum": 0},
+			},
+		}
 		props["probes"] = map[string]any{
 			"type": "object", "additionalProperties": false,
-			"properties": map[string]any{"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"}},
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"},
+				"initialDelaySeconds": map[string]any{"type": "integer", "minimum": 0},
+				"periodSeconds":       map[string]any{"type": "integer", "minimum": 0},
+				"timeoutSeconds":      map[string]any{"type": "integer", "minimum": 0},
+				"failureThreshold":    map[string]any{"type": "integer", "minimum": 0},
+				"readiness":           probeObj, "liveness": probeObj, "startup": probeObj,
+			},
 		}
 		props["files"] = filesSpecProp()
 		props["sidecars"] = map[string]any{
@@ -433,7 +472,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			imageFn                     func(r domain.Resource) string
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
-			provider: "dev", kind: "git", name: "MiniCloud Git (Forgejo)", image: images.Forgejo13,
+			provider: "dev", kind: "git", name: "MiniCloud Git (Forgejo)", image: images.Forgejo15,
 			// Run Forgejo directly as the mapped application UID instead of the
 			// image's root s6 supervisor, which cannot write its lock files as
 			// a non-root user. The wrapper creates the persistent layout and
@@ -461,7 +500,9 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 				return map[string]string{
 					"HOME": "/data/git", "GITEA_WORK_DIR": "/data/gitea", "GITEA_CUSTOM": "/data/gitea",
 					"FORGEJO__server__HTTP_PORT": "3000", "FORGEJO__database__DB_TYPE": "sqlite3",
-					"FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": rootURL,
+					"FORGEJO__actions__ENABLED":             "true",
+					"FORGEJO__actions__DEFAULT_ACTIONS_URL": forgejoActionsDefaultURL(),
+					"FORGEJO__security__INSTALL_LOCK":       "true", "FORGEJO__server__ROOT_URL": rootURL,
 					"FORGEJO__server__DOMAIN": domainName, "FORGEJO__server__SSH_DOMAIN": domainName,
 					"FORGEJO__server__DISABLE_SSH": "true", "FORGEJO__server__LANDING_PAGE": "login",
 					"FORGEJO__service__DISABLE_REGISTRATION": "true",
@@ -508,7 +549,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			extra: func(r domain.Resource) map[string]any {
 				return map[string]any{"engine": "caddy-static", "docsUrl": "/"}
 			},
-			actions:   []string{"backup", "restore", "restart"},
+			actions:   []string{"backup", "restore", "restart", "check-release"},
 			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
 		},
 		struct {
@@ -654,12 +695,29 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	caType := catalog.ResourceType{Provider: "compute", Kind: "container-app", Name: "MiniCloud Container App", Versions: []string{"v1"},
 		SpecSchema: serviceSpecSchema("compute", "container-app", nil),
 		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},
-		Actions:    []string{"restart", "backup", "restore", "rotate-secret"},
+		Actions:    []string{"restart", "backup", "restore", "rotate-secret", "check-release"},
 	}
 	if err := registerType(caType); err != nil {
 		return err
 	}
 	res.RegisterProvider("compute", "container-app", ca)
+
+	agentProv := &pipelinesAgentProvider{rt: rt, sec: sec, st: st, stateDir: stateDir}
+	agentType := catalog.ResourceType{
+		Provider: "pipelines", Kind: "agent", Name: "MiniCloud Pipelines Agent", Versions: []string{"v1"},
+		SpecSchema: serviceSpecSchema("pipelines", "agent", map[string]any{
+			"git":         map[string]any{"type": "string", "minLength": 1},
+			"labels":      stringArrayProp(),
+			"capacity":    map[string]any{"type": "integer", "minimum": 0, "maximum": 64},
+			"description": map[string]any{"type": "string"},
+		}),
+		Plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 5}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}},
+		Actions: []string{"restart"},
+	}
+	if err := registerType(agentType); err != nil {
+		return err
+	}
+	res.RegisterProvider("pipelines", "agent", agentProv)
 
 	kv := &keyVaultProvider{sec: sec, repo: keyvault.NewDBRepository(st, sec), stateDir: stateDir}
 	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("security", "keyvault", map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}

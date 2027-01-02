@@ -171,7 +171,7 @@ func TestOpenControllerRegistersSharedDirectoryJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Jobs.Definitions != 10 || report.Jobs.Runs != 10 || report.Jobs.Succeeded != 10 ||
+	if report.Jobs.Definitions != 14 || report.Jobs.Runs != 14 || report.Jobs.Succeeded != 14 ||
 		report.Jobs.Failed != 0 || len(report.Jobs.Errors) != 0 {
 		t.Fatalf("unexpected jobs report=%+v", report.Jobs)
 	}

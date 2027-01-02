@@ -51,15 +51,17 @@ runtime conteneur Podman (`local-systemd-podman`), DNS/ingress TLS/ACME et sauve
 
 ## Démarrage local en quelques minutes
 
-Prérequis : Go 1.27+, Node 22 pour le portail, Linux avec systemd/Podman pour
-le runtime complet. Pour un essai sans root :
+Prérequis : Podman (et `make`/bash) pour exécuter **toutes** les toolchains
+depuis des images OCI épinglées (`scripts/oci-toolchains.env` : Go, Node,
+Python, OpenTofu, MkDocs Material, ShellCheck, prek), Linux avec systemd/Podman
+pour le runtime complet. Pour un essai sans root :
 
 ```bash
-# 1. Construire le portail embarqué
-(cd portal && npm ci && npm run build)
+# 1. Construire le portail embarqué via l'image OCI Node épinglée
+make portal-install portal-build
 
-# 2. Construire le CLI
-go build -o /tmp/minicloudctl ./cmd/minicloudctl
+# 2. Construire le CLI via l'image OCI Go
+make build   # binaires dans /tmp/minicloudctl, /tmp/minicloudd, /tmp/minicloud-sidecar
 
 # 3. Démarrer un état local de développement (sans systemd)
 /tmp/minicloudctl system bootstrap \
@@ -90,6 +92,10 @@ Clients API complets, sans secret en dur, avec les variables neutres
 Exemples Managed Identity dans un pod (sidecar MSI + MSAL) :
 [Python](https://github.com/philipota/minicloud/tree/main/examples/python/msi_mariadb)
 et [Node](https://github.com/philipota/minicloud/tree/main/examples/node/msi-client).
+
+Exemples réels prêts à livrer pour toutes les stacks (Python, Go, Java
+Spring Boot/Quarkus, Kotlin Ktor/Spring Boot/Quarkus, Rust, .NET, Node, Bun,
+Next.js, Hugo, OCI générique) : [`examples/pipelines-apps/`](https://github.com/philipota/minicloud/tree/main/examples/pipelines-apps/README.md).
 
 ## Documentation de référence
 
@@ -182,17 +188,18 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 
 ## Démarrage rapide
 
-Prérequis : Go 1.27 pour compiler depuis les sources, Node 22 uniquement pour
-construire les assets du portail (aucun runtime Node en production), Linux avec
-systemd et Podman (sans dépendance Quadlet ; Podman secrets) pour le service
-géré et les conteneurs (les flags `--no-systemd --no-start` permettent une
-installation locale sans root).
+Prérequis : Podman pour exécuter toutes les toolchains depuis des images OCI
+épinglées (`scripts/oci-toolchains.env` ; aucun Go/Node/npm/Python/MkDocs/
+OpenTofu local requis, aucun runtime Node en production), Linux avec systemd et
+Podman (sans dépendance Quadlet ; Podman secrets) pour le service géré et les
+conteneurs (les flags `--no-systemd --no-start` permettent une installation
+locale sans root).
 
 ```bash
 # Depuis la racine du dépôt
-# 1. Construire le portail (assets embarqués) puis le CLI
-(cd portal && npm ci && npm run check && npm run build)
-go build -o /tmp/minicloudctl ./cmd/minicloudctl
+# 1. Construire le portail (assets embarqués, image OCI Node) puis le CLI (image OCI Go)
+make portal-install portal-check portal-build
+make build
 
 # 2. Construire une release versionnée et ses checksums
 /tmp/minicloudctl release build --version 0.1.0 --output dist --source-dir .
@@ -239,17 +246,18 @@ l'état existant.
 ## Vérifications de développement
 
 ```bash
-go test ./... && go vet ./...
-(cd provider-opentofu && go test ./... && go vet ./...)
-(cd portal && npm run check && npm run build)
-for d in examples/homelab/bootstrap examples/homelab/platform; do
-  (cd "$d" && tofu fmt -check -diff && tofu validate)
-done
-./scripts/ci_local.sh
+make test
+make vet
+make provider-test
+make portal-install portal-check portal-build portal-test
+make example-format example-validate
+make ci
 graphify update .
 ```
 
-La CI GitHub (`.github/workflows/ci.yml`) exécute `prek` puis
+Toutes ces toolchains (Go, Node, Bun, Python, OpenTofu, MkDocs, ShellCheck, prek)
+sont exécutées via les images OCI épinglées de `scripts/oci-toolchains.env`.
+La CI GitHub (`.github/workflows/ci.yml`) exécute les mêmes images OCI via
 `scripts/ci_local.sh`. Le pipeline de sécurité
 (`.github/workflows/security.yml`) lance Gitleaks, Semgrep (OWASP Top 10,
 secrets, Go/Python/JS/TS), `govulncheck`, `npm audit`, `actionlint`,

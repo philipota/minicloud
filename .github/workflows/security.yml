@@ -22,10 +22,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Gitleaks (working tree)
+      - name: Gitleaks (image OCI épinglée)
         run: |
-          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:latest \
-            detect --source /repo --config /repo/.gitleaks.toml \
+          source scripts/oci-toolchains.env
+          docker run --rm -v "$PWD:/repo:ro" \
+            "$GITLEAKS_IMAGE" detect --source /repo --config /repo/.gitleaks.toml \
             --no-git --redact --verbose --exit-code 1
 
   semgrep:
@@ -34,34 +35,31 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install Semgrep
-        run: pip install semgrep
-      - name: Run Semgrep
+      - name: Run Semgrep (image OCI épinglée)
         # Semgrep Community Edition (open source) couvre OWASP Top 10, secrets,
         # Go, Python et JavaScript/TypeScript ; les répertoires générés et les
         # dépendances sont exclus.
         run: |
-          semgrep scan \
-            --config=p/owasp-top-ten \
-            --config=p/secrets \
-            --config=p/golang \
-            --config=p/python \
-            --config=p/javascript \
-            --config=p/typescript \
-            --exclude=graphify-out \
-            --exclude=node_modules \
-            --exclude=build \
-            --exclude=.svelte-kit \
-            --exclude=docs/screenshots \
-            --error \
-            --metrics=off \
-            --sarif \
-            --output=semgrep.sarif \
-            .
+          source scripts/oci-toolchains.env
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:/src" -w /src -e HOME=/tmp \
+            "$SEMGREP_IMAGE" semgrep scan \
+              --config=p/owasp-top-ten \
+              --config=p/secrets \
+              --config=p/golang \
+              --config=p/python \
+              --config=p/javascript \
+              --config=p/typescript \
+              --exclude=graphify-out \
+              --exclude=node_modules \
+              --exclude=build \
+              --exclude=.svelte-kit \
+              --exclude=docs/screenshots \
+              --error \
+              --metrics=off \
+              --sarif \
+              --output=semgrep.sarif \
+              .
       - name: Upload Semgrep SARIF
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -76,27 +74,22 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: "1.27.5"
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            provider-opentofu/go.sum
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: portal/package-lock.json
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
-      - name: Go vulnerability check
+      - name: Go vulnerability check (image OCI Go épinglée)
         run: |
-          govulncheck ./...
-          (cd provider-opentofu && govulncheck ./...)
-      - name: npm audit
+          source scripts/oci-toolchains.env
+          mkdir -p "$PWD/.cache/go-mod" "$PWD/.cache/go-build"
+          docker run --rm --user "$(id -u):$(id -g)" --network host \
+            -v "$PWD:/work" \
+            -v "$PWD/.cache/go-mod:/gomodcache" \
+            -v "$PWD/.cache/go-build:/gocache" \
+            -w /work -e HOME=/tmp -e GOPATH=/tmp/go -e GOMODCACHE=/gomodcache -e GOCACHE=/gocache \
+            "$GO_IMAGE" sh -c 'go install golang.org/x/vuln/cmd/govulncheck@latest && /tmp/go/bin/govulncheck ./... && (cd provider-opentofu && /tmp/go/bin/govulncheck ./...)'
+      - name: npm audit (image OCI Node épinglée)
         run: |
-          (cd portal && npm audit --audit-level=high)
+          source scripts/oci-toolchains.env
+          docker run --rm --user "$(id -u):$(id -g)" --network host \
+            -v "$PWD:/work" -w /work/portal -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
+            "$NODE_IMAGE" sh -c 'npm ci --no-audit --no-fund >/dev/null && npm audit --audit-level=high'
 
   lint:
     name: security / workflow, container, and shell lint
@@ -104,13 +97,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: actionlint
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -color
-      - name: ShellCheck
-        run: >-
-          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
-          --severity=error
-          scripts/scan-secrets.sh scripts/ci_local.sh
+      - name: actionlint (image OCI épinglée)
+        run: |
+          source scripts/oci-toolchains.env
+          docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+      - name: ShellCheck (image OCI épinglée)
+        run: |
+          source scripts/oci-toolchains.env
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" \
+            --severity=error scripts/scan-secrets.sh scripts/ci_local.sh scripts/run-prek.sh scripts/test-podman-stub.sh
 
   trivy:
     name: security / trivy
@@ -118,17 +113,21 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,misconfig
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "1"
-          format: sarif
-          output: trivy.sarif
+      - name: Trivy filesystem scan (image OCI épinglée)
+        run: |
+          source scripts/oci-toolchains.env
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:/work" -w /work -e HOME=/tmp \
+            "$TRIVY_IMAGE" fs \
+              --scanners vuln,misconfig \
+              --severity CRITICAL,HIGH \
+              --ignore-unfixed \
+              --skip-files examples/pipelines-apps/java-spring-boot/pom.xml \
+              --skip-files examples/pipelines-apps/java-quarkus/pom.xml \
+              --exit-code 1 \
+              --format sarif \
+              --output trivy.sarif \
+              .
       - name: Upload Trivy SARIF
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

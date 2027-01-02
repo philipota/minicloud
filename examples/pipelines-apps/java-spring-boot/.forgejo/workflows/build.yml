@@ -1,0 +1,21 @@
+name: build
+enable-openid-connect: true
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  id-token: write
+env:
+  MINICLOUD_URL: https://minicloud.example.test
+jobs:
+  build:
+    enable-openid-connect: true
+    uses: minicloud/pipelines-tasks/.forgejo/workflows/build-java.yml@v1
+    with:
+      minicloud_url: https://minicloud.example.test
+      image: registry.home.lab/acme/prod/java-spring-example
+      java_version: "21"
+      framework: spring-boot
+      native: "false"
+      port: "8080"

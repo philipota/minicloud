@@ -428,7 +428,7 @@ func runResources(ctx context.Context, client *APIClient, env *Env, globals Glob
 			return err
 		}
 		return writeCommandOutput(env, globals, out, nil)
-	case "create":
+	case "create", "update":
 		var project, group, provider, typ, name, plan, spec string
 		if _, err := parseFlags(env, "resource create", args[1:], func(fs *flag.FlagSet) {
 			fs.StringVar(&project, "project", "", "project")
@@ -1032,8 +1032,11 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 		if len(args) >= 2 && args[1] == "jobs" {
 			return runPlatformJobs(ctx, client, env, globals, args[2:])
 		}
+		if len(args) >= 3 && args[1] == "service" && args[2] == "status" {
+			return runPlatformServiceStatus(ctx, client, env, globals, args[3:])
+		}
 		if len(args) < 3 || args[1] != "service" || args[2] != "list" {
-			return errors.New("usage: platform service list | access | shared-accounts | config list|get|set | resync | dbstudio status|connections|config|resync|client-secret | jobs list|run | meet create|list|show|delete | health | vpn status|peers list|create|config|revoke")
+			return errors.New("usage: platform service list|status | access | shared-accounts | config list|get|set | resync | dbstudio status|connections|config|resync|client-secret | jobs list|run | meet create|list|show|delete | health | vpn status|peers list|create|config|revoke")
 		}
 		var out map[string]any
 		if err := client.Do(ctx, http.MethodGet, "/api/v1/platform/services", nil, &out); err != nil {

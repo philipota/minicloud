@@ -148,6 +148,12 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Capabilities: []string{"channels", "messages"},
 		Backend:      "native", BackendVersion: "1", Hidden: true,
 	},
+	"pipelines/agent": {
+		Service: "pipelines", ServiceVersion: serviceVersion2026, Name: "MiniCloud Pipelines Agent",
+		Description:  "Agent CI dédié (PaaS) avec Podman rootless imbriqué.",
+		Capabilities: []string{"ci", "runner", "podman", "attestation"},
+		Backend:      "ci-runner", BackendVersion: "13",
+	},
 	"web/static": {
 		Service: "web", ServiceVersion: serviceVersion2026, Name: "MiniCloud Web",
 		Description:  "Site statique managé derrière le contrat Web MiniCloud.",

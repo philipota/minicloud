@@ -287,6 +287,11 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 				// long-lived streaming profile with WebSocket enabled.
 				profile = "streaming"
 			}
+			if sharedHost == "registry."+platformHost {
+				// Registry clients push large OCI layers and must not be
+				// challenged or body-inspected by the browser WAF profile.
+				profile = "registry"
+			}
 			platformHosts = append(platformHosts, platformRouteHost{host: sharedHost, profile: profile})
 		}
 		// Snikket serves the web portal on chat.<host> and dedicated MUC/upload

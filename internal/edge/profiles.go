@@ -70,10 +70,17 @@ var edgeProfiles = map[string]EdgeProfile{
 		UpstreamTimeoutSeconds: 30, WebSocket: false,
 		BypassPaths: []string{"/.well-known", "/healthz", "/metrics"},
 	},
+	"registry": {
+		Name: "registry", Description: "OCI registry API (token-authenticated); large blobs, no WAF body inspection",
+		RequestsPerMinute: 6000, MinRequestsPerMinute: 600, Burst: 600, MaxConnections: 200,
+		MaxUploadMB: 2048, BodyInspection: "off", UnderAttack: "off", SecurityHeaders: "off",
+		UpstreamTimeoutSeconds: 600, WebSocket: false,
+		BypassPaths: []string{"/v2", "/healthz", "/metrics"},
+	},
 }
 
 func Profiles() []EdgeProfile {
-	order := []string{"browser", "api", "service", "upload", "streaming", "static"}
+	order := []string{"browser", "api", "service", "upload", "streaming", "static", "registry"}
 	out := make([]EdgeProfile, 0, len(order))
 	for _, name := range order {
 		out = append(out, edgeProfiles[name])

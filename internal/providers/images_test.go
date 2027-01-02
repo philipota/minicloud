@@ -22,7 +22,7 @@ func TestPinnedImageConstantsAreValid(t *testing.T) {
 		"sync-in":    images.SyncInServer271,
 		"eurooffice": images.EuroOfficeDocumentserver931,
 		"drawio":     images.Drawio3309,
-		"forgejo":    images.Forgejo13,
+		"forgejo":    images.Forgejo15,
 		"wg-easy":    images.WGEasy15,
 		"libredb":    images.LibreDBStudio250,
 		"caddy":      images.Caddy210Alpine,

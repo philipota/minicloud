@@ -906,3 +906,52 @@ func TestMarkEdgeStartingInvalidatesStaleReadiness(t *testing.T) {
 		t.Fatal("stale pre-upgrade edge readiness accepted")
 	}
 }
+
+func TestUpdateAndProviderInstallPruneOldBuilds(t *testing.T) {
+	dir := t.TempDir()
+	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
+	a2 := makeRelease(t, filepath.Join(dir, "r2"), "2.0.0")
+	a3 := makeRelease(t, filepath.Join(dir, "r3"), "3.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	runner := &fakeRunner{}
+	mgr := &Manager{Runner: runner, HealthCheck: func(ctx context.Context, listen string) error { return nil }, HealthTries: 1, HealthDelay: 1}
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: a1, NoStart: true, Listen: "127.0.0.1:19443"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, archive := range []string{a2, a3} {
+		if _, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: archive}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(prefix, "releases"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if strings.Join(names, ",") != "2.0.0,3.0.0" {
+		t.Fatalf("releases after prune=%v want [2.0.0 3.0.0]", names)
+	}
+	mirror := filepath.Join(dir, "plugins")
+	if _, err := mgr.ProviderInstall(context.Background(), prefix, "2.0.0", mirror, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.ProviderInstall(context.Background(), prefix, "", mirror, ""); err != nil {
+		t.Fatal(err)
+	}
+	providers, err := os.ReadDir(filepath.Join(mirror, "registry.opentofu.org", "minicloud", "minicloud"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var versions []string
+	for _, entry := range providers {
+		versions = append(versions, entry.Name())
+	}
+	if strings.Join(versions, ",") != "2.0.0,3.0.0" {
+		t.Fatalf("providers after prune=%v want [2.0.0 3.0.0]", versions)
+	}
+}

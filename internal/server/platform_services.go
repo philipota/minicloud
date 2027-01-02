@@ -116,6 +116,20 @@ func platformServices() []platformServiceInfo {
 			Endpoints:    []string{"https://git.{tenantUid}.{internalDomain}"},
 		},
 		{
+			ID: "registry", Name: "MiniCloud Container Registry", Category: "Livraison",
+			Description: "Registre OCI natif MiniCloud avec auth OIDC/RBAC, namespaces, rétention et GC.",
+			Scope:       "platform", Shared: true, AlwaysOn: false,
+			Capabilities: []string{"oci-registry", "pull", "push", "gc", "quotas", "tls"},
+			Endpoints:    []string{"minicloud://registry"},
+		},
+		{
+			ID: "pipelines", Name: "MiniCloud Pipelines", Category: "Livraison",
+			Description: "Agents CI partagés MiniCloud pour Forgejo Actions, tâches de build standardisées et attestation de release.",
+			Scope:       "platform", Shared: true, AlwaysOn: false,
+			Capabilities: []string{"ci", "runners", "shared-agents", "oidc", "attestation", "tls"},
+			Endpoints:    []string{"minicloud://pipelines"},
+		},
+		{
 			ID: "drive", Name: "MiniCloud Drive", Category: "Stockage & fichiers",
 			Description: "Espace personnel de fichiers synchronisé, avec compte et quota créés automatiquement pour chaque utilisateur actif.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,

@@ -1,0 +1,25 @@
+# MiniCloud Pipelines Agent image: Forgejo Runner + rootless nested Podman.
+# The upstream runner image has no Podman, so the agent image adds it explicitly.
+FROM data.forgejo.org/forgejo/runner:13@sha256:dfed1649a5ab391f3d62089314e463937f4fb8075f29b1f4bd1d2ca73186ad65
+
+USER root
+RUN apk add --no-cache podman conmon crun fuse-overlayfs passt slirp4netns shadow ca-certificates \
+ && addgroup -g 1001 -S runner \
+ && adduser -u 1001 -G runner -S -D -h /data -s /bin/sh runner \
+ && printf 'runner:100000:65536\n' >> /etc/subuid \
+ && printf 'runner:100000:65536\n' >> /etc/subgid \
+ && mkdir -p /etc/containers /run/podman /data/containers/storage /data/run /data/tmp /opt/minicloud/podman-client/bin /opt/minicloud/podman-client/lib \
+ && cp /usr/bin/podman /opt/minicloud/podman-client/bin/podman-real \
+ && for path in $(ldd /usr/bin/podman | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}'); do cp -L "$path" "/opt/minicloud/podman-client/lib/$(basename "$path")"; done \
+ && printf '#!/bin/sh\nexec /opt/minicloud/podman-client/lib/ld-musl-x86_64.so.1 --library-path /opt/minicloud/podman-client/lib /opt/minicloud/podman-client/bin/podman-real --remote --url "${CONTAINER_HOST:-unix:///var/run/docker.sock}" "$@"\n' > /opt/minicloud/podman-client/bin/podman \
+ && chmod 755 /opt/minicloud/podman-client/bin/podman \
+ && printf '[storage]\ndriver = "vfs"\nrunroot = "/data/run/containers"\ngraphroot = "/data/containers/storage"\n' > /etc/containers/storage.conf \
+ && printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n[containers]\ncgroups = "disabled"\n[network]\ndefault_network = "host"\n' > /etc/containers/containers.conf \
+ && chown -R runner:runner /run/podman /data
+
+COPY images/pipelines-agent/entrypoint.sh /usr/local/bin/minicloud-runner-entrypoint
+RUN chmod 755 /usr/local/bin/minicloud-runner-entrypoint
+USER 1001:1001
+WORKDIR /data
+ENTRYPOINT ["/usr/local/bin/minicloud-runner-entrypoint"]
+CMD ["daemon", "--config", "/etc/runner/config.yaml"]

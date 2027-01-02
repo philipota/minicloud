@@ -346,7 +346,7 @@ func TestEdgeManagerSyncBuildsDesiredStateAndBootstrapsOnDemand(t *testing.T) {
 		t.Fatalf("calls bootstrap=%d sync=%d", gw.bootstrapCalls, gw.syncCalls)
 	}
 	desired := gw.lastDesired
-	if len(desired.Routes) != 7 {
+	if len(desired.Routes) != 8 {
 		t.Fatalf("routes=%+v", desired.Routes)
 	}
 	for _, r := range desired.Routes {
@@ -354,7 +354,7 @@ func TestEdgeManagerSyncBuildsDesiredStateAndBootstrapsOnDemand(t *testing.T) {
 			t.Fatalf("route %s upstream=%s:%d", r.Host, r.UpstreamHost, r.UpstreamPort)
 		}
 	}
-	if res.Result.Routes != 7 || res.Result.DeploymentID != 42 {
+	if res.Result.Routes != 8 || res.Result.DeploymentID != 42 {
 		t.Fatalf("sync result=%+v", res)
 	}
 	// Persist last sync metadata for observability.
@@ -391,7 +391,7 @@ func TestEdgeManagerSyncQuarantinesInvalidPublicResourceAndContinues(t *testing.
 	if len(outcome.Desired.Rejected) != 1 || outcome.Desired.Rejected[0].ResourceUID != "bad-acme" {
 		t.Fatalf("rejected resources=%+v", outcome.Desired.Rejected)
 	}
-	if len(gw.lastDesired.Routes) != 7 {
+	if len(gw.lastDesired.Routes) != 8 {
 		t.Fatalf("valid routes not synchronized: %+v", gw.lastDesired.Routes)
 	}
 }

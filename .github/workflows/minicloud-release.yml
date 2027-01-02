@@ -16,44 +16,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: "1.27.5"
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            provider-opentofu/go.sum
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: portal/package-lock.json
-
-      - name: Build and check portal
-        working-directory: portal
-        run: |
-          npm ci
-          npm run check
-          npm run build
-
-      - name: Test MiniCloud control plane
-        run: |
-          go test ./...
-          go vet ./...
-
-      - name: Test OpenTofu provider
-        working-directory: provider-opentofu
-        run: |
-          go test ./...
-          go vet ./...
-
-      - name: Build release CLI
-        run: go build -o /tmp/minicloudctl ./cmd/minicloudctl
 
       - name: Determine version
         id: version
@@ -66,12 +31,46 @@ jobs:
             echo "value=${INPUT_VERSION}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Package MiniCloud releases (amd64 + arm64)
+      - name: Build and check portal (image OCI Node épinglée)
+        run: |
+          source scripts/oci-toolchains.env
+          docker run --rm --user "$(id -u):$(id -g)" --network host \
+            -v "$PWD:/work" -w /work/portal -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -e CI=1 \
+            "$NODE_IMAGE" sh -c 'npm ci --no-audit --no-fund && npm run check && npm run build'
+
+      - name: Test MiniCloud control plane and provider (image OCI Go)
+        run: |
+          source scripts/oci-toolchains.env
+          mkdir -p "$PWD/.cache/go-mod" "$PWD/.cache/go-build" "$PWD/.cache/test-bin"
+          ./scripts/test-podman-stub.sh "$PWD/.cache/test-bin"
+          go_run() {
+            local workdir="$1"; shift
+            docker run --rm --user "$(id -u):$(id -g)" --network host \
+              -v "$PWD:/work" \
+              -v "$PWD/.cache/go-mod:/gomodcache" \
+              -v "$PWD/.cache/go-build:/gocache" \
+              -v "$PWD/.cache/test-bin:/opt/testbin:ro" \
+              -w "$workdir" -e HOME=/tmp -e GOMODCACHE=/gomodcache -e GOCACHE=/gocache \
+              -e PATH=/opt/testbin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+              "$GO_IMAGE" "$@"
+          }
+          go_run /work go test ./...
+          go_run /work go vet ./...
+          go_run /work/provider-opentofu sh -c 'go test ./... && go vet ./...'
+
+      - name: Package MiniCloud releases amd64 + arm64 (image OCI Go)
         env:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
-          /tmp/minicloudctl release build --version "${VERSION}" --output dist --source-dir . --os linux --arch amd64
-          /tmp/minicloudctl release build --version "${VERSION}" --output dist --source-dir . --os linux --arch arm64
+          source scripts/oci-toolchains.env
+          mkdir -p "$PWD/.cache/go-mod" "$PWD/.cache/go-build" dist
+          docker run --rm --user "$(id -u):$(id -g)" --network host \
+            -v "$PWD:/work" \
+            -v "$PWD/.cache/go-mod:/gomodcache" \
+            -v "$PWD/.cache/go-build:/gocache" \
+            -w /work -e HOME=/tmp -e GOMODCACHE=/gomodcache -e GOCACHE=/gocache \
+            -e VERSION="$VERSION" \
+            "$GO_IMAGE" sh -c 'go build -o /tmp/minicloudctl ./cmd/minicloudctl && /tmp/minicloudctl release build --version "$VERSION" --output /work/dist --source-dir /work --os linux --arch amd64 && /tmp/minicloudctl release build --version "$VERSION" --output /work/dist --source-dir /work --os linux --arch arm64'
           cat dist/minicloud-SHA256SUMS
 
       - name: Publish GitHub Release
@@ -89,3 +88,7 @@ jobs:
               --title "MiniCloud ${GITHUB_REF_NAME#minicloud-v}" \
               --generate-notes
           fi
+
+      - name: Purge des artefacts de build
+        if: always()
+        run: ./scripts/purge-build.sh

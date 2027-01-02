@@ -5,13 +5,14 @@ Merci de contribuer ! Le projet est distribué sous licence MIT (voir
 
 ## Prérequis de développement
 
-- Go **1.27.5** ou compatible 1.27+ ;
-- Node.js **22** et npm pour construire le portail SvelteKit ;
-- Linux avec `systemd` et `podman` uniquement pour les tests/essais du runtime
-  local (les tests Go utilisent majoritairement des fixtures) ;
-- `tofu` OpenTofu optionnel pour valider `examples/homelab/` et certains tests
-  d'acceptance ;
-- Python 3 optionnel pour le site de documentation (`mkdocs-material`).
+- Podman et `make`/bash : **toutes** les toolchains de build, test, documentation
+  et validation sont exécutées depuis des images OCI épinglées dans
+  `scripts/oci-toolchains.env` (Go 1.27.5, Node 22, Bun 1.5, Python 3.12,
+  OpenTofu 1.13.14, MkDocs Material 9, ShellCheck 0.10.0, prek 0.6.2) ;
+  aucun Go/Node/npm/Python/MkDocs/OpenTofu/prek local n'est requis ;
+- Linux avec `systemd` et `podman` pour le runtime local et les tests/essais ;
+- le provider OpenTofu et `examples/homelab/` sont testés/validés dans les
+  images OCI Go et OpenTofu.
 
 ## Mise en route
 
@@ -19,34 +20,33 @@ Merci de contribuer ! Le projet est distribué sous licence MIT (voir
 git clone https://github.com/philipota/minicloud.git
 cd minicloud
 
-# Portail embarqué
-(cd portal && npm ci && npm run check && npm run build)
+# Portail embarqué (image OCI Node épinglée via Podman)
+make portal-install portal-check portal-build
 
-# CLI / serveur
-go build -o /tmp/minicloudctl ./cmd/minicloudctl
-go test ./...
-go vet ./...
+# CLI / serveur (image OCI Go)
+make build
+make test
+make vet
 
-# Provider OpenTofu (module séparé)
-(cd provider-opentofu && go test ./... && go vet ./...)
+# Provider OpenTofu (image OCI Go)
+make provider-test
 
-# CI locale complète (recommandée avant toute PR)
-./scripts/ci_local.sh
+# CI locale complète (recommandée avant toute PR, toutes toolchains OCI)
+make ci
 ```
 
 Hooks locaux optionnels avec `prek` :
 
 ```bash
 make hooks
-prek run --all-files --stage pre-commit
+make prek-run
 ```
 
 Le pre-push et la CI exécutent `scripts/ci_local.sh` et le scan anti-secrets.
 Le site de documentation se construit séparément :
 
 ```bash
-python3 -m pip install -r requirements-docs.txt
-mkdocs build
+make docs-build   # image OCI mkdocs-material épinglée via Podman
 ```
 
 ## Organisation du dépôt

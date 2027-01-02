@@ -26,6 +26,8 @@ const (
 	SectionSecurity      Section = "security"
 	SectionRuntime       Section = "runtime"
 	SectionAutonomy      Section = "autonomy"
+	SectionRegistry      Section = "registry"
+	SectionPipelines     Section = "pipelines"
 )
 
 type Definition struct {
@@ -71,6 +73,8 @@ func Definitions() []Definition {
 		{Name: SectionSecurity, Title: "Sécurité", Schema: schemaObj(map[string]any{"sessionTTLMinutes": map[string]any{"type": "integer", "minimum": 1}}), Defaults: defaultsObj(map[string]any{"sessionTTLMinutes": 720})},
 		{Name: SectionRuntime, Title: "Runtime", Schema: schemaObj(map[string]any{"dataDir": map[string]any{"type": "string"}, "defaultStorageClass": map[string]any{"type": "string"}}), Defaults: defaultsObj(map[string]any{"dataDir": "/var/lib/minicloud", "defaultStorageClass": "local"})},
 		{Name: SectionAutonomy, Title: "Auto-administration", Schema: schemaObj(map[string]any{"reconcileIntervalSeconds": map[string]any{"type": "integer", "minimum": 5}, "autoHeal": map[string]any{"type": "boolean"}, "autoBackup": map[string]any{"type": "boolean"}, "backupIntervalHours": map[string]any{"type": "integer", "minimum": 1}, "operationRetentionDays": map[string]any{"type": "integer", "minimum": 1}}), Defaults: defaultsObj(map[string]any{"reconcileIntervalSeconds": 30, "autoHeal": true, "autoBackup": true, "backupIntervalHours": 24, "operationRetentionDays": 30})},
+		{Name: SectionRegistry, Title: "MiniCloud Container Registry", Schema: schemaObj(map[string]any{"enabled": map[string]any{"type": "boolean"}, "endpoint": map[string]any{"type": "string"}, "publicExposure": map[string]any{"type": "boolean"}, "retentionKeep": map[string]any{"type": "integer", "minimum": 1}, "quotaMb": map[string]any{"type": "integer", "minimum": 1}}), Defaults: defaultsObj(map[string]any{"enabled": false, "endpoint": "", "publicExposure": false, "retentionKeep": 10, "quotaMb": 1024})},
+		{Name: SectionPipelines, Title: "MiniCloud Pipelines", Schema: schemaObj(map[string]any{"enabled": map[string]any{"type": "boolean"}, "labels": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}, "maxConcurrent": map[string]any{"type": "integer", "minimum": 0}, "agents": map[string]any{"type": "integer", "minimum": 1, "maximum": 16}, "actionMirror": map[string]any{"type": "string"}, "defaultRef": map[string]any{"type": "string"}, "approvedRefs": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}), Defaults: defaultsObj(map[string]any{"enabled": false, "labels": []string{"linux", "podman", "saas"}, "maxConcurrent": 1, "agents": 1, "actionMirror": "", "defaultRef": "v1", "approvedRefs": []string{"v1"}})},
 	}
 }
 

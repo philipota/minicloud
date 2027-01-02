@@ -61,6 +61,10 @@
   function actionList() {
     return (resourceActions || []).map((a: any) => typeof a === "string" ? a : a.name).filter(Boolean);
   }
+  async function checkRelease() {
+    if (!r) return;
+    await actions.resourceAction(r, "check-release", {});
+  }
   async function issueCredential() {
     if (!r || !credentialUser.trim()) return;
     await actions.issueDatabaseCredential(r, credentialUser, Number(credentialTtl) || 3600);
@@ -148,7 +152,10 @@
     </div>
   {:else if app.resourceTab === "actions"}
     <section class="panel panel-pad">
-      <div class="section-head"><h2>Actions disponibles</h2>{#if canAction}<button class="btn btn-primary btn-sm" onclick={() => openAction()}>Exécuter une action</button>{/if}</div>
+      <div class="section-head"><h2>Actions disponibles</h2><div class="row">
+        {#if canAction && actionList().includes("check-release")}<button class="btn btn-sm" onclick={checkRelease} disabled={app.busy}>Vérifier la release</button>{/if}
+        {#if canAction}<button class="btn btn-primary btn-sm" onclick={() => openAction()}>Exécuter une action</button>{/if}
+      </div></div>
       {#if !actionList().length}<div class="empty">Aucune action déclarée pour ce type de ressource.</div>
       {:else}
         <div class="stack">

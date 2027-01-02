@@ -362,7 +362,7 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 				} else {
 					base = gitAPIBaseFor(p.stateDir, r, outputs)
 				}
-				if err := updateForgejoUserEmailWithClient(ctx, base, spec.Admin.Username, adminPassword, spec.Admin.Email, providerHTTPClient(p.stateDir, 10*time.Second)); err != nil {
+				if err := updateForgejoUserEmailWithClient(ctx, base, spec.Admin.Username, adminPassword, spec.Admin.Email, providerForgejoHTTPClient(p.stateDir, outputs, 10*time.Second)); err != nil {
 					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user email update: %w", err)
 				}
 			}

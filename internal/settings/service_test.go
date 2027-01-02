@@ -37,10 +37,10 @@ func setup(t *testing.T) (*Service, *store.Store) {
 func TestSettingsSectionsValidationAndSecrets(t *testing.T) {
 	ctx := context.Background()
 	svc, st := setup(t)
-	if len(Definitions()) != 10 {
+	if len(Definitions()) != 12 {
 		t.Fatalf("defs=%d", len(Definitions()))
 	}
-	if len(svc.Schema()) < 10 {
+	if len(svc.Schema()) < 12 {
 		t.Fatalf("schema=%d", len(svc.Schema()))
 	}
 	if _, err := svc.Get(ctx, Section("nope")); !errors.Is(err, ErrUnknownSection) {
@@ -99,4 +99,28 @@ func stringsContains(s, sub string) bool {
 		}
 		return false
 	})())
+}
+
+func TestRegistryAndPipelinesSettingsSections(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := setup(t)
+	for _, tc := range []struct {
+		section Section
+		input   string
+	}{
+		{SectionRegistry, `{"enabled":true,"endpoint":"registry.home.lab","publicExposure":false,"retentionKeep":10,"quotaMb":1024}`},
+		{SectionPipelines, `{"enabled":true,"labels":["linux","podman","saas"],"maxConcurrent":2,"actionMirror":"https://git.home.lab/minicloud/pipelines-tasks","defaultRef":"v1"}`},
+	} {
+		res, err := svc.Plan(ctx, tc.section, json.RawMessage(tc.input))
+		if err != nil || !res.Valid {
+			t.Fatalf("%s plan=%+v err=%v", tc.section, res, err)
+		}
+		got, err := svc.Get(ctx, tc.section)
+		if err != nil || len(got.Value) == 0 {
+			t.Fatalf("%s get=%+v err=%v", tc.section, got, err)
+		}
+	}
+	if bad, err := svc.Plan(ctx, SectionRegistry, json.RawMessage(`{"unknown":true}`)); err != nil || bad.Valid {
+		t.Fatalf("registry unknown field accepted: %+v err=%v", bad, err)
+	}
 }

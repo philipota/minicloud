@@ -32,11 +32,14 @@ import (
 )
 
 type simpleCommonSpec struct {
-	Image   string                `json:"image"`
-	Version *string               `json:"version"`
-	Vault   string                `json:"vault"`
-	Secrets []containerSecretSpec `json:"secrets"`
-	Files   json.RawMessage       `json:"files"`
+	Image             string                 `json:"image"`
+	Version           *string                `json:"version"`
+	Vault             string                 `json:"vault"`
+	Secrets           []containerSecretSpec  `json:"secrets"`
+	Files             json.RawMessage        `json:"files"`
+	ServiceConnectors []serviceConnectorSpec `json:"serviceConnectors,omitempty"`
+	ImagePullSecret   string                 `json:"imagePullSecret,omitempty"`
+	Release           *workloadReleaseSpec   `json:"release,omitempty"`
 }
 
 // secretFileDecl describes a generated secret delivered as a file projection
@@ -294,8 +297,17 @@ func (p *simpleProvider) PlanUpdate(current, desired domain.Resource) (resources
 	var cur, des map[string]any
 	_ = json.Unmarshal(current.Spec, &cur)
 	_ = json.Unmarshal(desired.Spec, &des)
-	if jsonDiff(cur["version"], des["version"]) || jsonDiff(cur["storageGb"], des["storageGb"]) {
-		return resources.UpdateDecision{Replace: true, Reason: "version or storage change"}, nil
+	if jsonDiff(cur["storageGb"], des["storageGb"]) {
+		return resources.UpdateDecision{Replace: true, Reason: "storage change"}, nil
+	}
+	// An explicit version change keeps the historical replacement contract,
+	// but migrating a legacy pinned image to spec.release (which omits
+	// version) is an in-place rollout with healthcheck/rollback.
+	if cur["version"] != nil && des["version"] != nil && jsonDiff(cur["version"], des["version"]) {
+		return resources.UpdateDecision{Replace: true, Reason: "version change"}, nil
+	}
+	if jsonDiff(cur["release"], des["release"]) || jsonDiff(cur["image"], des["image"]) {
+		return resources.UpdateDecision{InPlace: true, Restart: true, Reason: "release or image change"}, nil
 	}
 	if current.Plan != desired.Plan {
 		return resources.UpdateDecision{InPlace: true, Restart: true, Reason: "plan change"}, nil
@@ -349,6 +361,21 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	}
 	if common.Version != nil && strings.TrimSpace(*common.Version) == "" {
 		return domain.ResourceStatus{}, nil, nil, errors.New("version ne peut pas être vide")
+	}
+	releaseMeta := map[string]any{}
+	if common.Release != nil {
+		if strings.TrimSpace(common.Image) != "" {
+			return domain.ResourceStatus{}, nil, nil, errors.New("spec.image et spec.release sont mutuellement exclusifs")
+		}
+		if p.typ.Provider != "web" || p.typ.Kind != "static" {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("release non supporté pour %s/%s", p.typ.Provider, p.typ.Kind)
+		}
+		rel, err := resolveWorkloadRelease(ctx, p.st, p.sec, p.stateDir, r, common.Release)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		common.Image = rel.ImageRef()
+		releaseMeta = releaseOutputs(rel)
 	}
 	secretEnv := map[string]string{}
 	// generatedEnv tracks the env-only secrets the provider itself injects
@@ -439,6 +466,21 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 		}
 		files = append(files, webFiles...)
 	}
+	if len(common.ServiceConnectors) > 0 {
+		raw, err := resolveServiceConnectors(ctx, p.st, r, common.ServiceConnectors)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, cloudruntime.FileMount{Path: "/run/minicloud/service-connectors.json", Content: string(raw), Mode: 0o644})
+	}
+	imagePullAuth := ""
+	if strings.TrimSpace(common.ImagePullSecret) != "" {
+		auth, err := resolveImagePullSecret(ctx, p.st, p.sec, r, common.Vault, common.ImagePullSecret)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		imagePullAuth = auth
+	}
 	env := map[string]string{}
 	if p.env != nil {
 		for k, v := range p.env(r) {
@@ -492,6 +534,7 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	if err := cloudruntime.ValidateImageRef(image); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
+	image, imagePullAuth = workloadRegistryAuth(p.stateDir, r, image, imagePullAuth)
 	command, args := p.command, p.args
 	if p.commandFn != nil {
 		command = p.commandFn(r)
@@ -586,10 +629,10 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	}
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
-		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
+		Tenant: r.Tenant, TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings,
-		SecretProjection: secretProjection,
-		User:             p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
+		ImagePullAuth: imagePullAuth, SecretProjection: secretProjection,
+		User: p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
 		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
 		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback || secretProjection != nil,
 		NoRestart: noRestart,
@@ -599,6 +642,20 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	hostPort := obs.HostPorts[portSpec.Name]
+	if common.Release != nil {
+		if probeErr := probeWorkloadHTTP(p.stateDir, hostPort, "/"); probeErr != nil {
+			prev := previousHealthyImage(r, image)
+			if prev != "" {
+				oldSpec := spec
+				oldSpec.Image = prev
+				if restoreObs, restoreErr := p.rt.Ensure(ctx, oldSpec); restoreErr == nil {
+					_ = probeWorkloadHTTP(p.stateDir, restoreObs.HostPorts[portSpec.Name], "/")
+					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("rollout healthcheck %s: %w; rolled back to %s", image, probeErr, prev)
+				}
+			}
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("rollout healthcheck %s: %w", image, probeErr)
+		}
+	}
 	outputs := map[string]any{"host": "127.0.0.1", "port": hostPort}
 	ep := serviceendpoint.Build(tenantRef, projectRef, r.Name, internalDomain, hostPort, hostPort, "127.0.0.1")
 	outputs["internalHost"] = ep.InternalHost
@@ -612,6 +669,13 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	for k, v := range preparedOutputs {
 		outputs[k] = v
 	}
+	for k, v := range releaseMeta {
+		outputs[k] = v
+	}
+	if previous, _ := r.Outputs["lastHealthyImage"].(string); strings.TrimSpace(previous) != "" && previous != image {
+		outputs["previousImage"] = previous
+	}
+	outputs["lastHealthyImage"] = image
 	if p.portOutputFn != nil {
 		for k, v := range p.portOutputFn(r, obs.HostPorts) {
 			outputs[k] = v
@@ -637,6 +701,32 @@ func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r doma
 }
 
 func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	if strings.EqualFold(action, "check-release") {
+		var common simpleCommonSpec
+		if len(r.Spec) > 0 {
+			if err := json.Unmarshal(r.Spec, &common); err != nil {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("spec invalide: %w", err)
+			}
+		}
+		if common.Release == nil {
+			return domain.ResourceStatus{}, nil, nil, errors.New("check-release requiert spec.release")
+		}
+		rel, err := resolveWorkloadRelease(ctx, p.st, p.sec, p.stateDir, r, common.Release)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		if current, _ := r.Outputs["lastHealthyImage"].(string); current == normalizeInternalRegistryImage(p.stateDir, rel.ImageRef()) {
+			outputs := map[string]any{}
+			for k, v := range r.Outputs {
+				outputs[k] = v
+			}
+			for k, v := range releaseOutputs(rel) {
+				outputs[k] = v
+			}
+			return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
+		}
+		return p.Apply(ctx, op, r)
+	}
 	switch strings.ToLower(action) {
 	case "restart":
 		return p.Apply(ctx, op, r)
@@ -941,6 +1031,25 @@ func providerTLSMaterial(stateDir, resourceUID string, extraHosts ...string) (is
 		return issued, nil, "", err
 	}
 	return issued, caRaw, m.TrustBundlePath(), nil
+}
+
+func providerForgejoHTTPClient(stateDir string, outputs map[string]any, timeout time.Duration) *http.Client {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if strings.TrimSpace(stateDir) != "" {
+		if raw, err := os.ReadFile(filepath.Join(stateDir, "pki", "trust-bundle.pem")); err == nil {
+			_ = pool.AppendCertsFromPEM(raw)
+		}
+	}
+	serverName, _ := outputs["internalHost"].(string)
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: strings.TrimSpace(serverName),
+		}},
+	}
 }
 
 func providerHTTPClient(stateDir string, timeout time.Duration) *http.Client {

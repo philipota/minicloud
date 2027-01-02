@@ -650,3 +650,36 @@ func TestRenderUnitPublishesUDPPortRange(t *testing.T) {
 		t.Fatalf("unit missing UDP relay range publish:\n%s", unit)
 	}
 }
+
+func TestRenderUnitDevicesAndRegistryAuthFile(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Devices = []string{"/dev/fuse"}
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true, SELinux: false,
+		UID: 1001, GID: 1001, OwnerUID: 1001, OwnerGID: 1001,
+		HostPorts: map[string]int{"postgres": 15000}, EnvFile: "/state/env",
+		FilesDir: "/state/files", DataDir: "/state/data", AuthFile: "/state/auth.json",
+		Secrets: buildSecretPlan(spec.ResourceUID, spec),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--device /dev/fuse", "Environment=REGISTRY_AUTH_FILE=/state/auth.json"} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	unit2, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: fullUnitSpec(), Rootless: true, SELinux: false,
+		UID: 1001, GID: 1001, OwnerUID: 1001, OwnerGID: 1001,
+		HostPorts: map[string]int{"postgres": 15000}, EnvFile: "/state/env",
+		FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets: buildSecretPlan("x", fullUnitSpec()),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(unit2, "REGISTRY_AUTH_FILE") || strings.Contains(unit2, "--device") {
+		t.Fatalf("unexpected authfile/device in default unit:\n%s", unit2)
+	}
+}

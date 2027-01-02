@@ -34,9 +34,24 @@ type containerSecretSpec struct {
 	Path string `json:"path"`
 	Mode uint32 `json:"mode"`
 }
+type containerProbeSpec struct {
+	Path                string `json:"path"`
+	Port                int    `json:"port"`
+	InitialDelaySeconds int    `json:"initialDelaySeconds"`
+	PeriodSeconds       int    `json:"periodSeconds"`
+	TimeoutSeconds      int    `json:"timeoutSeconds"`
+	FailureThreshold    int    `json:"failureThreshold"`
+}
 type containerProbesSpec struct {
-	Path string `json:"path"`
-	Port int    `json:"port"`
+	Path                string              `json:"path"`
+	Port                int                 `json:"port"`
+	InitialDelaySeconds int                 `json:"initialDelaySeconds"`
+	PeriodSeconds       int                 `json:"periodSeconds"`
+	TimeoutSeconds      int                 `json:"timeoutSeconds"`
+	FailureThreshold    int                 `json:"failureThreshold"`
+	Readiness           *containerProbeSpec `json:"readiness,omitempty"`
+	Liveness            *containerProbeSpec `json:"liveness,omitempty"`
+	Startup             *containerProbeSpec `json:"startup,omitempty"`
 }
 type containerAppSidecarSpec struct {
 	Name          string            `json:"name"`
@@ -52,18 +67,21 @@ type containerAppSidecarSpec struct {
 }
 
 type containerAppSpec struct {
-	Image      string                    `json:"image"`
-	Port       int                       `json:"port"`
-	Command    []string                  `json:"command"`
-	Args       []string                  `json:"args"`
-	Env        map[string]string         `json:"env"`
-	WorkingDir string                    `json:"workingDir"`
-	User       string                    `json:"user"`
-	Vault      string                    `json:"vault"`
-	Secrets    []containerSecretSpec     `json:"secrets"`
-	Probes     containerProbesSpec       `json:"probes"`
-	Files      json.RawMessage           `json:"files"`
-	Sidecars   []containerAppSidecarSpec `json:"sidecars"`
+	Image             string                    `json:"image"`
+	Port              int                       `json:"port"`
+	Command           []string                  `json:"command"`
+	Args              []string                  `json:"args"`
+	Env               map[string]string         `json:"env"`
+	WorkingDir        string                    `json:"workingDir"`
+	User              string                    `json:"user"`
+	Vault             string                    `json:"vault"`
+	Secrets           []containerSecretSpec     `json:"secrets"`
+	Probes            containerProbesSpec       `json:"probes"`
+	Files             json.RawMessage           `json:"files"`
+	Sidecars          []containerAppSidecarSpec `json:"sidecars"`
+	ServiceConnectors []serviceConnectorSpec    `json:"serviceConnectors,omitempty"`
+	ImagePullSecret   string                    `json:"imagePullSecret,omitempty"`
+	Release           *workloadReleaseSpec      `json:"release,omitempty"`
 }
 
 var containerAppPlans = []catalog.Plan{
@@ -128,16 +146,33 @@ func containerProbeURL(scheme string, port int, rawPath string) (*url.URL, error
 	return u, nil
 }
 
+func validateContainerProbeTiming(p containerProbeSpec, label string) error {
+	if p.InitialDelaySeconds < 0 || p.PeriodSeconds < 0 || p.TimeoutSeconds < 0 || p.FailureThreshold < 0 {
+		return fmt.Errorf("%s: champs de timing négatifs", label)
+	}
+	if p.Port < 0 || p.Port > 65535 {
+		return fmt.Errorf("%s: port invalide", label)
+	}
+	if p.Path != "" {
+		if _, err := validateContainerProbePath(p.Path); err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+	}
+	return nil
+}
+
 func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error) {
 	var spec containerAppSpec
 	if err := json.Unmarshal(r.Spec, &spec); err != nil {
 		return spec, fmt.Errorf("spec container-app invalide: %w", err)
 	}
-	if strings.TrimSpace(spec.Image) == "" {
-		return spec, errors.New("image requise pour container-app")
-	}
-	if err := cloudruntime.ValidateImageRef(spec.Image); err != nil {
+	if err := validateWorkloadImageSource(spec.Image, spec.Release); err != nil {
 		return spec, err
+	}
+	if spec.Release == nil {
+		if err := cloudruntime.ValidateImageRef(spec.Image); err != nil {
+			return spec, err
+		}
 	}
 	for _, value := range append(append([]string{}, spec.Command...), spec.Args...) {
 		if strings.ContainsAny(value, "\r\n\x00") {
@@ -161,6 +196,26 @@ func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error
 		return spec, err
 	} else {
 		spec.Probes.Path = validated
+	}
+	if err := validateContainerProbeTiming(containerProbeSpec{
+		Path: spec.Probes.Path, Port: spec.Probes.Port,
+		InitialDelaySeconds: spec.Probes.InitialDelaySeconds, PeriodSeconds: spec.Probes.PeriodSeconds,
+		TimeoutSeconds: spec.Probes.TimeoutSeconds, FailureThreshold: spec.Probes.FailureThreshold,
+	}, "probes"); err != nil {
+		return spec, err
+	}
+	for _, nested := range []struct {
+		label string
+		probe *containerProbeSpec
+	}{{"probes.readiness", spec.Probes.Readiness}, {"probes.liveness", spec.Probes.Liveness}, {"probes.startup", spec.Probes.Startup}} {
+		if nested.probe != nil {
+			if err := validateContainerProbeTiming(*nested.probe, nested.label); err != nil {
+				return spec, err
+			}
+		}
+	}
+	if err := validateServiceConnectors(spec.ServiceConnectors); err != nil {
+		return spec, err
 	}
 	if spec.Port <= 0 {
 		spec.Port = 8080
@@ -210,6 +265,15 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	spec, err := p.parse(r)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
+	}
+	releaseMeta := map[string]any{}
+	if spec.Release != nil {
+		rel, err := resolveWorkloadRelease(ctx, p.st, p.sec, p.stateDir, r, spec.Release)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		spec.Image = rel.ImageRef()
+		releaseMeta = releaseOutputs(rel)
 	}
 	if err := resources.RejectLiteralSecretValues(r.Spec); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
@@ -269,6 +333,37 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		}
 		files = append(files, extra...)
 	}
+	if len(spec.ServiceConnectors) > 0 {
+		raw, err := resolveServiceConnectors(ctx, p.st, r, spec.ServiceConnectors)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, cloudruntime.FileMount{Path: "/run/minicloud/service-connectors.json", Content: string(raw), Mode: 0o644})
+	}
+	imagePullAuth := ""
+	if strings.TrimSpace(spec.ImagePullSecret) != "" {
+		vault, err := p.findVault(ctx, r, spec.Vault)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		name := strings.TrimSpace(spec.ImagePullSecret)
+		if !vaultSecretNameRE.MatchString(name) {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("nom de secret invalide: %s", spec.ImagePullSecret)
+		}
+		ref := vault.SecretRefs[name]
+		if ref == "" {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q", name, vault.Name)
+		}
+		plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q: %w", name, vault.Name, err)
+		}
+		if !json.Valid(plain) {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("imagePullSecret %q: contenu auth JSON invalide", name)
+		}
+		imagePullAuth = string(plain)
+	}
+	spec.Image, imagePullAuth = workloadRegistryAuth(p.stateDir, r, spec.Image, imagePullAuth)
 	var sidecars []cloudruntime.Sidecar
 	for _, sc := range spec.Sidecars {
 		scFiles, err := parseContainerAppFiles(sc.Files)
@@ -304,10 +399,11 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	}
 	svcSpec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
-		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
+		Tenant: r.Tenant, TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: spec.Image, Command: spec.Command, Args: spec.Args,
 		Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings, SecretProjection: secretProjection,
 		WorkingDir: spec.WorkingDir, User: spec.User,
+		ImagePullAuth: imagePullAuth,
 		Sidecars:      sidecars,
 		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
@@ -319,6 +415,23 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	hostPort := obs.HostPorts["http"]
+	if spec.Release != nil {
+		probePath := workloadProbePath(&spec.Probes, spec.Release != nil)
+		if probePath != "" {
+			if probeErr := probeWorkloadHTTP(p.stateDir, hostPort, probePath); probeErr != nil {
+				prev := previousHealthyImage(r, spec.Image)
+				if prev != "" {
+					oldSpec := svcSpec
+					oldSpec.Image = prev
+					if restoreObs, restoreErr := p.rt.Ensure(ctx, oldSpec); restoreErr == nil {
+						_ = probeWorkloadHTTP(p.stateDir, restoreObs.HostPorts["http"], probePath)
+						return domain.ResourceStatus{}, nil, nil, fmt.Errorf("rollout healthcheck %s: %w; rolled back to %s", spec.Image, probeErr, prev)
+					}
+				}
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("rollout healthcheck %s: %w", spec.Image, probeErr)
+			}
+		}
+	}
 	tenantRef := r.Tenant
 	if tenantRef == "" {
 		tenantRef = r.TenantUID
@@ -332,6 +445,13 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		"host": "127.0.0.1", "port": hostPort, "engine": "container-app", "image": spec.Image, "appUrl": "/",
 		"internalHost": ep.InternalHost, "internalPort": ep.InternalPort, "internalUrl": ep.InternalURL,
 	}
+	for k, v := range releaseMeta {
+		outputs[k] = v
+	}
+	if previous, _ := r.Outputs["image"].(string); strings.TrimSpace(previous) != "" && previous != spec.Image {
+		outputs["previousImage"] = previous
+	}
+	outputs["lastHealthyImage"] = spec.Image
 	status := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy", Usage: map[string]float64{"cpuMillicores": float64(plan.CPUMillicores), "memoryMb": float64(plan.MemoryMB), "storageGb": float64(plan.StorageGB)}}
 	return status, outputs, map[string]string{}, nil
 }
@@ -375,6 +495,29 @@ func (p *containerAppProvider) Observe(ctx context.Context, r domain.Resource) (
 
 func (p *containerAppProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	switch strings.ToLower(action) {
+	case "check-release":
+		spec, err := p.parse(r)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		if spec.Release == nil {
+			return domain.ResourceStatus{}, nil, nil, errors.New("check-release requiert spec.release")
+		}
+		rel, err := resolveWorkloadRelease(ctx, p.st, p.sec, p.stateDir, r, spec.Release)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		if current, _ := r.Outputs["image"].(string); current == normalizeInternalRegistryImage(p.stateDir, rel.ImageRef()) {
+			outputs := map[string]any{}
+			for k, v := range r.Outputs {
+				outputs[k] = v
+			}
+			for k, v := range releaseOutputs(rel) {
+				outputs[k] = v
+			}
+			return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
+		}
+		return p.Apply(ctx, op, r)
 	case "restart", "rotate-secret":
 		return p.Apply(ctx, op, r)
 	case "backup":

@@ -1,0 +1,70 @@
+name: MiniCloud JavaBuild@1
+enable-openid-connect: true
+on:
+  workflow_call:
+    inputs:
+      minicloud_url:
+        description: MiniCloud API base URL
+        required: false
+        type: string
+        default: ""
+      image:
+        description: OCI image in registry/tenant/project/app namespace
+        required: true
+        type: string
+      java_version:
+        description: Standardized java_version input
+        required: false
+        type: string
+        default: "21"
+      framework:
+        description: Standardized framework input
+        required: false
+        type: string
+        default: "spring-boot"
+      native:
+        description: Standardized native input
+        required: false
+        type: string
+        default: "false"
+      port:
+        description: Standardized port input
+        required: false
+        type: string
+        default: "8080"
+jobs:
+  build:
+    runs-on: linux
+    enable-openid-connect: true
+    env:
+      MINICLOUD_URL: ${{ inputs.minicloud_url }}
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout Pipelines tasks
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: minicloud/pipelines-tasks
+          ref: v1
+          path: .minicloud-tasks
+          token: ${{ github.token }}
+          persist-credentials: false
+      - name: JavaBuild@1
+        id: build
+        uses: ./.minicloud-tasks/actions/java-build
+        with:
+          image: ${{ inputs.image }}
+          java_version: ${{ inputs.java_version }}
+          framework: ${{ inputs.framework }}
+          native: ${{ inputs.native }}
+          port: ${{ inputs.port }}
+      - name: ReleaseAttest@1
+        id: attest
+        uses: ./.minicloud-tasks/actions/release-attest
+        with:
+          image: ${{ steps.build.outputs.image }}
+          digest: ${{ steps.build.outputs.digest }}
+          release_tag: ${{ github.ref_name }}

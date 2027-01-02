@@ -13,6 +13,7 @@ on:
       - "LICENSE"
       - "SECURITY.md"
       - "CONTRIBUTING.md"
+      - "scripts/oci-toolchains.env"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -31,19 +32,19 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements-docs.txt
-      - name: Installer MkDocs Material
-        run: python -m pip install --quiet -r requirements-docs.txt
-      - name: Construire le site
-        run: mkdocs build --strict
+      - name: Construire le site (image OCI MkDocs Material épinglée)
+        run: |
+          source scripts/oci-toolchains.env
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:/work" -w /work -e HOME=/tmp \
+            "$MKDOCS_IMAGE" build --strict
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site
+      - name: Purge des artefacts de build
+        if: always()
+        run: ./scripts/purge-build.sh
 
   deploy:
     needs: build

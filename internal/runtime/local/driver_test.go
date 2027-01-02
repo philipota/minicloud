@@ -1186,3 +1186,60 @@ func TestTolerateRootlessVolumeError(t *testing.T) {
 		t.Fatal("non-permission error must be returned")
 	}
 }
+
+func TestDriverWorkloadEnvAndRegistryAuthFile(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d"
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "app", Image: "registry.home.lab/t/p/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		TenantUID: "tenant-uid", ProjectUID: "project-uid",
+		Env:           map[string]string{"APP_ENV": "prod"},
+		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: 8080, Protocol: "tcp"}},
+		ImagePullAuth: `{"auths":{"registry.home.lab":{"auth":"dXNlcjpwYXNz"}}}`,
+		Devices:       []string{"/dev/fuse"},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !obs.Running {
+		t.Fatal("not running")
+	}
+	envRaw := readFile(t, filepath.Join(dir, "resources", uid, "env"))
+	for _, want := range []string{
+		"APP_ENV=prod", "PORT=8080", "MINICLOUD_TENANT_UID=tenant-uid", "MINICLOUD_PROJECT_UID=project-uid",
+		"MINICLOUD_REGION=local", "MINICLOUD_CA_BUNDLE=/etc/minicloud/ca/trust-bundle.pem",
+		"MINICLOUD_SERVICE_CONNECTORS_FILE=/run/minicloud/service-connectors.json", "MINICLOUD_URL=https://",
+	} {
+		if !strings.Contains(envRaw, want) {
+			t.Fatalf("env missing %q: %q", want, envRaw)
+		}
+	}
+	authPath := filepath.Join(dir, "resources", uid, "auth.json")
+	st, err := os.Stat(authPath)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("auth file mode err=%v st=%v", err, st)
+	}
+	if got := readFile(t, authPath); !strings.Contains(got, "registry.home.lab") {
+		t.Fatalf("auth file=%q", got)
+	}
+	unit := readFile(t, obs.Unit)
+	for _, want := range []string{"Environment=REGISTRY_AUTH_FILE=" + authPath, "--device /dev/fuse"} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "dXNlcjpwYXNz") {
+		t.Fatalf("auth secret leaked in unit")
+	}
+	// A subsequent apply without auth removes the stale auth file.
+	spec.ImagePullAuth = ""
+	spec.Devices = nil
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(authPath); !os.IsNotExist(err) {
+		t.Fatalf("stale auth file remains: %v", err)
+	}
+}
