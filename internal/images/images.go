@@ -22,7 +22,7 @@ const (
 	ForgejoRunner13             = "data.forgejo.org/forgejo/runner:13@sha256:dfed1649a5ab391f3d62089314e463937f4fb8075f29b1f4bd1d2ca73186ad65"
 	// PipelinesAgent is the local OCI image recipe from images/pipelines-agent:
 	// Forgejo Runner plus rootless nested Podman/fuse-overlayfs.
-	PipelinesAgent    = "localhost/minicloud/pipelines-agent:13@sha256:21a4f77839247bb609f352513b720c3e47db4ef88877982cede6f9ba342172e8"
+	PipelinesAgent    = "localhost/minicloud/pipelines-agent:13@sha256:3c6635cf09fd15b1e0f66a8d4e257c771c3e79a470d095d653e2f86b88d7792b"
 	WGEasy15          = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
 	LibreDBStudio250  = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
 	Caddy210Alpine    = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"

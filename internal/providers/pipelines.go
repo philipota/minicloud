@@ -157,6 +157,11 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 		Name: r.Name, Labels: spec.Labels, Capacity: spec.Capacity,
 		DockerHost: "unix:///run/podman/podman.sock", WorkDirParent: "/data",
 		Insecure: loopback,
+		Envs: map[string]string{
+			"CONTAINER_HOST": "unix:///var/run/docker.sock",
+			"PATH":           "/opt/minicloud/podman-client/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		},
+		ContainerOptions: "--volume /opt/minicloud/podman-client:/opt/minicloud/podman-client:ro",
 	}
 	configRaw, err := cfg.RenderYAML()
 	if err != nil {

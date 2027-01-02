@@ -128,18 +128,19 @@ func (c *ForgejoAdminClient) DeleteRunner(ctx context.Context, id int64) error {
 }
 
 type AgentConfig struct {
-	InstanceURL   string
-	UUID          string
-	Token         string
-	Name          string
-	Labels        []string
-	Capacity      int
-	DockerHost    string
-	WorkDirParent string
-	Timeout       string
-	FetchInterval string
-	Insecure      bool
-	Envs          map[string]string
+	InstanceURL      string
+	UUID             string
+	Token            string
+	Name             string
+	Labels           []string
+	Capacity         int
+	DockerHost       string
+	WorkDirParent    string
+	Timeout          string
+	FetchInterval    string
+	Insecure         bool
+	Envs             map[string]string
+	ContainerOptions string
 }
 
 func validLabel(label string) bool {
@@ -208,6 +209,9 @@ func (c AgentConfig) RenderYAML() (string, error) {
 	b.WriteString("  network: host\n")
 	b.WriteString("  privileged: false\n")
 	b.WriteString("  valid_volumes: []\n")
+	if strings.TrimSpace(c.ContainerOptions) != "" {
+		b.WriteString(fmt.Sprintf("  options: %q\n", strings.TrimSpace(c.ContainerOptions)))
+	}
 	b.WriteString("  force_pull: false\n")
 	if strings.TrimSpace(c.WorkDirParent) != "" {
 		b.WriteString("host:\n")
