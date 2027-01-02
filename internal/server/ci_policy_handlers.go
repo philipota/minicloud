@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -203,9 +204,22 @@ func (s *Server) resolveCIGitAccess(ctx context.Context, ten domain.Tenant, proj
 		return "", "", "", errors.New("secret admin Forgejo illisible")
 	}
 	base := ""
-	if raw, _ := git.Outputs["internalUrl"].(string); strings.TrimSpace(raw) != "" {
-		if parsed, perr := url.Parse(strings.TrimSpace(raw)); perr == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") {
-			base = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if port := ciOutputPort(git.Outputs["port"]); port > 0 {
+		host, _ := git.Outputs["host"].(string)
+		if strings.TrimSpace(host) == "" {
+			host = "127.0.0.1"
+		}
+		scheme := "http"
+		if strings.TrimSpace(s.cfg.StateDir) != "" {
+			scheme = "https"
+		}
+		base = scheme + "://" + net.JoinHostPort(strings.TrimSpace(host), fmt.Sprintf("%d", port))
+	}
+	if base == "" {
+		if raw, _ := git.Outputs["internalUrl"].(string); strings.TrimSpace(raw) != "" {
+			if parsed, perr := url.Parse(strings.TrimSpace(raw)); perr == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") {
+				base = strings.TrimRight(strings.TrimSpace(raw), "/")
+			}
 		}
 	}
 	if base == "" {
@@ -421,4 +435,19 @@ func (s *Server) handleCIPolicyAttest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"release": rel, "releaseJson": string(raw), "attestation": rel.Attestation,
 	})
+}
+
+func ciOutputPort(v any) int {
+	switch typed := v.(type) {
+	case int:
+		return typed
+	case int64:
+		return int(typed)
+	case float64:
+		return int(typed)
+	case string:
+		n, _ := strconv.Atoi(strings.TrimSpace(typed))
+		return n
+	}
+	return 0
 }

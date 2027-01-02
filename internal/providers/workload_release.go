@@ -58,24 +58,25 @@ func validateWorkloadImageSource(image string, rel *workloadReleaseSpec) error {
 }
 
 func gitResourceBaseURL(stateDir string, outputs map[string]any) string {
+	// Prefer the locally published host/port so providers and runners do not
+	// depend on internal DNS resolution for the Forgejo pod.
+	if port := sqlPort(outputs["port"]); port > 0 {
+		host, _ := outputs["host"].(string)
+		if strings.TrimSpace(host) == "" {
+			host = "127.0.0.1"
+		}
+		scheme := "http"
+		if strings.TrimSpace(stateDir) != "" {
+			scheme = "https"
+		}
+		return scheme + "://" + net.JoinHostPort(strings.TrimSpace(host), fmt.Sprintf("%d", port))
+	}
 	if raw, _ := outputs["internalUrl"].(string); strings.TrimSpace(raw) != "" {
 		if u, err := url.Parse(strings.TrimSpace(raw)); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
 			return strings.TrimRight(strings.TrimSpace(raw), "/")
 		}
 	}
-	host, _ := outputs["host"].(string)
-	if strings.TrimSpace(host) == "" {
-		host = "127.0.0.1"
-	}
-	port := sqlPort(outputs["port"])
-	if port <= 0 {
-		return ""
-	}
-	scheme := "http"
-	if strings.TrimSpace(stateDir) != "" {
-		scheme = "https"
-	}
-	return scheme + "://" + net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	return ""
 }
 
 func resolveGitAdminAuth(ctx context.Context, st *store.Store, sec *secrets.Service, r domain.Resource, forgeRef string) (*domain.Resource, string, string, error) {
