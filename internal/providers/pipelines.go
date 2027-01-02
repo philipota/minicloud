@@ -99,7 +99,7 @@ func (p *pipelinesAgentProvider) adminClient(ctx context.Context, r domain.Resou
 	if baseURL == "" {
 		return nil, nil, errors.New("pipelines agent: URL API Forgejo introuvable")
 	}
-	return &pipelines.ForgejoAdminClient{BaseURL: baseURL, Username: user, Password: pass, HTTPClient: providerHTTPClient(p.stateDir, 30*time.Second)}, git, nil
+	return &pipelines.ForgejoAdminClient{BaseURL: baseURL, Username: user, Password: pass, HTTPClient: providerForgejoHTTPClient(p.stateDir, git.Outputs, 30*time.Second)}, git, nil
 }
 
 func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {

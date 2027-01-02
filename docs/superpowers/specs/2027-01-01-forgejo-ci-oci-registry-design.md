@@ -331,7 +331,9 @@ la capacité catalogue `workload-image`). Pas de nouveau provider d'application.
   5. échec : restauration de l'image/unité saine précédente, redémarrage,
      vérification, opération en échec expurgée, digest fautif mémorisé avec
      backoff ;
-  6. rétention des images Podman locales par le handler `image-gc`.
+  6. rétention des images Podman locales par le handler `image-gc`, qui
+     protège les images actives, les digests référencés/rollback, les images
+     plateforme et toutes les toolchains OCI épinglées.
 - Le même rollout s'applique au déploiement manuel épinglé et à l'auto-deploy.
 
 ### 8.7 Tâches Pipelines standardisées et enforcement

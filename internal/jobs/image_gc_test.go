@@ -79,3 +79,50 @@ func TestPodmanImageReclaimerUsesPodmanCommands(t *testing.T) {
 		t.Fatalf("removed=%d err=%v calls=%v", n, err, calls)
 	}
 }
+
+func TestPlanPodmanImagePruneProtectsPinnedToolchainsAndPlatformImages(t *testing.T) {
+	toolchainDigest := "sha256:" + strings.Repeat("9", 64)
+	toolchainID := strings.Repeat("a", 64)
+	localAgentID := strings.Repeat("b", 64)
+	newestID := strings.Repeat("c", 64)
+	oldID := strings.Repeat("d", 64)
+	images := []PodmanImage{
+		{ID: toolchainID, Names: []string{"docker.io/library/golang:1.27.5-bookworm"}, RepoDigests: []string{"docker.io/library/golang@" + toolchainDigest}, Created: 1},
+		{ID: localAgentID, Names: []string{"localhost/minicloud/pipelines-agent:13"}, Created: 2},
+		{ID: newestID, Names: []string{"localhost/newest:latest"}, Created: 10},
+		{ID: oldID, Names: []string{"localhost/old:latest"}, Created: 3},
+	}
+	pinned := []string{
+		"docker.io/library/golang:1.27.5-bookworm@" + toolchainDigest,
+		"localhost/minicloud/pipelines-agent:13@sha256:" + strings.Repeat("8", 64),
+	}
+	got := PlanPodmanImagePruneProtected(images, map[string]bool{}, map[string]struct{}{}, pinned, 1)
+	if len(got) != 1 || got[0] != oldID {
+		t.Fatalf("remove=%v want [%s]", got, oldID)
+	}
+}
+
+func TestPodmanImageReclaimerNeverRemovesPinnedReferences(t *testing.T) {
+	var removed []string
+	rec := &PodmanImageReclaimer{Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "images --format json":
+			return []byte(`[{"Id":"pinned","Names":["localhost/minicloud/pipelines-agent:13"],"Created":1},{"Id":"old","Names":["localhost/old:latest"],"Created":2}]`), nil
+		case "ps -aq --all":
+			return []byte(""), nil
+		default:
+			if len(args) == 4 && args[0] == "image" && args[1] == "rm" && args[2] == "-f" {
+				removed = append(removed, args[3])
+				return []byte(args[3] + "\n"), nil
+			}
+			return nil, fmt.Errorf("unexpected: %s %v", name, args)
+		}
+	}}
+	n, err := rec.PruneImages(context.Background(), map[string]struct{}{}, 0)
+	if err != nil || n != 1 {
+		t.Fatalf("removed=%d err=%v removedIDs=%v", n, err, removed)
+	}
+	if len(removed) != 1 || removed[0] != "old" {
+		t.Fatalf("removedIDs=%v want [old]", removed)
+	}
+}

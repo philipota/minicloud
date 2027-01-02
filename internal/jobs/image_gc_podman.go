@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+
+	platformimages "github.com/philipota/minicloud/internal/images"
 )
 
 // PodmanImage is the subset of `podman images --format json` needed by GC.
@@ -63,8 +65,52 @@ func imageDigestSet(img PodmanImage) map[string]bool {
 	return out
 }
 
+// pinnedRefParts splits a pinned reference into its digest and its
+// tag-qualified name (without digest) for local image name matching.
+func pinnedRefParts(ref string) (digest, name string) {
+	ref = strings.TrimSpace(ref)
+	if idx := strings.LastIndex(ref, "@"); idx >= 0 {
+		digest = ref[idx+1:]
+		name = ref[:idx]
+	} else {
+		name = ref
+	}
+	return digest, name
+}
+
+func imageProtected(img PodmanImage, referenced map[string]struct{}, pinned []string) bool {
+	digests := imageDigestSet(img)
+	for digest := range digests {
+		if _, ok := referenced[digest]; ok {
+			return true
+		}
+	}
+	names := map[string]bool{}
+	for _, name := range img.Names {
+		names[strings.TrimSpace(name)] = true
+	}
+	for _, ref := range pinned {
+		pinDigest, pinName := pinnedRefParts(ref)
+		if pinDigest != "" {
+			if _, ok := digests[pinDigest]; ok {
+				return true
+			}
+		}
+		if pinName != "" && names[pinName] {
+			return true
+		}
+	}
+	return false
+}
+
 // PlanPodmanImagePrune returns the IDs of unreferenced/unused images to remove.
 func PlanPodmanImagePrune(images []PodmanImage, usedImageIDs map[string]bool, referenced map[string]struct{}, keep int) []string {
+	return PlanPodmanImagePruneProtected(images, usedImageIDs, referenced, nil, keep)
+}
+
+// PlanPodmanImagePruneProtected is PlanPodmanImagePrune with additional pinned
+// references (digest or tag-qualified name) that must never be removed.
+func PlanPodmanImagePruneProtected(images []PodmanImage, usedImageIDs map[string]bool, referenced map[string]struct{}, protectedRefs []string, keep int) []string {
 	if keep < 0 {
 		keep = 0
 	}
@@ -73,14 +119,7 @@ func PlanPodmanImagePrune(images []PodmanImage, usedImageIDs map[string]bool, re
 		if usedImageIDs[img.ID] {
 			continue
 		}
-		protected := false
-		for digest := range imageDigestSet(img) {
-			if _, ok := referenced[digest]; ok {
-				protected = true
-				break
-			}
-		}
-		if protected {
+		if imageProtected(img, referenced, protectedRefs) {
 			continue
 		}
 		candidates = append(candidates, img)
@@ -143,7 +182,8 @@ func (r *PodmanImageReclaimer) PruneImages(ctx context.Context, referenced map[s
 	if err != nil {
 		return 0, fmt.Errorf("image gc: inspection conteneurs: %w", err)
 	}
-	remove := PlanPodmanImagePrune(images, used, referenced, keep)
+	pinned := platformimages.PinnedReferences()
+	remove := PlanPodmanImagePruneProtected(images, used, referenced, pinned, keep)
 	removed := 0
 	var failures []string
 	for _, id := range remove {

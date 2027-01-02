@@ -144,13 +144,13 @@ func (s *Server) resolveCIProject(w http.ResponseWriter, r *http.Request, ten do
 	return nil, false
 }
 
-func (s *Server) resolveCIGitAccess(ctx context.Context, ten domain.Tenant, proj domain.Project, forgeRef string) (baseURL, username, password string, err error) {
+func (s *Server) resolveCIGitAccess(ctx context.Context, ten domain.Tenant, proj domain.Project, forgeRef string) (baseURL, serverName, username, password string, err error) {
 	if s.deps.Store == nil || s.deps.Secrets == nil {
-		return "", "", "", errors.New("store ou secrets indisponible")
+		return "", "", "", "", errors.New("store ou secrets indisponible")
 	}
 	list, err := s.deps.Store.ListResources(ctx, ten.UID, proj.UID, "")
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	var git *domain.Resource
 	for i := range list {
@@ -164,7 +164,7 @@ func (s *Server) resolveCIGitAccess(ctx context.Context, ten domain.Tenant, proj
 		}
 	}
 	if git == nil {
-		return "", "", "", errors.New("ressource dev/git introuvable dans le projet")
+		return "", "", "", "", errors.New("ressource dev/git introuvable dans le projet")
 	}
 	var gitSpec struct {
 		Vault string `json:"vault"`
@@ -174,10 +174,10 @@ func (s *Server) resolveCIGitAccess(ctx context.Context, ten domain.Tenant, proj
 		} `json:"admin"`
 	}
 	if err := json.Unmarshal(git.Spec, &gitSpec); err != nil {
-		return "", "", "", errors.New("spec dev/git invalide")
+		return "", "", "", "", errors.New("spec dev/git invalide")
 	}
 	if gitSpec.Admin == nil || strings.TrimSpace(gitSpec.Admin.Username) == "" || strings.TrimSpace(gitSpec.Admin.PasswordSecret) == "" {
-		return "", "", "", errors.New("compte admin Forgejo requis sur dev/git")
+		return "", "", "", "", errors.New("compte admin Forgejo requis sur dev/git")
 	}
 	var vault *domain.Resource
 	for i := range list {
@@ -187,21 +187,21 @@ func (s *Server) resolveCIGitAccess(ctx context.Context, ten domain.Tenant, proj
 		}
 		if gitSpec.Vault == "" || x.Name == gitSpec.Vault {
 			if vault != nil && gitSpec.Vault == "" {
-				return "", "", "", errors.New("plusieurs KeyVault dans le projet: préciser spec.vault sur dev/git")
+				return "", "", "", "", errors.New("plusieurs KeyVault dans le projet: préciser spec.vault sur dev/git")
 			}
 			vault = x
 		}
 	}
 	if vault == nil {
-		return "", "", "", errors.New("KeyVault introuvable")
+		return "", "", "", "", errors.New("KeyVault introuvable")
 	}
 	ref := vault.SecretRefs[strings.TrimSpace(gitSpec.Admin.PasswordSecret)]
 	if ref == "" {
-		return "", "", "", errors.New("secret admin Forgejo introuvable")
+		return "", "", "", "", errors.New("secret admin Forgejo introuvable")
 	}
 	plain, err := s.deps.Secrets.Reveal(ctx, ten.UID, ref)
 	if err != nil {
-		return "", "", "", errors.New("secret admin Forgejo illisible")
+		return "", "", "", "", errors.New("secret admin Forgejo illisible")
 	}
 	base := ""
 	if port := ciOutputPort(git.Outputs["port"]); port > 0 {
@@ -223,12 +223,13 @@ func (s *Server) resolveCIGitAccess(ctx context.Context, ten domain.Tenant, proj
 		}
 	}
 	if base == "" {
-		return "", "", "", errors.New("URL API Forgejo introuvable")
+		return "", "", "", "", errors.New("URL API Forgejo introuvable")
 	}
-	return base, strings.TrimSpace(gitSpec.Admin.Username), string(plain), nil
+	serverName, _ = git.Outputs["internalHost"].(string)
+	return base, strings.TrimSpace(serverName), strings.TrimSpace(gitSpec.Admin.Username), string(plain), nil
 }
 
-func (s *Server) ciForgejoClient(ctx context.Context, baseURL, username, password string) (*http.Client, error) {
+func (s *Server) ciForgejoClient(ctx context.Context, baseURL, serverName, username, password string) (*http.Client, error) {
 	_ = ctx
 	caFile := strings.TrimSpace(s.cfg.CAFile)
 	if caFile == "" && strings.TrimSpace(s.cfg.StateDir) != "" {
@@ -239,7 +240,7 @@ func (s *Server) ciForgejoClient(ctx context.Context, baseURL, username, passwor
 			caFile = ""
 		}
 	}
-	opts := sharedservices.HTTPOptions{Timeout: 30 * time.Second}
+	opts := sharedservices.HTTPOptions{Timeout: 30 * time.Second, ServerName: strings.TrimSpace(serverName)}
 	if caFile != "" {
 		opts.CAFile = caFile
 	}
@@ -328,12 +329,12 @@ func (s *Server) ciPolicyContext(w http.ResponseWriter, r *http.Request, project
 	if !ok {
 		return nil, nil, pipelines.PolicyRequest{}, pipelines.OIDCClaims{}, false
 	}
-	baseURL, user, pass, err := s.resolveCIGitAccess(r.Context(), *ten, *proj, forgeRef)
+	baseURL, serverName, user, pass, err := s.resolveCIGitAccess(r.Context(), *ten, *proj, forgeRef)
 	if err != nil {
 		writeErr(w, 503, "dependency_unavailable", "accès Git du projet indisponible", nil)
 		return nil, nil, pipelines.PolicyRequest{}, pipelines.OIDCClaims{}, false
 	}
-	client, err := s.ciForgejoClient(r.Context(), baseURL, user, pass)
+	client, err := s.ciForgejoClient(r.Context(), baseURL, serverName, user, pass)
 	if err != nil {
 		writeErr(w, 503, "dependency_unavailable", "client Git indisponible", nil)
 		return nil, nil, pipelines.PolicyRequest{}, pipelines.OIDCClaims{}, false

@@ -124,7 +124,10 @@ digest via portail, CLI (`resource create/update`), API ou OpenTofu, ou action
 - Le job `image-gc` (planifié automatiquement) supprime les images Podman
   locales non référencées par une ressource/rollback et non utilisées par un
   conteneur actif, en conservant les plus récentes ; les digests des specs,
-  outputs, `lastHealthyImage` et `previousImage` sont toujours protégés.
+  outputs, `lastHealthyImage` et `previousImage` sont toujours protégés. Les
+  images plateforme et les toolchains OCI épinglées (`internal/images`,
+  `scripts/oci-toolchains.env`) sont explicitement protégées par digest et par
+  tag, même lorsqu'aucun conteneur ne les utilise à cet instant.
 - `registry-gc` est enregistré dans le scheduler avec la rétention du registre.
 - Les builds locaux et la CI exécutent systématiquement `scripts/purge-build.sh`
   (dist temporaire, `.svelte-kit`, sortie docs locale, images Podman orphelines) ;

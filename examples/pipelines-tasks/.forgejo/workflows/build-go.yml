@@ -27,14 +27,14 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: GoBuild@1
         id: build
-        uses: minicloud/pipelines-tasks/actions/go-build@v1
+        uses: https://git.homelab.ar-philipot.fr/minicloud/pipelines-tasks/actions/go-build@v1
         with:
           image: ${{ inputs.image }}
           go_version: ${{ inputs.go_version }}
           port: ${{ inputs.port }}
       - name: ReleaseAttest@1
         id: attest
-        uses: minicloud/pipelines-tasks/actions/release-attest@v1
+        uses: https://git.homelab.ar-philipot.fr/minicloud/pipelines-tasks/actions/release-attest@v1
         with:
           image: ${{ steps.build.outputs.image }}
           digest: ${{ steps.build.outputs.digest }}

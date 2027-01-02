@@ -160,7 +160,7 @@ func resolveWorkloadRelease(ctx context.Context, st *store.Store, sec *secrets.S
 	}
 	client := &releases.ForgejoClient{
 		BaseURL: baseURL, Username: adminUser, Password: adminPassword,
-		HTTPClient: providerHTTPClient(stateDir, 30*time.Second),
+		HTTPClient: providerForgejoHTTPClient(stateDir, git.Outputs, 30*time.Second),
 	}
 	tenant, project := strings.TrimSpace(r.Tenant), strings.TrimSpace(r.Project)
 	if tenant == "" {

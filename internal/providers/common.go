@@ -1023,6 +1023,25 @@ func providerTLSMaterial(stateDir, resourceUID string, extraHosts ...string) (is
 	return issued, caRaw, m.TrustBundlePath(), nil
 }
 
+func providerForgejoHTTPClient(stateDir string, outputs map[string]any, timeout time.Duration) *http.Client {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if strings.TrimSpace(stateDir) != "" {
+		if raw, err := os.ReadFile(filepath.Join(stateDir, "pki", "trust-bundle.pem")); err == nil {
+			_ = pool.AppendCertsFromPEM(raw)
+		}
+	}
+	serverName, _ := outputs["internalHost"].(string)
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: strings.TrimSpace(serverName),
+		}},
+	}
+}
+
 func providerHTTPClient(stateDir string, timeout time.Duration) *http.Client {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	if strings.TrimSpace(stateDir) != "" {
