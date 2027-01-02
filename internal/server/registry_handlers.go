@@ -60,6 +60,13 @@ func (s *Server) handleRegistryToken(w http.ResponseWriter, r *http.Request) {
 	}
 	var ten *domain.Tenant
 	for i := range tenants {
+		if pathTenant == "" {
+			if tenants[i].UID == p.TenantUID {
+				ten = &tenants[i]
+				break
+			}
+			continue
+		}
 		if tenants[i].UID == pathTenant || tenants[i].Name == pathTenant {
 			ten = &tenants[i]
 			break
