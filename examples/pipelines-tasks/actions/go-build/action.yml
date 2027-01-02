@@ -1,0 +1,33 @@
+name: GoBuild@1
+description: MiniCloud Pipelines standardized GoBuild@1 composite task
+inputs:
+  image:
+    description: OCI image in registry/tenant/project/app namespace
+    required: true
+  go_version:
+    description: go_version
+    required: false
+    default: "1.24"
+  port:
+    description: port
+    required: false
+    default: "8080"
+outputs:
+  image:
+    description: Built image
+    value: ${{ steps.build.outputs.image }}
+  digest:
+    description: Pushed image digest
+    value: ${{ steps.build.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - name: GoBuild@1
+      id: build
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        PORT: ${{ inputs.port }}
+        TEMPLATE_DIR: ${{ github.action_path }}/../../templates
+        MINICLOUD_TASK: GoBuild@1
+      run: bash "${{ github.action_path }}/../../scripts/build-and-push.sh" go

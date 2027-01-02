@@ -119,7 +119,7 @@ func TestLoadOrCreateAttestationKeyIdempotentAndPermissions(t *testing.T) {
 
 func TestForgejoClientBasicAuth(t *testing.T) {
 	key := []byte("k")
-	signed, _ := Sign(key, ReleaseInfo{Version: "1.0.0", Image: "registry.home.lab/acme/prod/app", Tag: "v1.0.0", Digest: "sha256:" + strings.Repeat("c", 64)})
+	signed, _ := Sign(key, ReleaseInfo{Version: "1.0.0", Image: "registry.home.lab/acme/prod/app", Tag: "v1.0.0", Digest: "sha256:" + strings.Repeat("c", 64), Task: "StaticBuild@1"})
 	raw, _ := json.Marshal(signed)
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

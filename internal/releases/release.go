@@ -34,7 +34,11 @@ type ReleaseInfo struct {
 	Tag          string `json:"tag"`
 	Digest       string `json:"digest"`
 	SourceCommit string `json:"sourceCommit,omitempty"`
+	Commit       string `json:"commit,omitempty"`
 	Task         string `json:"task,omitempty"`
+	TaskRef      string `json:"taskRef,omitempty"`
+	Builder      string `json:"builder,omitempty"`
+	Repository   string `json:"repository,omitempty"`
 	Attestation  string `json:"attestation,omitempty"`
 }
 
@@ -127,6 +131,19 @@ func ResolveReleaseBytes(raw, key []byte, tenant, project string) (ReleaseInfo, 
 	}
 	if err := ValidateDigest(rel.Digest); err != nil {
 		return ReleaseInfo{}, err
+	}
+	if !IsStandardTask(rel.Task) {
+		return ReleaseInfo{}, fmt.Errorf("tâche Pipelines standard requise pour la release: %q", rel.Task)
+	}
+	if strings.TrimSpace(rel.TaskRef) != "" {
+		if err := ValidateTaskRef(rel.TaskRef); err != nil {
+			return ReleaseInfo{}, err
+		}
+	}
+	if strings.TrimSpace(rel.Commit) != "" {
+		if err := ValidateCommit(rel.Commit); err != nil {
+			return ReleaseInfo{}, err
+		}
 	}
 	if err := VerifyAttestation(key, rel); err != nil {
 		return ReleaseInfo{}, err
@@ -304,6 +321,9 @@ func (c *ForgejoClient) Resolve(ctx context.Context, repo, asset string, key []b
 	}
 	if rel.Tag != release.TagName {
 		return ReleaseInfo{}, fmt.Errorf("tag de release %s incohérent avec %s", rel.Tag, release.TagName)
+	}
+	if strings.TrimSpace(rel.Repository) != "" && strings.TrimSpace(rel.Repository) != strings.Trim(repo, "/") {
+		return ReleaseInfo{}, fmt.Errorf("dépôt de release %q incohérent avec %q", rel.Repository, repo)
 	}
 	return rel, nil
 }

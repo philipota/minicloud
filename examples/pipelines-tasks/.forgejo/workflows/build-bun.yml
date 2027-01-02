@@ -1,0 +1,41 @@
+name: MiniCloud BunBuild@1
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: OCI image in registry/tenant/project/app namespace
+        required: true
+        type: string
+      bun_version:
+        description: Standardized bun_version input
+        required: false
+        type: string
+        default: "1.2"
+      port:
+        description: Standardized port input
+        required: false
+        type: string
+        default: "8080"
+jobs:
+  build:
+    runs-on: linux
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: BunBuild@1
+        id: build
+        uses: minicloud/pipelines-tasks/actions/bun-build@v1
+        with:
+          image: ${{ inputs.image }}
+          bun_version: ${{ inputs.bun_version }}
+          port: ${{ inputs.port }}
+      - name: ReleaseAttest@1
+        id: attest
+        uses: minicloud/pipelines-tasks/actions/release-attest@v1
+        with:
+          image: ${{ steps.build.outputs.image }}
+          digest: ${{ steps.build.outputs.digest }}
+          release_tag: ${{ github.ref_name }}

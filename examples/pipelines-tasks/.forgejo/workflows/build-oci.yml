@@ -1,0 +1,53 @@
+name: MiniCloud ContainerBuild@1
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: OCI image in registry/tenant/project/app namespace
+        required: true
+        type: string
+      context:
+        description: Standardized context input
+        required: false
+        type: string
+        default: "."
+      containerfile:
+        description: Standardized containerfile input
+        required: false
+        type: string
+        default: "Containerfile"
+      tag:
+        description: Standardized tag input
+        required: false
+        type: string
+        default: ""
+      port:
+        description: Standardized port input
+        required: false
+        type: string
+        default: "8080"
+jobs:
+  build:
+    runs-on: linux
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: ContainerBuild@1
+        id: build
+        uses: minicloud/pipelines-tasks/actions/container-build@v1
+        with:
+          image: ${{ inputs.image }}
+          context: ${{ inputs.context }}
+          containerfile: ${{ inputs.containerfile }}
+          tag: ${{ inputs.tag }}
+          port: ${{ inputs.port }}
+      - name: ReleaseAttest@1
+        id: attest
+        uses: minicloud/pipelines-tasks/actions/release-attest@v1
+        with:
+          image: ${{ steps.build.outputs.image }}
+          digest: ${{ steps.build.outputs.digest }}
+          release_tag: ${{ github.ref_name }}

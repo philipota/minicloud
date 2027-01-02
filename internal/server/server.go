@@ -68,6 +68,9 @@ type Deps struct {
 	// status and reconciliation. Nil means the Git SaaS bridge capabilities or
 	// instance URL are not configured.
 	PipelinesSaaS *pipelines.PlatformManager
+	// PipelinesClaims optionally overrides Forgejo OIDC claim verification for
+	// the CI authorization and release attestation endpoints.
+	PipelinesClaims PipelinesClaimVerifier
 	// Runtime optionally exposes the container-restart capability so the
 	// rotation scheduler can restart a resource unit after a secret rotation is
 	// confirmed projected. Nil disables restart coordination (tests).
@@ -581,6 +584,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/registry/token", s.handleRegistryToken)
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/registry/token", s.handleRegistryToken)
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/registry/token", s.handleRegistryToken)
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/pipelines/ci/authorize", s.handleCIPolicyAuthorize)
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/pipelines/ci/attest", s.handleCIPolicyAttest)
 	s.mux.HandleFunc("POST /api/v1/auth/token/revoke", s.handleAuthTokenRevoke)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
 	s.mux.HandleFunc("GET /api/v1/me", s.auth(s.handleMe))

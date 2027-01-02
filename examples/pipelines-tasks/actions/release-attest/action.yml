@@ -1,0 +1,27 @@
+name: ReleaseAttest@1
+description: MiniCloud Pipelines standardized release attestation task
+inputs:
+  image:
+    description: OCI image reference
+    required: true
+  digest:
+    description: Pushed OCI digest
+    required: true
+  release_tag:
+    description: Protected v* release tag
+    required: true
+outputs:
+  release_json:
+    description: Signed release.json path
+    value: ${{ steps.attest.outputs.release_json }}
+runs:
+  using: composite
+  steps:
+    - name: ReleaseAttest@1
+      id: attest
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+        RELEASE_TAG: ${{ inputs.release_tag }}
+      run: bash "${{ github.action_path }}/../../scripts/attest-release.sh"

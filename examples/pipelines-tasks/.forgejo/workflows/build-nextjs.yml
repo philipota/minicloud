@@ -1,0 +1,41 @@
+name: MiniCloud NextBuild@1
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: OCI image in registry/tenant/project/app namespace
+        required: true
+        type: string
+      node_version:
+        description: Standardized node_version input
+        required: false
+        type: string
+        default: "22"
+      port:
+        description: Standardized port input
+        required: false
+        type: string
+        default: "8080"
+jobs:
+  build:
+    runs-on: linux
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: NextBuild@1
+        id: build
+        uses: minicloud/pipelines-tasks/actions/next-build@v1
+        with:
+          image: ${{ inputs.image }}
+          node_version: ${{ inputs.node_version }}
+          port: ${{ inputs.port }}
+      - name: ReleaseAttest@1
+        id: attest
+        uses: minicloud/pipelines-tasks/actions/release-attest@v1
+        with:
+          image: ${{ steps.build.outputs.image }}
+          digest: ${{ steps.build.outputs.digest }}
+          release_tag: ${{ github.ref_name }}

@@ -1,0 +1,42 @@
+name: JavaBuild@1
+description: MiniCloud Pipelines standardized JavaBuild@1 composite task
+inputs:
+  image:
+    description: OCI image in registry/tenant/project/app namespace
+    required: true
+  java_version:
+    description: java_version
+    required: false
+    default: "21"
+  framework:
+    description: framework
+    required: false
+    default: "spring-boot"
+  native:
+    description: native
+    required: false
+    default: "false"
+  port:
+    description: port
+    required: false
+    default: "8080"
+outputs:
+  image:
+    description: Built image
+    value: ${{ steps.build.outputs.image }}
+  digest:
+    description: Pushed image digest
+    value: ${{ steps.build.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - name: JavaBuild@1
+      id: build
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        PORT: ${{ inputs.port }}
+        TEMPLATE_DIR: ${{ github.action_path }}/../../templates
+        FRAMEWORK: ${{ inputs.framework }}
+        MINICLOUD_TASK: JavaBuild@1
+      run: bash "${{ github.action_path }}/../../scripts/build-and-push.sh" java

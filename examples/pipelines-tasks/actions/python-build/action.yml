@@ -1,0 +1,37 @@
+name: PythonBuild@1
+description: MiniCloud Pipelines standardized PythonBuild@1 composite task
+inputs:
+  image:
+    description: OCI image in registry/tenant/project/app namespace
+    required: true
+  python_version:
+    description: python_version
+    required: false
+    default: "3.12"
+  app_module:
+    description: app_module
+    required: false
+    default: "app:app"
+  port:
+    description: port
+    required: false
+    default: "8080"
+outputs:
+  image:
+    description: Built image
+    value: ${{ steps.build.outputs.image }}
+  digest:
+    description: Pushed image digest
+    value: ${{ steps.build.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - name: PythonBuild@1
+      id: build
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        PORT: ${{ inputs.port }}
+        TEMPLATE_DIR: ${{ github.action_path }}/../../templates
+        MINICLOUD_TASK: PythonBuild@1
+      run: bash "${{ github.action_path }}/../../scripts/build-and-push.sh" python
