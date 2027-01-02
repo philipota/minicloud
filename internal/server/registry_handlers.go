@@ -66,6 +66,21 @@ func (s *Server) handleRegistryToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pathTenant := strings.TrimSpace(r.PathValue("tenant"))
+	if pathTenant == "" && p.TenantUID == "" && ciAccess != nil {
+		for _, rawScope := range r.URL.Query()["scope"] {
+			for _, part := range strings.Fields(rawScope) {
+				if access, serr := registry.ParseScope(part); serr == nil {
+					if tenantName, _, ok := strings.Cut(access.Name, "/"); ok && strings.TrimSpace(tenantName) != "" {
+						pathTenant = strings.TrimSpace(tenantName)
+						break
+					}
+				}
+			}
+			if pathTenant != "" {
+				break
+			}
+		}
+	}
 	tenants, err := s.deps.Store.ListTenants(r.Context())
 	if err != nil {
 		writeErr(w, 500, "internal_error", "erreur interne", nil)
