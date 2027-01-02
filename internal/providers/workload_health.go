@@ -39,16 +39,27 @@ func probeWorkloadHTTP(stateDir string, port int, path string) error {
 	if err != nil {
 		return err
 	}
-	client := providerHTTPClient(stateDir, 3*time.Second)
-	resp, err := client.Get(probeURL.String())
-	if err != nil {
-		return fmt.Errorf("probe %s: %w", probeURL.Path, err)
+	client := providerHTTPClient(stateDir, 2*time.Second)
+	var lastErr error
+	for attempt := 0; attempt < 20; attempt++ {
+		resp, err := client.Get(probeURL.String())
+		if err != nil {
+			lastErr = fmt.Errorf("probe %s: %w", probeURL.Path, err)
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			lastErr = fmt.Errorf("probe %s: HTTP %d", probeURL.Path, resp.StatusCode)
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		return nil
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("probe %s: HTTP %d", probeURL.Path, resp.StatusCode)
+	if lastErr == nil {
+		lastErr = fmt.Errorf("probe %s: échec", probeURL.Path)
 	}
-	return nil
+	return lastErr
 }
 
 func previousHealthyImage(r domain.Resource, current string) string {
