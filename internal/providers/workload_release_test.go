@@ -3,9 +3,13 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -55,6 +59,28 @@ func TestResolveWorkloadReleaseAndContainerAppCheckRelease(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer server.Close()
+
+	// The runtime healthcheck uses HTTPS against the published host port when a
+	// stateDir is configured. Start a local TLS probe endpoint and trust its CA.
+	probeSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer probeSrv.Close()
+	probeURL, _ := url.Parse(probeSrv.URL)
+	probePort, _ := strconv.Atoi(probeURL.Port())
+	rt.port = probePort
+	caPath := filepath.Join(stateDir, "pki", "trust-bundle.pem")
+	if err := os.MkdirAll(filepath.Dir(caPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: probeSrv.Certificate().Raw})
+	if err := os.WriteFile(caPath, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	gitUID, _ := domain.NewUID()
 	gitRes := domain.Resource{

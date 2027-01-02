@@ -24,13 +24,18 @@ type fakeRuntime struct {
 	backups  []string
 	deleted  []string
 	restored []string
+	port     int
 }
 
 func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
 	f.specs = append(f.specs, spec)
 	ports := map[string]int{}
 	for i, p := range spec.Ports {
-		ports[p.Name] = 16000 + i
+		if f.port > 0 {
+			ports[p.Name] = f.port
+		} else {
+			ports[p.Name] = 16000 + i
+		}
 	}
 	return cloudruntime.ObservedState{Running: true, HostPorts: ports}, nil
 }

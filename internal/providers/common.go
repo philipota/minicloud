@@ -632,6 +632,20 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	hostPort := obs.HostPorts[portSpec.Name]
+	if common.Release != nil {
+		if probeErr := probeWorkloadHTTP(p.stateDir, hostPort, "/"); probeErr != nil {
+			prev := previousHealthyImage(r, image)
+			if prev != "" {
+				oldSpec := spec
+				oldSpec.Image = prev
+				if restoreObs, restoreErr := p.rt.Ensure(ctx, oldSpec); restoreErr == nil {
+					_ = probeWorkloadHTTP(p.stateDir, restoreObs.HostPorts[portSpec.Name], "/")
+					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("rollout healthcheck %s: %w; rolled back to %s", image, probeErr, prev)
+				}
+			}
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("rollout healthcheck %s: %w", image, probeErr)
+		}
+	}
 	outputs := map[string]any{"host": "127.0.0.1", "port": hostPort}
 	ep := serviceendpoint.Build(tenantRef, projectRef, r.Name, internalDomain, hostPort, hostPort, "127.0.0.1")
 	outputs["internalHost"] = ep.InternalHost

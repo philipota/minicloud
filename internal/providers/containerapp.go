@@ -414,6 +414,23 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	hostPort := obs.HostPorts["http"]
+	if spec.Release != nil {
+		probePath := workloadProbePath(&spec.Probes, spec.Release != nil)
+		if probePath != "" {
+			if probeErr := probeWorkloadHTTP(p.stateDir, hostPort, probePath); probeErr != nil {
+				prev := previousHealthyImage(r, spec.Image)
+				if prev != "" {
+					oldSpec := svcSpec
+					oldSpec.Image = prev
+					if restoreObs, restoreErr := p.rt.Ensure(ctx, oldSpec); restoreErr == nil {
+						_ = probeWorkloadHTTP(p.stateDir, restoreObs.HostPorts["http"], probePath)
+						return domain.ResourceStatus{}, nil, nil, fmt.Errorf("rollout healthcheck %s: %w; rolled back to %s", spec.Image, probeErr, prev)
+					}
+				}
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("rollout healthcheck %s: %w", spec.Image, probeErr)
+			}
+		}
+	}
 	tenantRef := r.Tenant
 	if tenantRef == "" {
 		tenantRef = r.TenantUID
