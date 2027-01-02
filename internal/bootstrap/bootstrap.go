@@ -633,6 +633,10 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
 	}
+	if _, err := ensureEmbeddedRegistry(ctx, stateDir, rtDriver, cfg.PublicURL, cfg.InternalDomain); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
 	sharedRuntime, err := openSharedServicesRuntimeWithStoreAndConfig(ctx, stateDir, rtDriver, secSvc, st, rsvc, cfg.PublicURL, cfg.PublicIP)
 	if err != nil {
 		_ = st.Close()
@@ -730,6 +734,10 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		rsvc.AllowPlatformDomainOverlap(cfg.AllowPlatformDomainOverlap)
 	}
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	if _, err := ensureEmbeddedRegistry(ctx, stateDir, rtDriver, cfg.PublicURL, cfg.InternalDomain); err != nil {
 		_ = st.Close()
 		return nil, err
 	}

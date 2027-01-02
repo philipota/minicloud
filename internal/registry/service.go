@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -29,6 +30,18 @@ type Deployment struct {
 	HostPort    int
 	Realm       string
 	Service     string
+}
+
+// PlatformEmbeddedEnabled reports whether the bootstrap should deploy the
+// embedded platform registry pod. Production hosts enable it explicitly with
+// MINICLOUD_REGISTRY_EMBEDDED=1 so existing deployments/tests are unchanged.
+func PlatformEmbeddedEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MINICLOUD_REGISTRY_EMBEDDED"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 // Service manages the platform-native OCI distribution registry pod using the
