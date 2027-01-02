@@ -1,7 +1,7 @@
 # Graph Report - security-plan  (2027-01-02)
 
 ## Corpus Check
-- 1488 files · ~2,025,686 words
+- 1488 files · ~2,025,788 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 31 file(s) not represented in the graph (top: .Containerfile 12, (none) 10, .example 4)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `5ffe2b8a`
+- Built from commit: `de28ba57`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -3684,16 +3684,16 @@ Nodes (4): buildCloudProjects(), cloudFlow, cloudProjects, resourceZone()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Procédure de mise à jour` connect `Chaîne d'approvisionnement des images OCI` to `Server`, `.get`?**
-  _High betweenness centrality (0.136) - this node is a cross-community bridge._
+  _High betweenness centrality (0.151) - this node is a cross-community bridge._
 - **What connects `HOME`, `XDG_RUNTIME_DIR`, `XDG_DATA_HOME` to the rest of the system?**
   _11 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `net/http.ResponseWriter` be split into smaller, more focused modules?**
   _Cohesion score 0.047263899856687434 - nodes in this community are weakly interconnected._
 - **Why does `Tag` connect `.get` to `swagger-ui-bundle.js`, `Chaîne d'approvisionnement des images OCI`?**
-  _High betweenness centrality (0.136) - this node is a cross-community bridge._
+  _High betweenness centrality (0.151) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.03791208791208791 - nodes in this community are weakly interconnected._
 - **Why does `TestCorvusLiveIntegration()` connect `Server` to `Service`, `testing.T`, `desiredFromStore`, `newTestBackend`, `newTestSecretService`, `Manager`, `Chaîne d'approvisionnement des images OCI`, `go_pkg_context`?**
-  _High betweenness centrality (0.136) - this node is a cross-community bridge._
+  _High betweenness centrality (0.150) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.037662589788390606 - nodes in this community are weakly interconnected._

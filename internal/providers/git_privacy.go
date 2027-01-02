@@ -19,6 +19,12 @@ import (
 const (
 	forgejoPrivacyPageLimit = 50
 	forgejoPrivacyMaxPages  = 10000
+
+	// MiniCloud Pipelines Tasks is the documented public read-only task
+	// library required for cross-repository reusable workflows. It is the
+	// only deliberate exception to the private-by-default Forgejo policy.
+	tasksLibraryOrg        = "minicloud"
+	tasksLibraryRepository = "minicloud/pipelines-tasks"
 )
 
 // Forgejo may still be starting or restarting right after
@@ -285,6 +291,20 @@ func (c *forgejoPrivacyClient) reconcileRepositories(ctx context.Context, report
 			if owner == "" || name == "" {
 				return errors.New("forgejo privacy: dépôt sans propriétaire ou nom")
 			}
+			fullName := strings.TrimSpace(repo.FullName)
+			if fullName == "" {
+				fullName = owner + "/" + name
+			}
+			if fullName == tasksLibraryRepository {
+				if repo.Private {
+					path := "/api/v1/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
+					if err := c.doJSON(ctx, http.MethodPatch, path, map[string]any{"private": false}, nil); err != nil {
+						return fmt.Errorf("forgejo privacy: publier la bibliothèque de tâches: %w", err)
+					}
+					report.RepositoriesUpdated++
+				}
+				continue
+			}
 			if repo.Private {
 				continue
 			}
@@ -324,7 +344,11 @@ func (c *forgejoPrivacyClient) reconcileOrganizations(ctx context.Context, repor
 			if name == "" {
 				return errors.New("forgejo privacy: organisation sans nom")
 			}
-			if strings.EqualFold(strings.TrimSpace(org.Visibility), "private") {
+			visibility := "private"
+			if strings.EqualFold(name, tasksLibraryOrg) {
+				visibility = "public"
+			}
+			if strings.EqualFold(strings.TrimSpace(org.Visibility), visibility) {
 				continue
 			}
 			// PATCH /orgs/{org} replaces omitted string fields with empty
@@ -334,12 +358,12 @@ func (c *forgejoPrivacyClient) reconcileOrganizations(ctx context.Context, repor
 				"description":                   org.Description,
 				"website":                       org.Website,
 				"location":                      org.Location,
-				"visibility":                    "private",
+				"visibility":                    visibility,
 				"repo_admin_change_team_access": org.RepoAdminChangeTeamAccess,
 			}
 			path := "/api/v1/orgs/" + url.PathEscape(name)
 			if err := c.doJSON(ctx, http.MethodPatch, path, payload, nil); err != nil {
-				return fmt.Errorf("forgejo privacy: privatiser une organisation: %w", err)
+				return fmt.Errorf("forgejo privacy: ajuster la visibilité d'une organisation: %w", err)
 			}
 			report.OrganizationsUpdated++
 		}
