@@ -151,12 +151,16 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 			refs["runnerToken"] = ref
 		}
 	}
-	instanceURL, loopback := agentForgejoURL(p.stateDir, git, git.Outputs)
+	instanceURL, insecure := agentForgejoURL(p.stateDir, git, git.Outputs)
+	hostLoopback := false
+	if lp, ok := p.rt.(cloudruntime.HostLoopbackProvider); ok && strings.TrimSpace(lp.HostLoopbackHost()) != "" {
+		hostLoopback = true
+	}
 	cfg := pipelines.AgentConfig{
 		InstanceURL: instanceURL, UUID: runnerUUID, Token: runnerToken,
 		Name: r.Name, Labels: spec.Labels, Capacity: spec.Capacity,
 		DockerHost: "unix:///run/podman/podman.sock", WorkDirParent: "/data",
-		Insecure: loopback,
+		Insecure: insecure,
 		Envs: map[string]string{
 			"CONTAINER_HOST": "unix:///var/run/docker.sock",
 			"PATH":           "/opt/minicloud/podman-client/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -182,7 +186,7 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 		Files:                  []cloudruntime.FileMount{{Path: "/etc/runner/config.yaml", Content: configRaw, Mode: 0o600}},
 		Volumes:                []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
 		User:                   "0:0",
-		HostLoopback:           loopback,
+		HostLoopback:           hostLoopback,
 		Devices:                []string{"/dev/fuse"},
 		Capabilities:           []string{"SETUID", "SETGID", "SYS_ADMIN", "CHOWN", "FOWNER", "FSETID", "DAC_OVERRIDE", "MKNOD", "SYS_CHROOT", "SETFCAP", "NET_BIND_SERVICE", "NET_RAW", "NET_ADMIN", "SETPCAP", "KILL", "AUDIT_WRITE"},
 		SecurityOpts:           []string{"label=disable"},

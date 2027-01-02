@@ -73,7 +73,7 @@ cp "${template}" "${build_dir}/Containerfile"
 if [ "${app_kind}" = "static" ] && [ -f "${template_dir}/Caddyfile" ]; then
   cp "${template_dir}/Caddyfile" "${build_dir}/Caddyfile"
 fi
-podman build --authfile "${authfile}" --build-arg "PORT=${port}" --build-arg "SPA=${SPA:-true}" -f "${build_dir}/Containerfile" -t "${image}:ci-${GITHUB_SHA:-local}" "${build_dir}"
+podman build --network host --authfile "${authfile}" --build-arg "PORT=${port}" --build-arg "SPA=${SPA:-true}" -f "${build_dir}/Containerfile" -t "${image}:ci-${GITHUB_SHA:-local}" "${build_dir}"
 podman push "${tls_args[@]}" --authfile "${authfile}" "${image}:ci-${GITHUB_SHA:-local}"
 digest_ref="$(podman inspect --format '{{index .RepoDigests 0}}' "${image}:ci-${GITHUB_SHA:-local}")"
 digest="${digest_ref#*@}"
