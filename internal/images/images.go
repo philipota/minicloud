@@ -18,6 +18,7 @@ const (
 	EuroOfficeDocumentserver931 = "ghcr.io/euro-office/documentserver:v9.3.1@sha256:bb7ba0a9609f395c7848f48f86c3219f187d804a28239ec949bc5e97e1e778a5"
 	Drawio3309                  = "docker.io/jgraph/drawio:33.0.9@sha256:cd0eb69925067802fb74735e7730a6d5044f5d6c0405901061981c8617d51626"
 	Forgejo13                   = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
+	ForgejoRunner13             = "data.forgejo.org/forgejo/runner:13@sha256:dfed1649a5ab391f3d62089314e463937f4fb8075f29b1f4bd1d2ca73186ad65"
 	WGEasy15                    = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
 	LibreDBStudio250            = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
 	Caddy210Alpine              = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"

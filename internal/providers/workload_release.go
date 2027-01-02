@@ -78,16 +78,13 @@ func gitResourceBaseURL(stateDir string, outputs map[string]any) string {
 	return scheme + "://" + net.JoinHostPort(host, fmt.Sprintf("%d", port))
 }
 
-func resolveWorkloadRelease(ctx context.Context, st *store.Store, sec *secrets.Service, stateDir string, r domain.Resource, rel *workloadReleaseSpec) (releases.ReleaseInfo, error) {
-	if err := validateWorkloadReleaseSpec(rel); err != nil {
-		return releases.ReleaseInfo{}, err
-	}
+func resolveGitAdminAuth(ctx context.Context, st *store.Store, sec *secrets.Service, r domain.Resource, forgeRef string) (*domain.Resource, string, string, error) {
 	if st == nil || sec == nil {
-		return releases.ReleaseInfo{}, errors.New("release: store ou secrets indisponible")
+		return nil, "", "", errors.New("release: store ou secrets indisponible")
 	}
 	list, err := st.ListResources(ctx, r.TenantUID, r.ProjectUID, "")
 	if err != nil {
-		return releases.ReleaseInfo{}, err
+		return nil, "", "", err
 	}
 	var git *domain.Resource
 	for i := range list {
@@ -95,13 +92,13 @@ func resolveWorkloadRelease(ctx context.Context, st *store.Store, sec *secrets.S
 		if x.TenantUID != r.TenantUID || x.ProjectUID != r.ProjectUID || x.Provider != "dev" || x.Type != "git" {
 			continue
 		}
-		if x.UID == rel.Forge || x.Name == rel.Forge || x.ID == rel.Forge || fmt.Sprintf("%s/%s/%s", x.Provider, x.Type, x.Name) == rel.Forge {
+		if x.UID == forgeRef || x.Name == forgeRef || x.ID == forgeRef || fmt.Sprintf("%s/%s/%s", x.Provider, x.Type, x.Name) == forgeRef {
 			git = x
 			break
 		}
 	}
 	if git == nil {
-		return releases.ReleaseInfo{}, fmt.Errorf("release.forge %q introuvable dans le projet", rel.Forge)
+		return nil, "", "", fmt.Errorf("release.forge %q introuvable dans le projet", forgeRef)
 	}
 	var gitSpec struct {
 		Vault string `json:"vault"`
@@ -111,10 +108,10 @@ func resolveWorkloadRelease(ctx context.Context, st *store.Store, sec *secrets.S
 		} `json:"admin"`
 	}
 	if err := json.Unmarshal(git.Spec, &gitSpec); err != nil {
-		return releases.ReleaseInfo{}, fmt.Errorf("spec git invalide: %w", err)
+		return nil, "", "", fmt.Errorf("spec git invalide: %w", err)
 	}
 	if gitSpec.Admin == nil || strings.TrimSpace(gitSpec.Admin.Username) == "" || strings.TrimSpace(gitSpec.Admin.PasswordSecret) == "" {
-		return releases.ReleaseInfo{}, errors.New("release: compte admin Forgejo requis sur la ressource dev/git")
+		return nil, "", "", errors.New("release: compte admin Forgejo requis sur la ressource dev/git")
 	}
 	var vault *domain.Resource
 	for i := range list {
@@ -124,19 +121,30 @@ func resolveWorkloadRelease(ctx context.Context, st *store.Store, sec *secrets.S
 		}
 		if gitSpec.Vault == "" || x.Name == gitSpec.Vault {
 			if vault != nil && gitSpec.Vault == "" {
-				return releases.ReleaseInfo{}, errors.New("plusieurs KeyVault dans le projet: préciser spec.vault sur dev/git")
+				return nil, "", "", errors.New("plusieurs KeyVault dans le projet: préciser spec.vault sur dev/git")
 			}
 			vault = x
 		}
 	}
 	if vault == nil {
-		return releases.ReleaseInfo{}, fmt.Errorf("KeyVault introuvable: %s", gitSpec.Vault)
+		return nil, "", "", fmt.Errorf("KeyVault introuvable: %s", gitSpec.Vault)
 	}
 	ref := vault.SecretRefs[strings.TrimSpace(gitSpec.Admin.PasswordSecret)]
 	if ref == "" {
-		return releases.ReleaseInfo{}, fmt.Errorf("secret admin Forgejo introuvable: %s", gitSpec.Admin.PasswordSecret)
+		return nil, "", "", fmt.Errorf("secret admin Forgejo introuvable: %s", gitSpec.Admin.PasswordSecret)
 	}
 	plain, err := sec.Reveal(ctx, r.TenantUID, ref)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return git, strings.TrimSpace(gitSpec.Admin.Username), string(plain), nil
+}
+
+func resolveWorkloadRelease(ctx context.Context, st *store.Store, sec *secrets.Service, stateDir string, r domain.Resource, rel *workloadReleaseSpec) (releases.ReleaseInfo, error) {
+	if err := validateWorkloadReleaseSpec(rel); err != nil {
+		return releases.ReleaseInfo{}, err
+	}
+	git, adminUser, adminPassword, err := resolveGitAdminAuth(ctx, st, sec, r, rel.Forge)
 	if err != nil {
 		return releases.ReleaseInfo{}, err
 	}
@@ -150,7 +158,7 @@ func resolveWorkloadRelease(ctx context.Context, st *store.Store, sec *secrets.S
 		return releases.ReleaseInfo{}, err
 	}
 	client := &releases.ForgejoClient{
-		BaseURL: baseURL, Username: strings.TrimSpace(gitSpec.Admin.Username), Password: string(plain),
+		BaseURL: baseURL, Username: adminUser, Password: adminPassword,
 		HTTPClient: providerHTTPClient(stateDir, 30*time.Second),
 	}
 	tenant, project := strings.TrimSpace(r.Tenant), strings.TrimSpace(r.Project)

@@ -500,7 +500,9 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 				return map[string]string{
 					"HOME": "/data/git", "GITEA_WORK_DIR": "/data/gitea", "GITEA_CUSTOM": "/data/gitea",
 					"FORGEJO__server__HTTP_PORT": "3000", "FORGEJO__database__DB_TYPE": "sqlite3",
-					"FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": rootURL,
+					"FORGEJO__actions__ENABLED":             "true",
+					"FORGEJO__actions__DEFAULT_ACTIONS_URL": forgejoActionsDefaultURL(),
+					"FORGEJO__security__INSTALL_LOCK":       "true", "FORGEJO__server__ROOT_URL": rootURL,
 					"FORGEJO__server__DOMAIN": domainName, "FORGEJO__server__SSH_DOMAIN": domainName,
 					"FORGEJO__server__DISABLE_SSH": "true", "FORGEJO__server__LANDING_PAGE": "login",
 					"FORGEJO__service__DISABLE_REGISTRATION": "true",
@@ -699,6 +701,23 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		return err
 	}
 	res.RegisterProvider("compute", "container-app", ca)
+
+	agentProv := &pipelinesAgentProvider{rt: rt, sec: sec, st: st, stateDir: stateDir}
+	agentType := catalog.ResourceType{
+		Provider: "pipelines", Kind: "agent", Name: "MiniCloud Pipelines Agent", Versions: []string{"v1"},
+		SpecSchema: serviceSpecSchema("pipelines", "agent", map[string]any{
+			"git":         map[string]any{"type": "string", "minLength": 1},
+			"labels":      stringArrayProp(),
+			"capacity":    map[string]any{"type": "integer", "minimum": 0, "maximum": 64},
+			"description": map[string]any{"type": "string"},
+		}),
+		Plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 5}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}},
+		Actions: []string{"restart"},
+	}
+	if err := registerType(agentType); err != nil {
+		return err
+	}
+	res.RegisterProvider("pipelines", "agent", agentProv)
 
 	kv := &keyVaultProvider{sec: sec, repo: keyvault.NewDBRepository(st, sec), stateDir: stateDir}
 	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("security", "keyvault", map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
