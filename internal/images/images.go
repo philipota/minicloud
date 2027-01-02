@@ -18,6 +18,7 @@ const (
 	EuroOfficeDocumentserver931 = "ghcr.io/euro-office/documentserver:v9.3.1@sha256:bb7ba0a9609f395c7848f48f86c3219f187d804a28239ec949bc5e97e1e778a5"
 	Drawio3309                  = "docker.io/jgraph/drawio:33.0.9@sha256:cd0eb69925067802fb74735e7730a6d5044f5d6c0405901061981c8617d51626"
 	Forgejo13                   = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
+	Forgejo15                   = "codeberg.org/forgejo/forgejo:15@sha256:f99c4f5a08c34f51b06f4c0ba4f31ecb684e3e723e45963c07211031dcaa99a5"
 	ForgejoRunner13             = "data.forgejo.org/forgejo/runner:13@sha256:dfed1649a5ab391f3d62089314e463937f4fb8075f29b1f4bd1d2ca73186ad65"
 	// PipelinesAgent is the local OCI image recipe from images/pipelines-agent:
 	// Forgejo Runner plus rootless nested Podman/fuse-overlayfs.

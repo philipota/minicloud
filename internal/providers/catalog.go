@@ -472,7 +472,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			imageFn                     func(r domain.Resource) string
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
-			provider: "dev", kind: "git", name: "MiniCloud Git (Forgejo)", image: images.Forgejo13,
+			provider: "dev", kind: "git", name: "MiniCloud Git (Forgejo)", image: images.Forgejo15,
 			// Run Forgejo directly as the mapped application UID instead of the
 			// image's root s6 supervisor, which cannot write its lock files as
 			// a non-root user. The wrapper creates the persistent layout and

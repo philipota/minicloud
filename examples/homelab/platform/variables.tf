@@ -199,7 +199,7 @@ variable "git_version" {
 
 variable "git_image" {
   type        = string
-  default     = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
+  default     = "codeberg.org/forgejo/forgejo:15@sha256:f99c4f5a08c34f51b06f4c0ba4f31ecb684e3e723e45963c07211031dcaa99a5"
   description = "Forgejo image override"
 }
 

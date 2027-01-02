@@ -2,11 +2,13 @@ package registry
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/philipota/minicloud/internal/images"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
@@ -26,10 +28,12 @@ type ServiceConfig struct {
 }
 
 type Deployment struct {
-	ResourceUID string
-	HostPort    int
-	Realm       string
-	Service     string
+	ResourceUID string    `json:"resourceUid"`
+	HostPort    int       `json:"hostPort"`
+	Realm       string    `json:"realm"`
+	Service     string    `json:"service"`
+	BaseURL     string    `json:"baseUrl,omitempty"`
+	UpdatedAt   time.Time `json:"updatedAt,omitempty"`
 }
 
 // PlatformEmbeddedEnabled reports whether the bootstrap should deploy the
@@ -133,12 +137,54 @@ func (s *Service) Ensure(ctx context.Context) (Deployment, error) {
 	if hostPort <= 0 {
 		return Deployment{}, errors.New("registry: port hôte indisponible")
 	}
-	return Deployment{
+	deployment := Deployment{
 		ResourceUID: PlatformResourceUID,
 		HostPort:    hostPort,
 		Realm:       s.Realm(),
 		Service:     s.ServiceName(),
-	}, nil
+		BaseURL:     fmt.Sprintf("http://127.0.0.1:%d", hostPort),
+		UpdatedAt:   time.Now().UTC(),
+	}
+	if err := writeDeployment(s.cfg.StateDir, deployment); err != nil {
+		return Deployment{}, err
+	}
+	return deployment, nil
+}
+
+func deploymentStatePath(stateDir string) string {
+	return filepath.Join(strings.TrimSpace(stateDir), "platform-registry.json")
+}
+
+func writeDeployment(stateDir string, deployment Deployment) error {
+	raw, err := json.MarshalIndent(deployment, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := deploymentStatePath(stateDir)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// LoadDeployment reads the persisted endpoint of the embedded registry pod.
+func LoadDeployment(stateDir string) (Deployment, error) {
+	raw, err := os.ReadFile(deploymentStatePath(stateDir))
+	if err != nil {
+		return Deployment{}, err
+	}
+	var deployment Deployment
+	if err := json.Unmarshal(raw, &deployment); err != nil {
+		return Deployment{}, err
+	}
+	if strings.TrimSpace(deployment.BaseURL) == "" || strings.TrimSpace(deployment.Service) == "" {
+		return Deployment{}, errors.New("registry: déploiement incomplet")
+	}
+	return deployment, nil
 }
 
 func (s *Service) Observe(ctx context.Context) (bool, error) {

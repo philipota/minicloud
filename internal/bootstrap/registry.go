@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 
 	"github.com/philipota/minicloud/internal/registry"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
@@ -22,4 +23,24 @@ func ensureEmbeddedRegistry(ctx context.Context, stateDir string, rt cloudruntim
 		return nil, fmt.Errorf("registry: %w", err)
 	}
 	return svc, nil
+}
+
+// registryGCReclaimer builds the real registry reclaimer when the embedded
+// registry has persisted its internal endpoint. Nil means the registry is not
+// deployed and registry-gc stays a safe no-op (Skipped).
+func registryGCReclaimer(stateDir string, svc *registry.Service) *registry.Reclaimer {
+	if svc == nil {
+		return nil
+	}
+	deployment, err := registry.LoadDeployment(stateDir)
+	if err != nil || deployment.BaseURL == "" {
+		return nil
+	}
+	signer, err := registry.LoadOrCreateSigner(filepath.Join(stateDir, "registry"))
+	if err != nil {
+		return nil
+	}
+	return &registry.Reclaimer{
+		BaseURL: deployment.BaseURL, Service: deployment.Service, Signer: signer,
+	}
 }

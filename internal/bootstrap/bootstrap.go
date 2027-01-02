@@ -633,7 +633,8 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
 	}
-	if _, err := ensureEmbeddedRegistry(ctx, stateDir, rtDriver, cfg.PublicURL, cfg.InternalDomain); err != nil {
+	embeddedRegistry, err := ensureEmbeddedRegistry(ctx, stateDir, rtDriver, cfg.PublicURL, cfg.InternalDomain)
+	if err != nil {
 		_ = st.Close()
 		return nil, err
 	}
@@ -672,7 +673,11 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
-	if err := sched.Register(jobs.NewRegistryGCHandler(st, nil, 10)); err != nil {
+	var registryReclaimer jobs.RegistryReclaimer
+	if r := registryGCReclaimer(stateDir, embeddedRegistry); r != nil {
+		registryReclaimer = r
+	}
+	if err := sched.Register(jobs.NewRegistryGCHandler(st, registryReclaimer, 10)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
@@ -758,7 +763,8 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		_ = st.Close()
 		return nil, err
 	}
-	if _, err := ensureEmbeddedRegistry(ctx, stateDir, rtDriver, cfg.PublicURL, cfg.InternalDomain); err != nil {
+	embeddedRegistry, err := ensureEmbeddedRegistry(ctx, stateDir, rtDriver, cfg.PublicURL, cfg.InternalDomain)
+	if err != nil {
 		_ = st.Close()
 		return nil, err
 	}
@@ -797,7 +803,11 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
-	if err := sched.Register(jobs.NewRegistryGCHandler(st, nil, 10)); err != nil {
+	var registryReclaimer jobs.RegistryReclaimer
+	if r := registryGCReclaimer(stateDir, embeddedRegistry); r != nil {
+		registryReclaimer = r
+	}
+	if err := sched.Register(jobs.NewRegistryGCHandler(st, registryReclaimer, 10)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
