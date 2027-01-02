@@ -525,6 +525,7 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	if err := cloudruntime.ValidateImageRef(image); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
+	image, imagePullAuth = workloadRegistryAuth(p.stateDir, r, image, imagePullAuth)
 	command, args := p.command, p.args
 	if p.commandFn != nil {
 		command = p.commandFn(r)
@@ -705,7 +706,7 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 		if err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
-		if current, _ := r.Outputs["lastHealthyImage"].(string); current == rel.ImageRef() {
+		if current, _ := r.Outputs["lastHealthyImage"].(string); current == normalizeInternalRegistryImage(p.stateDir, rel.ImageRef()) {
 			outputs := map[string]any{}
 			for k, v := range r.Outputs {
 				outputs[k] = v

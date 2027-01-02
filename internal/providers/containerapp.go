@@ -363,6 +363,7 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		}
 		imagePullAuth = string(plain)
 	}
+	spec.Image, imagePullAuth = workloadRegistryAuth(p.stateDir, r, spec.Image, imagePullAuth)
 	var sidecars []cloudruntime.Sidecar
 	for _, sc := range spec.Sidecars {
 		scFiles, err := parseContainerAppFiles(sc.Files)
@@ -506,7 +507,7 @@ func (p *containerAppProvider) ActionWithParams(ctx context.Context, op domain.O
 		if err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
-		if current, _ := r.Outputs["image"].(string); current == rel.ImageRef() {
+		if current, _ := r.Outputs["image"].(string); current == normalizeInternalRegistryImage(p.stateDir, rel.ImageRef()) {
 			outputs := map[string]any{}
 			for k, v := range r.Outputs {
 				outputs[k] = v

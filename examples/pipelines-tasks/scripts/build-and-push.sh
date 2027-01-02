@@ -32,14 +32,22 @@ fi
 minicloud_url="${MINICLOUD_URL:?MINICLOUD_URL required}"
 assertion="${MINICLOUD_OIDC_ASSERTION:-}"
 if [ -z "${assertion}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
-  assertion="$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=minicloud-pipelines" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+  assertion="$(curl -fsS --http1.1 --retry 5 --retry-delay 1 --retry-all-errors -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=minicloud-pipelines" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
 fi
 if [ -z "${assertion}" ]; then
   echo "assertion OIDC Forgejo requise" >&2
   exit 1
 fi
 
-auth_json="$(curl -fsS -X POST "${minicloud_url%/}/api/v1/tenants/${tenant}/pipelines/ci/authorize"   -H "Authorization: Bearer ${assertion}" -H "Content-Type: application/json"   -d "{\"project\":\"${project}\",\"repository\":\"${GITHUB_REPOSITORY:-}\",\"image\":\"${image}\"}")"
+auth_file="$(mktemp)"
+http_code="$(curl -sS -o "${auth_file}" -w '%{http_code}' -X POST "${minicloud_url%/}/api/v1/tenants/${tenant}/pipelines/ci/authorize"   -H "Authorization: Bearer ${assertion}" -H "Content-Type: application/json"   -d "{\"project\":\"${project}\",\"repository\":\"${GITHUB_REPOSITORY:-}\",\"image\":\"${image}\"}")"
+if [ "${http_code}" != "200" ]; then
+  echo "autorisation CI refusée (HTTP ${http_code}): $(cat "${auth_file}")" >&2
+  rm -f "${auth_file}"
+  exit 1
+fi
+auth_json="$(cat "${auth_file}")"
+rm -f "${auth_file}"
 registry_auth="$(printf '%s' "${auth_json}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
 authdir="$(mktemp -d)"
 chmod 700 "${authdir}"

@@ -10,13 +10,21 @@ IFS='/' read -r registry tenant project app <<< "${image}"
 minicloud_url="${MINICLOUD_URL:?MINICLOUD_URL required}"
 assertion="${MINICLOUD_OIDC_ASSERTION:-}"
 if [ -z "${assertion}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
-  assertion="$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=minicloud-pipelines" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+  assertion="$(curl -fsS --http1.1 --retry 5 --retry-delay 1 --retry-all-errors -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=minicloud-pipelines" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
 fi
 if [ -z "${assertion}" ]; then
   echo "assertion OIDC Forgejo requise" >&2
   exit 1
 fi
-response="$(curl -fsS -X POST "${minicloud_url%/}/api/v1/tenants/${tenant}/pipelines/ci/attest"   -H "Authorization: Bearer ${assertion}" -H "Content-Type: application/json"   -d "{\"project\":\"${project}\",\"repository\":\"${GITHUB_REPOSITORY:-}\",\"image\":\"${image}\",\"version\":\"${version}\",\"tag\":\"${tag}\",\"digest\":\"${digest}\"}")"
+attest_file="$(mktemp)"
+http_code="$(curl -sS -o "${attest_file}" -w '%{http_code}' -X POST "${minicloud_url%/}/api/v1/tenants/${tenant}/pipelines/ci/attest"   -H "Authorization: Bearer ${assertion}" -H "Content-Type: application/json"   -d "{\"project\":\"${project}\",\"repository\":\"${GITHUB_REPOSITORY:-}\",\"image\":\"${image}\",\"version\":\"${version}\",\"tag\":\"${tag}\",\"digest\":\"${digest}\"}")"
+if [ "${http_code}" != "200" ]; then
+  echo "attestation CI refusée (HTTP ${http_code}): $(cat "${attest_file}")" >&2
+  rm -f "${attest_file}"
+  exit 1
+fi
+response="$(cat "${attest_file}")"
+rm -f "${attest_file}"
 printf '%s' "${response}" | python3 -c 'import json,sys; d=json.load(sys.stdin); open("release.json","w").write(d["releaseJson"])'
 
 # Publish the attested release.json asset on the Forgejo stable release so the

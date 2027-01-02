@@ -162,6 +162,7 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 			"PATH":           "/opt/minicloud/podman-client/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		},
 		ContainerOptions: "--volume /opt/minicloud/podman-client:/opt/minicloud/podman-client:ro",
+		ValidVolumes:     []string{"/opt/minicloud/podman-client"},
 	}
 	configRaw, err := cfg.RenderYAML()
 	if err != nil {
@@ -183,7 +184,7 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 		User:                   "0:0",
 		HostLoopback:           loopback,
 		Devices:                []string{"/dev/fuse"},
-		Capabilities:           []string{"SETUID", "SETGID", "SYS_ADMIN", "CHOWN", "FOWNER", "FSETID", "DAC_OVERRIDE", "MKNOD", "SYS_CHROOT", "SETFCAP", "NET_RAW", "NET_ADMIN", "SETPCAP"},
+		Capabilities:           []string{"SETUID", "SETGID", "SYS_ADMIN", "CHOWN", "FOWNER", "FSETID", "DAC_OVERRIDE", "MKNOD", "SYS_CHROOT", "SETFCAP", "NET_BIND_SERVICE", "NET_RAW", "NET_ADMIN", "SETPCAP", "KILL", "AUDIT_WRITE"},
 		SecurityOpts:           []string{"label=disable"},
 		DisableIdentitySidecar: true,
 		NoNewPrivileges:        true,

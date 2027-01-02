@@ -141,6 +141,7 @@ type AgentConfig struct {
 	Insecure         bool
 	Envs             map[string]string
 	ContainerOptions string
+	ValidVolumes     []string
 }
 
 func validLabel(label string) bool {
@@ -208,7 +209,14 @@ func (c AgentConfig) RenderYAML() (string, error) {
 	b.WriteString(fmt.Sprintf("  docker_host: %s\n", strings.TrimSpace(c.DockerHost)))
 	b.WriteString("  network: host\n")
 	b.WriteString("  privileged: false\n")
-	b.WriteString("  valid_volumes: []\n")
+	if len(c.ValidVolumes) == 0 {
+		b.WriteString("  valid_volumes: []\n")
+	} else {
+		b.WriteString("  valid_volumes:\n")
+		for _, volume := range c.ValidVolumes {
+			b.WriteString("    - " + strings.TrimSpace(volume) + "\n")
+		}
+	}
 	if strings.TrimSpace(c.ContainerOptions) != "" {
 		b.WriteString(fmt.Sprintf("  options: %q\n", strings.TrimSpace(c.ContainerOptions)))
 	}

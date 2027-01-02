@@ -585,7 +585,13 @@ func renderUnit(cfg unitConfig) (string, error) {
 		if err := validateAbsolutePath("authfile registry", authFile); err != nil {
 			return "", err
 		}
-		authEnvLine = "Environment=REGISTRY_AUTH_FILE=" + authFile + "\n"
+		authEnvLine += "Environment=REGISTRY_AUTH_FILE=" + authFile + "\n"
+	}
+	if trust := strings.TrimSpace(cfg.TrustBundle); trust != "" {
+		if err := validateAbsolutePath("bundle de confiance", trust); err != nil {
+			return "", err
+		}
+		authEnvLine += "Environment=SSL_CERT_FILE=" + trust + "\n"
 	}
 	var genericSidecarExec strings.Builder
 	for _, sidecar := range cfg.Spec.Sidecars {

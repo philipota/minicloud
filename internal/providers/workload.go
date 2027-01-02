@@ -2,12 +2,16 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/registry"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -161,4 +165,77 @@ func resolveImagePullSecret(ctx context.Context, st *store.Store, sec *secrets.S
 		return "", fmt.Errorf("imagePullSecret %q: contenu auth JSON invalide", name)
 	}
 	return string(plain), nil
+}
+
+// normalizeInternalRegistryImage rewrites the CI loopback alias (the job
+// container reaches the host registry through pasta) to the host-facing
+// 127.0.0.1 endpoint used by the workload runtime's Podman.
+func normalizeInternalRegistryImage(stateDir, image string) string {
+	image = strings.TrimSpace(image)
+	dep, err := registry.LoadDeployment(stateDir)
+	if err != nil || dep.HostPort <= 0 || !strings.Contains(image, "/") {
+		return image
+	}
+	host, rest, _ := strings.Cut(image, "/")
+	for _, candidate := range []string{
+		fmt.Sprintf("169.254.1.2:%d", dep.HostPort),
+		fmt.Sprintf("127.0.0.1:%d", dep.HostPort),
+		fmt.Sprintf("localhost:%d", dep.HostPort),
+	} {
+		if host == candidate {
+			return fmt.Sprintf("127.0.0.1:%d/%s", dep.HostPort, rest)
+		}
+	}
+	return image
+}
+
+func internalRegistryHost(stateDir, image string) string {
+	dep, err := registry.LoadDeployment(stateDir)
+	if err != nil || dep.HostPort <= 0 || !strings.Contains(image, "/") {
+		return ""
+	}
+	host, _, _ := strings.Cut(image, "/")
+	if host == fmt.Sprintf("127.0.0.1:%d", dep.HostPort) || host == fmt.Sprintf("169.254.1.2:%d", dep.HostPort) || host == fmt.Sprintf("localhost:%d", dep.HostPort) {
+		return fmt.Sprintf("127.0.0.1:%d", dep.HostPort)
+	}
+	return ""
+}
+
+// workloadRegistryAuth returns the image reference to pull and the authfile
+// JSON. An explicit imagePullSecret is preserved; otherwise images from the
+// platform's embedded registry receive an automatic read-scoped Podman
+// credential (the token realm scopes the resulting pull token to the image
+// repository).
+func workloadRegistryAuth(stateDir string, r domain.Resource, image, explicitAuth string) (string, string) {
+	image = normalizeInternalRegistryImage(stateDir, image)
+	auth := strings.TrimSpace(explicitAuth)
+	if auth != "" {
+		return image, auth
+	}
+	host := internalRegistryHost(stateDir, image)
+	if host == "" {
+		return image, ""
+	}
+	raw, err := os.ReadFile(filepath.Join(strings.TrimSpace(stateDir), "provider-credentials.json"))
+	if err != nil {
+		return image, ""
+	}
+	var creds struct {
+		Tenant       string `json:"tenant"`
+		TenantUID    string `json:"tenantUid"`
+		ClientID     string `json:"clientId"`
+		ClientSecret string `json:"clientSecret"`
+	}
+	if json.Unmarshal(raw, &creds) != nil || strings.TrimSpace(creds.ClientID) == "" || strings.TrimSpace(creds.ClientSecret) == "" {
+		return image, ""
+	}
+	if creds.Tenant != "" && r.Tenant != "" && creds.Tenant != r.Tenant && creds.TenantUID != r.TenantUID {
+		return image, ""
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte(creds.ClientID + ":" + creds.ClientSecret))
+	authJSON, err := json.Marshal(map[string]any{"auths": map[string]any{host: map[string]string{"auth": encoded}}})
+	if err != nil {
+		return image, ""
+	}
+	return image, string(authJSON)
 }

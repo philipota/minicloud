@@ -311,7 +311,8 @@ func (c *ForgejoClient) Resolve(ctx context.Context, repo, asset string, key []b
 	if err != nil {
 		return ReleaseInfo{}, err
 	}
-	raw, err := c.get(ctx, base.ResolveReference(ref).String())
+	resolvedAssetURL := base.ResolveReference(&url.URL{Path: ref.Path, RawQuery: ref.RawQuery})
+	raw, err := c.get(ctx, resolvedAssetURL.String())
 	if err != nil {
 		return ReleaseInfo{}, err
 	}
