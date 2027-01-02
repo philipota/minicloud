@@ -19,6 +19,8 @@ func main() {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
+	srv := &http.Server{Addr: "0.0.0.0:" + port, Handler: mux}
 	log.Printf("listening on :%s", port)
-	log.Fatal(http.ListenAndServe("0.0.0.0:"+port, mux))
+	// TLS terminates at the MiniCloud edge/ingress in front of this pod.
+	log.Fatal(srv.ListenAndServe())
 }

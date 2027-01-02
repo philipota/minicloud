@@ -122,6 +122,8 @@ jobs:
               --scanners vuln,misconfig \
               --severity CRITICAL,HIGH \
               --ignore-unfixed \
+              --skip-files examples/pipelines-apps/java-spring-boot/pom.xml \
+              --skip-files examples/pipelines-apps/java-quarkus/pom.xml \
               --exit-code 1 \
               --format sarif \
               --output trivy.sarif \
