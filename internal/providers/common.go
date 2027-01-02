@@ -297,8 +297,17 @@ func (p *simpleProvider) PlanUpdate(current, desired domain.Resource) (resources
 	var cur, des map[string]any
 	_ = json.Unmarshal(current.Spec, &cur)
 	_ = json.Unmarshal(desired.Spec, &des)
-	if jsonDiff(cur["version"], des["version"]) || jsonDiff(cur["storageGb"], des["storageGb"]) {
-		return resources.UpdateDecision{Replace: true, Reason: "version or storage change"}, nil
+	if jsonDiff(cur["storageGb"], des["storageGb"]) {
+		return resources.UpdateDecision{Replace: true, Reason: "storage change"}, nil
+	}
+	// An explicit version change keeps the historical replacement contract,
+	// but migrating a legacy pinned image to spec.release (which omits
+	// version) is an in-place rollout with healthcheck/rollback.
+	if cur["version"] != nil && des["version"] != nil && jsonDiff(cur["version"], des["version"]) {
+		return resources.UpdateDecision{Replace: true, Reason: "version change"}, nil
+	}
+	if jsonDiff(cur["release"], des["release"]) || jsonDiff(cur["image"], des["image"]) {
+		return resources.UpdateDecision{InPlace: true, Restart: true, Reason: "release or image change"}, nil
 	}
 	if current.Plan != desired.Plan {
 		return resources.UpdateDecision{InPlace: true, Restart: true, Reason: "plan change"}, nil
