@@ -4,10 +4,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -36,7 +39,7 @@ func LoadOrCreateSigner(dir string) (*Signer, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &Signer{Key: key, CertPEM: certRaw, KeyID: "minicloud-registry-v1"}, nil
+			return &Signer{Key: key, CertPEM: certRaw, KeyID: RegistryKeyID(&key.PublicKey)}, nil
 		}
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -72,7 +75,7 @@ func LoadOrCreateSigner(dir string) (*Signer, error) {
 	if err := writeAtomic(certPath, certPEM, 0o644); err != nil {
 		return nil, err
 	}
-	return &Signer{Key: key, CertPEM: certPEM, KeyID: "minicloud-registry-v1"}, nil
+	return &Signer{Key: key, CertPEM: certPEM, KeyID: RegistryKeyID(&key.PublicKey)}, nil
 }
 
 func parseECKey(keyPEM []byte) (*ecdsa.PrivateKey, error) {
@@ -110,4 +113,20 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(name, path)
+}
+
+// RegistryKeyID returns the RFC 7638 JWK thumbprint of an EC P-256 public key,
+// which is the key ID expected by distribution v3 rootcertbundle token auth.
+func RegistryKeyID(pub *ecdsa.PublicKey) string {
+	if pub == nil || pub.X == nil || pub.Y == nil {
+		return ""
+	}
+	enc := func(v *big.Int) string {
+		buf := make([]byte, 32)
+		v.FillBytes(buf)
+		return base64.RawURLEncoding.EncodeToString(buf)
+	}
+	canonical := fmt.Sprintf(`{"crv":"P-256","kty":"EC","x":"%s","y":"%s"}`, enc(pub.X), enc(pub.Y))
+	sum := sha256.Sum256([]byte(canonical))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }

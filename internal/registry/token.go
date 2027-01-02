@@ -22,6 +22,27 @@ type TokenClaims struct {
 	Access []Access `json:"access,omitempty"`
 }
 
+type distributionClaims struct {
+	Issuer    string           `json:"iss,omitempty"`
+	Subject   string           `json:"sub,omitempty"`
+	Audience  string           `json:"aud,omitempty"`
+	ExpiresAt *jwt.NumericDate `json:"exp,omitempty"`
+	NotBefore *jwt.NumericDate `json:"nbf,omitempty"`
+	IssuedAt  *jwt.NumericDate `json:"iat,omitempty"`
+	ID        string           `json:"jti,omitempty"`
+	Access    []Access         `json:"access,omitempty"`
+}
+
+func (c distributionClaims) GetExpirationTime() (*jwt.NumericDate, error) { return c.ExpiresAt, nil }
+func (c distributionClaims) GetIssuedAt() (*jwt.NumericDate, error)       { return c.IssuedAt, nil }
+func (c distributionClaims) GetNotBefore() (*jwt.NumericDate, error)      { return c.NotBefore, nil }
+func (c distributionClaims) GetIssuer() (string, error)                   { return c.Issuer, nil }
+func (c distributionClaims) GetSubject() (string, error)                  { return c.Subject, nil }
+func (c distributionClaims) GetAudience() (jwt.ClaimStrings, error) {
+	return jwt.ClaimStrings{c.Audience}, nil
+}
+func (c distributionClaims) GetID() (string, error) { return c.ID, nil }
+
 type TokenService struct {
 	Signer *Signer
 	Issuer string
@@ -49,12 +70,12 @@ func (s *TokenService) Issue(subject, audience string, access []Access) (string,
 	}
 	now := s.now()
 	exp := now.Add(ttl)
-	claims := TokenClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer: s.Issuer, Subject: subject, Audience: jwt.ClaimStrings{audience},
-			IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now.Add(-5 * time.Second)),
-			ExpiresAt: jwt.NewNumericDate(exp), ID: fmt.Sprintf("%d", now.UnixNano()),
-		},
+	// Distribution registry auth expects the OCI token audience as a single
+	// JSON string ("aud":"service"), not a JWT ClaimStrings array.
+	claims := distributionClaims{
+		Issuer: s.Issuer, Subject: subject, Audience: audience,
+		IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now.Add(-5 * time.Second)),
+		ExpiresAt: jwt.NewNumericDate(exp), ID: fmt.Sprintf("%d", now.UnixNano()),
 		Access: access,
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
