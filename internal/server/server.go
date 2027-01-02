@@ -21,6 +21,7 @@ import (
 	"github.com/philipota/minicloud/internal/jobs"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
+	"github.com/philipota/minicloud/internal/pipelines"
 	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/rbac"
@@ -63,6 +64,10 @@ type Deps struct {
 	PKI            *pki.Manager
 	Jobs           *jobs.Scheduler
 	SharedServices *sharedservices.Runtime
+	// PipelinesSaaS optionally exposes the shared runners platform manager for
+	// status and reconciliation. Nil means the Git SaaS bridge capabilities or
+	// instance URL are not configured.
+	PipelinesSaaS *pipelines.PlatformManager
 	// Runtime optionally exposes the container-restart capability so the
 	// rotation scheduler can restart a resource unit after a secret rotation is
 	// confirmed projected. Nil disables restart coordination (tests).

@@ -642,6 +642,11 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("sharedservices: %w", err)
 	}
+	pipelinesMgr, err := openPipelinesSaaSManager(sharedRuntime, rtDriver, secSvc, stateDir)
+	if err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("pipelines: %w", err)
+	}
 	sched := jobs.NewScheduler(st, al)
 	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime, secSvc)); err != nil {
 		_ = st.Close()
@@ -652,6 +657,14 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
 	if err := sched.Register(controller.NewWorkloadReleaseHandler(st, rsvc)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	var pipelinesSaaSManager jobs.PipelinesSaaSManager
+	if pipelinesMgr != nil {
+		pipelinesSaaSManager = pipelinesMgr
+	}
+	if err := sched.Register(jobs.NewPipelinesSaaSHandler(pipelinesSaaSManager, setSvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
@@ -695,7 +708,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	if r, ok := rtDriver.(cloudruntime.Restarter); ok {
 		restarter = r
 	}
-	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, InternalDomain: cfg.InternalDomain, CAFile: os.Getenv("MINICLOUD_CA_FILE"), AppUID: owner.UID, AppGID: owner.GID}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, Jobs: sched, SharedServices: sharedRuntime, Runtime: restarter, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey, PKI: pkiMgr})
+	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, InternalDomain: cfg.InternalDomain, CAFile: os.Getenv("MINICLOUD_CA_FILE"), AppUID: owner.UID, AppGID: owner.GID}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, Jobs: sched, SharedServices: sharedRuntime, PipelinesSaaS: pipelinesMgr, Runtime: restarter, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey, PKI: pkiMgr})
 }
 
 // OpenController builds the background auto-administration engine over the
@@ -746,6 +759,11 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		_ = st.Close()
 		return nil, fmt.Errorf("sharedservices: %w", err)
 	}
+	pipelinesMgr, err := openPipelinesSaaSManager(sharedRuntime, rtDriver, secSvc, stateDir)
+	if err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("pipelines: %w", err)
+	}
 	sched := jobs.NewScheduler(st, al)
 	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime, secSvc)); err != nil {
 		_ = st.Close()
@@ -756,6 +774,14 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
 	if err := sched.Register(controller.NewWorkloadReleaseHandler(st, rsvc)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	var pipelinesSaaSManager jobs.PipelinesSaaSManager
+	if pipelinesMgr != nil {
+		pipelinesSaaSManager = pipelinesMgr
+	}
+	if err := sched.Register(jobs.NewPipelinesSaaSHandler(pipelinesSaaSManager, setSvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}

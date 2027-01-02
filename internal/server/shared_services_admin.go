@@ -68,6 +68,7 @@ func (s *Server) RegisterSharedServicesAdminRoutes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/resync", s.auth(s.handleSharedServicesAccountsResync))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/reconcile", s.auth(s.handleSharedServicesAccountsResync))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/resync", s.auth(s.handleSharedServicesResyncAll))
+	s.mux.HandleFunc("GET /api/v1/platform/services/pipelines/status", s.auth(s.handlePlatformPipelinesStatus))
 	s.mux.HandleFunc("GET /api/v1/platform/services/{service}", s.auth(s.handlePlatformServiceGet))
 	s.mux.HandleFunc("PUT /api/v1/platform/services/{service}", s.auth(s.handlePlatformServicePut))
 	s.mux.HandleFunc("POST /api/v1/platform/services/{service}/resync", s.auth(s.handlePlatformServiceResync))

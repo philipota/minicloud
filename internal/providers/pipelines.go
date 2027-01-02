@@ -173,7 +173,9 @@ func (p *pipelinesAgentProvider) Apply(ctx context.Context, op domain.Operation,
 		Image: spec.Image, Args: []string{"daemon", "--config", "/etc/runner/config.yaml"},
 		Files:                  []cloudruntime.FileMount{{Path: "/etc/runner/config.yaml", Content: configRaw, Mode: 0o600}},
 		Volumes:                []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
+		Devices:                []string{"/dev/fuse"},
 		DisableIdentitySidecar: true,
+		NoNewPrivileges:        true,
 		CPUMillicores:          plan.CPUMillicores, MemoryMB: plan.MemoryMB,
 	}
 	obs, err := p.rt.Ensure(ctx, svcSpec)

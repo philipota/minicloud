@@ -203,9 +203,11 @@ func newHTTPService(service string, opts HTTPOptions) (*httpService, error) {
 }
 
 func (s *httpService) endpoint(suffix string) string {
+	pathPart, rawQuery, _ := strings.Cut(suffix, "?")
 	basePath := strings.TrimRight(s.base.EscapedPath(), "/")
-	rawPath := basePath + s.prefix + suffix
+	rawPath := basePath + s.prefix + pathPart
 	u := *s.base
+	u.RawQuery = rawQuery
 	if unescaped, err := url.PathUnescape(rawPath); err == nil {
 		u.Path = unescaped
 		u.RawPath = rawPath
