@@ -95,6 +95,7 @@ storage:
     enabled: true
 http:
   addr: :%d
+  relativeurls: true
   headers:
     X-Content-Type-Options: [nosniff]
 auth:
